@@ -9,3 +9,4 @@ fasttrack
 ocr
 *.o
 labels.txt
+node_modules/

@@ -10,14 +10,16 @@
 // Pokémon gets the most used listed spread whose HP matches the max HP the game showed, and
 // the review says so.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { createStrategyContext, sideState } from '../src/data/strategy-tools.js';
-import { parseUsageSpread } from '../src/data/usage-defaults.js';
-import { calculateDamage } from '../src/engine/damage.js';
-import { createField } from '../src/engine/field.js';
-import { finalSpeed } from '../src/engine/speed.js';
-import { calculateStat } from '../src/engine/stats.js';
-import { normalizeId } from '../src/identifiers.js';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createStrategyContext, sideState } from 'pokecal/src/data/strategy-tools.js';
+import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
+import { calculateDamage } from 'pokecal/src/engine/damage.js';
+import { createField } from 'pokecal/src/engine/field.js';
+import { finalSpeed } from 'pokecal/src/engine/speed.js';
+import { calculateStat } from 'pokecal/src/engine/stats.js';
+import { normalizeId } from 'pokecal/src/identifiers.js';
+import { POKECAL_DIR } from './pokecal.mjs';
 
 const CONSUMABLE = /berry|herb|seed|sash|gem|booster|balloon/i;
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
@@ -26,7 +28,7 @@ const MAX_SPREADS = 14;
 const ASSUMED_NOTE = ' (uses an assumed set for your Pokémon, so it does not count)';
 
 export function loadContext() {
-  const dir = new URL('../public/mcp-catalogs/', import.meta.url);
+  const dir = pathToFileURL(join(POKECAL_DIR, 'public/mcp-catalogs/'));
   const load = (name) => {
     const json = JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8'));
     return Array.isArray(json) ? json : Object.values(json)[0];

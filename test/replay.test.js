@@ -1,4 +1,4 @@
-// Replays the battle tracker's saved OCR fixtures through tracker/parse.mjs and
+// Replays the battle tracker's saved OCR fixtures through parse.mjs and
 // checks the turn log matches the saved one, so parser changes show up as diffs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const trackerDir = fileURLToPath(new URL('../tracker/', import.meta.url));
+const trackerDir = fileURLToPath(new URL('../', import.meta.url));
 
 function readLog(path) {
   return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => {

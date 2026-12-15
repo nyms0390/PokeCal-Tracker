@@ -1,10 +1,10 @@
 // Name lookup from PokéCal's slim catalogs: zh-TW aliases + English names -> English catalog name.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { POKECAL_DIR } from './pokecal.mjs';
 
-// The PokéCal checkout this folder sits in (tracker/..), for public/web/*.json.
-export const REPO = fileURLToPath(new URL('..', import.meta.url));
+// The pinned PokéCal dependency, for public/web/*.json.
+export const REPO = POKECAL_DIR;
 
 export function levenshtein(a, b) {
   const A = [...a], B = [...b];

@@ -1,11 +1,25 @@
-# Turn-log prototype (code only, no LLM)
+# PokéCal battle tracker
 
-## In this repo
+Reads a recorded or live Pokémon Champions match on the Mac (Apple Vision OCR), writes a JSON Lines turn log, and reviews it with PokéCal's damage and Speed engine. Mac only for now. Design and turn-log format: [docs/design.md](docs/design.md).
 
-Imported from the prototype folder in `~/Documents/PokéCal-review-trial/prototype/`. Recordings, frame dumps and `out*/` folders are not in git (see `.gitignore`); the videos stay in the trial folder. Paths:
+It was split out of the PokéCal repo (`tracker/`) on 2026-12-15 with its history; the decision is in PokéCal's `docs/DECISIONS.md`.
 
-- Catalogs: `lexicon.mjs` reads `public/web/*.json` from the checkout holding `tracker/` (`parse.mjs --repo <dir>` overrides).
-- Trial data: `POKECAL_TRIAL_DIR` (default `~/Documents/PokéCal-review-trial`) for `run-fast.sh`'s default video; `POKECAL_IPAD_VIDEO` (default `~/Desktop/1030_2005.mov`) for `run.sh`. Paths below like `../ladder-1/` and `../floette/` mean that trial folder.
+## Setup
+
+```sh
+npm install   # fetches PokéCal (private, pinned in package.json) into node_modules/pokecal
+npm test      # replays the saved fixtures through the parser and the review
+npm run update-pokecal   # move the pin to PokéCal's latest main, then re-run npm test
+```
+
+PokéCal is pinned to one commit, so its weekly data updates don't change review results until the pin moves. Node 22 or newer. The install needs git access to `nyms0390/Poke-Cal` (the `gh` login works).
+
+## Paths
+
+The parser started as the prototype in `~/Documents/poke-cal-review-trial/prototype/` (that folder is the private repo `nyms0390/poke-cal-review-trial`, without its videos). Recordings, frame dumps and `out*/` folders are not in git (see `.gitignore`); the videos stay in the trial folder on the Mac.
+
+- Catalogs: `lexicon.mjs` reads `public/web/*.json` and `review.mjs` reads `public/mcp-catalogs/*.json` from the pinned PokéCal (`parse.mjs --repo <dir>` overrides).
+- Trial data: `POKECAL_TRIAL_DIR` (default `~/Documents/poke-cal-review-trial`) for `run-fast.sh`'s default video; `POKECAL_IPAD_VIDEO` (default `~/Desktop/1030_2005.mov`) for `run.sh`. Paths below like `../ladder-1/` and `../floette/` mean that trial folder.
 - `fixtures/`: saved fasttrack `ocr.jsonl` with the `turn-log.jsonl` the parser produced from it, for offline checks:
   - `live-1/`: the real live match (AirPlay display capture), plus `turn-log.before-fixes.jsonl`.
   - `ipad-ladder-1/`: `run-fast.sh` on the iPad recording 1030_2005.mov (scored against the built-in ladder-1 truth; `compare.md`).
@@ -34,7 +48,7 @@ node review.mjs fixtures/live-1/turn-log.jsonl review.md --team fixtures/live-1/
 
 The review lists the sets that fit everything, the most used sets that were ruled out, and a turn-by-turn list of the readings. `--team` is your team as a Showdown paste; without it each of your Pokémon gets a listed spread that matches the HP the game showed, and readings that depend on it are shown but not counted. HP that changes in the middle of a turn without a message (`to: null` in the log) can't be checked yet.
 
-Takes a recorded Pokémon Champions match (zh-TW UI) and writes a JSON Lines turn log in the format from `docs/battle-tracker.md` "Turn log format" (branch `claude/project-thread-nv0w6s`). No new dependencies: it uses system `swift` (Apple Vision), Homebrew `ffmpeg`, and `node`. It only reads from the PokéCal repo (`public/web/{pokemon,moves,items,abilities}.json`).
+Takes a recorded Pokémon Champions match (zh-TW UI) and writes a JSON Lines turn log in the format from `docs/design.md` "Turn log format". It uses system `swift` (Apple Vision), Homebrew `ffmpeg` and `node`, and reads names from PokéCal's catalogs (`public/web/{pokemon,moves,items,abilities}.json`).
 
 ## Run
 
