@@ -1,4 +1,4 @@
-// Live turn log: runs `fasttrack --live` on one window, appends its OCR lines to <outdir>/ocr.jsonl as they
+// Live turn log: runs `track.mjs --live` on a capture device or the screen, appends its OCR lines to <outdir>/ocr.jsonl as they
 // come, re-runs parse.mjs every 2 s while new lines arrive, and prints one console line per new turn-log event
 // ("T2 opp Blastoise used Water Spout → you.left, you.right"). An event whose details fill in later (HP once the
 // next choose screen shows the plates) prints again as "↳ …". Stops on Ctrl-C, when the window goes away, or
@@ -6,9 +6,9 @@
 // type: console time minus the time the message settled on screen). When it ends on its own (win/lose message,
 // --duration) it prints "Done — turn log at …" and plays a short system sound.
 // Stops on Ctrl-C, SIGTERM, SIGHUP (terminal closed) or a failed print (terminal gone) too; fasttrack gets SIGINT, and
-// SIGKILL if it is still running 4 s later (or on a second Ctrl-C).
+// SIGKILL if it is still running 4 s later (or on a second Ctrl-C). ("fasttrack" below is the reader process.)
 // Usage: node live.mjs track <outdir> --device "<capture device>" | --screen [track.mjs options]   (npm run live -- …)
-//        node live.mjs <fasttrack binary> <outdir> [fasttrack --live options]   (run-live.sh, macOS)
+//        node live.mjs <reader binary> <outdir> [reader --live options]   (any reader that writes ocr.jsonl lines)
 //        node live.mjs --replay <ocr.jsonl> <outdir> [--speed 10]   feeds a saved ocr.jsonl at its own timing
 //        (× speed) instead of capturing, to check the console and the auto-stop offline
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests

@@ -16,13 +16,12 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | --- | --- | --- |
 | Portable reader | `track.mjs`, `reader/` (ffmpeg source, gates ported from fasttrack, line splitting, PP-OCRv6 recogniser on ONNX Runtime, model download) | Windows, Linux, macOS |
 | Reader checks | `tools/` (reread, gate-parity, reread-crops, conf-hist, lines-debug, log-diff) | compare against the Apple Vision runs |
-| Old reader | `fasttrack.swift`, `ocr.swift`, `run-fast.sh`, `run-live.sh`, `run.sh`, `frames.sh` (Apple Vision) | macOS only; to be removed once the portable reader is confirmed on a 2nd video |
 | Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`), `choose-signature.json` | portable data |
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
-| Live driver | `live.mjs` | Node; spawns `track.mjs` (`npm run live`) or the Swift binary (`run-live.sh`) |
+| Live driver | `live.mjs` | Node; spawns `track.mjs --live` (`npm run live`) |
 | Review | `review.mjs` | portable Node, keep as is |
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
-| Fixtures | `fixtures/*/ocr.jsonl` + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
+| Fixtures | `fixtures/*/ocr.jsonl` (from the old Swift + Apple Vision reader, removed 2026-12-16) + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
 
 The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t", "frame", "i", "choose", "regions": {"msg": [{"text", "conf", "x", "y"}], ...}}`, first line `{"profile": ...}`. The parser uses `text`, `x` and `y`; it ignores the numeric `conf`. The contract between parser and review is the turn log in docs/design.md. Neither format changes without the owner's OK.
 
@@ -49,7 +48,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 
 - Work on a branch (no `claude/` in the name) and open a draft PR. The owner merges. Never push to `main`.
 - Recordings, frame dumps, `out*/` folders and downloaded model files stay out of git (`.gitignore`).
-- Keep the parser, the turn-log format and `review.mjs` as they are unless the owner asks. Accuracy must not drop: score any reader change against the Apple Vision results on the fixtures and against the truth files before switching over.
+- Keep the parser, the turn-log format and `review.mjs` as they are unless the owner asks. Accuracy must not drop: score any reader change against the truth files (`npm run track -- <video> --truth …`) and, where there is no truth, against the Apple Vision results in `fixtures/` (`tools/reread.mjs`, `tools/log-diff.mjs`).
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
 

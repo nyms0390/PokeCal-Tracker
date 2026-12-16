@@ -7,14 +7,17 @@
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
 //   node track.mjs --list-devices
+//   node track.mjs --learn-choose-video <video> --profile <name> [--from s] [--to s] [--learn-fps 1]  > profiles/<name>.choose.json
+//       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
+//       choose.labelRegex; the template is the mean feature of the choose samples, the threshold halfway between.
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
 // (ONNX Runtime threads, default 2), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
-import { pickProfile, PLATE_NAMES, Sampler } from './reader/gates.mjs';
+import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
@@ -43,7 +46,7 @@ if (live) {
   else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
   else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
 } else {
-  const v = args[0];
+  const v = opt('--learn-choose-video') ?? args[0];
   if (!v || v.startsWith('--')) { log('usage: track.mjs <video> [--profile auto|name] [--fps 4] > ocr.jsonl'); process.exit(1); }
   input = { file: v, from: opt('--from') ? +opt('--from') : undefined };
   const p = probe(v);
@@ -102,6 +105,34 @@ if (live) {
 const widen = +opt('--widen', P.reader?.widen ?? 1);
 rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
 log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}, widen ${widen}`);
+
+if (opt('--learn-choose-video')) {
+  const prof = JSON.parse(readFileSync(P.path, 'utf8'));
+  const rx = prof.choose?.labelRegex ? new RegExp(prof.choose.labelRegex, 'i') : null;
+  if (!rx) { log(`profile ${P.name} has no choose.labelRegex`); process.exit(1); }
+  const from = +opt('--from', 0), to = +opt('--to', 1e9);
+  const pos = [], neg = [], names = { pos: [], neg: [] };
+  for await (const f of frames({ input: { ...input, from: from || undefined }, fps: +opt('--learn-fps', 1), width, height })) {
+    if (f.t > to) break;
+    const { lines } = await readRegion(rec, P, f, 'choose', rect(P, f, P.chooseBox), { minConf: 0.5 });
+    const yes = rx.test(lines.map((l) => l.text).join(' '));
+    (yes ? pos : neg).push(chooseFeature(P, f)); (yes ? names.pos : names.neg).push(`t=${f.t}`);
+  }
+  if (!pos.length || !neg.length) { log('need both choose and other samples'); process.exit(1); }
+  const k = pos[0].length, mean = new Array(k).fill(0);
+  for (const x of pos) for (let i = 0; i < k; i++) mean[i] += x[i] / pos.length;
+  const total = (x) => x.reduce((a, b) => a + b, 0);
+  const minTotal = P.chooseKind === 'strokes' ? Math.round(Math.min(...pos.map(total)) * 0.5) : 0;
+  const sp = pos.map((x) => pearson(x, mean)), sn = neg.map((x) => (total(x) >= minTotal ? pearson(x, mean) : 0));
+  const minPos = Math.min(...sp), maxNeg = Math.max(...sn), threshold = (minPos + maxNeg) / 2;
+  log(`choose ${pos.length} samples: min r ${minPos.toFixed(3)}; others ${neg.length}: max r ${maxNeg.toFixed(3)}; threshold ${threshold.toFixed(3)}; min strokes ${minTotal}`);
+  sn.forEach((v, i) => { if (v > minPos - 0.05) log(`close other: ${names.neg[i]} ${v.toFixed(3)}`); });
+  sp.forEach((v, i) => { if (v < maxNeg + 0.05) log(`weak choose: ${names.pos[i]} ${v.toFixed(3)}`); });
+  const b = P.chooseBox;
+  console.log(JSON.stringify(sortKeys({ profile: `${P.chooseKind} feature of ${P.name} box ${b.join(',')}`, threshold: +threshold.toFixed(3), minChoose: +minPos.toFixed(3),
+    maxOther: +maxNeg.toFixed(3), minTotal, chooseFrames: pos.length, otherFrames: neg.length, mean: mean.map((v) => Math.round(v * 10) / 10) })));
+  process.exit(0);
+}
 
 const sampler = new Sampler(P, {
   fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),

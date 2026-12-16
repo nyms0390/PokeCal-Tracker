@@ -21,3 +21,7 @@ The tracker must run on Windows, Linux and macOS, not only on the Mac.
 - The Swift reader (`fasttrack.swift`, `ocr.swift`, `run-fast.sh`, `run-live.sh`, `run.sh`, `frames.sh`) is not needed after the switch; the owner left the timing to Claude. It stays until the new reader has been scored against it on the videos, because the comparison needs it, and is then deleted.
 - No Windows laptop is available: speed is measured on the Mac (CPU only) and on a Linux machine with 4 cores and no GPU.
 - The iPad recording `1030_2005.mov` may be deleted. The iPad side is compared on the 14 full frames kept in the trial folder (`ladder-1/key-frames`); the next iPad recording is kept for an end-to-end score.
+
+## Swift reader removed (2026-12-16)
+
+The owner left the timing to Claude. Removed once the portable reader matched Apple Vision end to end on the Gdańsk broadcast (game 2 76/77 found, 67 exact; game 3 26/26, 25 exact: the same as Vision) and held up on a second broadcast (`match.mp4`, the Baltimore final, no truth file: the same 135 events as the Swift reader after one false choose sample of Swift's, plus game 2, which the Swift run lost; one short message missed before a camera cut) and live at real speed (game 3: 26/26, median delay 1.4 s). Not yet tested at the time: a real capture device, a slower laptop, a full iPad recording. The Swift code stays in the git history.

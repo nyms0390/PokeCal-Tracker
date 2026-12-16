@@ -18,7 +18,7 @@ export function loadProfile(path) {
   const plates = Object.entries(j.plates ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, v, k.endsWith('_hp')]);
   const sig = ch.signature ? JSON.parse(readFileSync(isAbsolute(ch.signature) ? ch.signature : join(dirname(path), ch.signature), 'utf8')) : null;
   return {
-    name: j.name, dir: dirname(path), aspect: j.aspect ?? ref[0] / ref[1], refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
+    name: j.name, path, dir: dirname(path), aspect: j.aspect ?? ref[0] / ref[1], refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
     language: j.language, msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
     chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
