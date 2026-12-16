@@ -7,7 +7,8 @@
 // --duration) it prints "Done — turn log at …" and plays a short system sound.
 // Stops on Ctrl-C, SIGTERM, SIGHUP (terminal closed) or a failed print (terminal gone) too; fasttrack gets SIGINT, and
 // SIGKILL if it is still running 4 s later (or on a second Ctrl-C).
-// Usage (run-live.sh does this): node live.mjs <fasttrack binary> <outdir> [fasttrack --live options]
+// Usage: node live.mjs track <outdir> --device "<capture device>" | --screen [track.mjs options]   (npm run live -- …)
+//        node live.mjs <fasttrack binary> <outdir> [fasttrack --live options]   (run-live.sh, macOS)
 //        node live.mjs --replay <ocr.jsonl> <outdir> [--speed 10]   feeds a saved ocr.jsonl at its own timing
 //        (× speed) instead of capturing, to check the console and the auto-stop offline
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests
@@ -33,12 +34,15 @@ const tick = setInterval(() => { const now = (Date.now() - t0) / 1000 * k;
   if (i >= rows.length) { clearInterval(tick); setTimeout(() => { console.error('replay: not stopped 30 s after the last line'); process.exit(2); }, 30000); } }, 50);`;
 const speed = rest.includes('--speed') ? +rest[rest.indexOf('--speed') + 1] : 10;
 const ocrPath = `${out}/ocr.jsonl`, logPath = `${out}/turn-log.jsonl`;
-const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--display') ? 'display' : 'window';
+const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--device') ? rest[rest.indexOf('--device') + 1] : rest.includes('--screen') ? 'screen' : rest.includes('--display') ? 'display' : 'window';
 
 const ocr = createWriteStream(ocrPath);
 const child = replay
   ? spawn(process.execPath, ['-e', FEED, bin, String(speed)], { stdio: ['ignore', 'pipe', 'inherit'] })
-  : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
+  : bin === 'track' || bin.endsWith('.mjs')
+    // The portable reader (track.mjs: ffmpeg capture device or screen + the open OCR model).
+    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] })
+    : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
 child.stdout.pipe(ocr);
 
 let liveStart = null, lastSize = 0, ended = false, stopping = false, userStop = false, endsSeen = 0;

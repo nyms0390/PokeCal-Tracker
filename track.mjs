@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// Portable reader: ffmpeg frames -> pixel gates (reader/gates.mjs, ported from fasttrack.swift) -> PP-OCR recogniser on
+// ONNX Runtime (reader/rec.mjs) -> ocr.jsonl, the same lines fasttrack writes, for parse.mjs and live.mjs.
+//
+//   node track.mjs <video> [--profile auto|ipad-zh|broadcast-en|<path.json>] [--fps 4] [--from s] [--to s]  > ocr.jsonl
+//   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
+//   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
+//   node track.mjs --list-devices
+// Options: --model ppocrv6-small|ppocrv6-tiny|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
+// (ONNX Runtime threads, default 2), --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { deflateSync, crc32 } from 'node:zlib';
+import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
+import { pickProfile, PLATE_NAMES, Sampler } from './reader/gates.mjs';
+import { splitLines } from './reader/lines.mjs';
+import { loadRecognizer } from './reader/rec.mjs';
+import { modelFiles } from './reader/models.mjs';
+import { spawnSync } from 'node:child_process';
+
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
+const has = (k) => args.includes(k);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const log = (s) => process.stderr.write(`${s}\n`);
+
+if (has('--list-devices')) { console.log(listDevices() || 'no capture devices found'); process.exit(0); }
+
+const live = has('--live');
+const fps = +opt('--fps', 4);
+const profilesDir = opt('--profiles', `${here}profiles`);
+const noOcr = has('--no-ocr'), debug = has('--debug');
+const duration = opt('--duration') ? +opt('--duration') : null;
+const programStart = Date.now();
+
+// ---------- source and profile ----------
+let input, P, width, height, liveWindow = '';
+if (live) {
+  if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
+  else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
+  else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
+} else {
+  const v = args[0];
+  if (!v || v.startsWith('--')) { log('usage: track.mjs <video> [--profile auto|name] [--fps 4] > ocr.jsonl'); process.exit(1); }
+  input = { file: v, from: opt('--from') ? +opt('--from') : undefined };
+  const p = probe(v);
+  P = pickProfile(profilesDir, opt('--profile', 'auto'), p.width / p.height);
+  // Sample at the profile's ref size (the stroke thresholds were learned there; the iPad and broadcast recordings are that size).
+  width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
+}
+
+// ---------- recogniser ----------
+const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
+const rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2) });
+
+// ---------- live: find the game picture in the capture ----------
+// Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
+function nonBlackBox(f) {
+  const step = Math.max(2, Math.trunc(f.width / 600)), nx = Math.trunc(f.width / step), ny = Math.trunc(f.height / step);
+  const rows = new Int32Array(ny), cols = new Int32Array(nx);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const p = (j * step * f.width + i * step) * 3;
+    if (Math.max(f.data[p], f.data[p + 1], f.data[p + 2]) > 40) { rows[j]++; cols[i]++; }
+  }
+  const rmin = Math.max(2, nx / 100), cmin = Math.max(2, ny / 100);
+  const y0 = rows.findIndex((v) => v >= rmin), y1 = rows.findLastIndex((v) => v >= rmin);
+  const x0 = cols.findIndex((v) => v >= cmin), x1 = cols.findLastIndex((v) => v >= cmin);
+  if (y0 < 0 || x0 < 0) return null;
+  return [x0 / nx, y0 / ny, (x1 + 1) / nx, (y1 + 1) / ny];
+}
+function probeInput(inp) {
+  const a = inputArgs(inp);
+  const r = spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 });
+  const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
+  if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
+  return { width: w, height: h };
+}
+let content = [0, 0, 1, 1];
+if (live) {
+  const nat = probeInput(input);
+  let box = null;
+  const waitStart = Date.now();
+  // Wait for a frame whose non-black box covers at least 30% (not a black loading screen).
+  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true })) {
+    const b = nonBlackBox(f);
+    if (b && (b[2] - b[0]) * (b[3] - b[1]) >= 0.3) { box = b; break; }
+    if (Date.now() - waitStart > 30000) { log('live: no picture after 30 s (is the game showing in the capture?)'); process.exit(1); }
+  }
+  const cwPx = (box[2] - box[0]) * nat.width, chPx = (box[3] - box[1]) * nat.height;
+  P = pickProfile(profilesDir, opt('--profile', 'auto'), cwPx / chPx);
+  // Scale the capture so the picture is the profile's ref width.
+  const k = Math.min(P.refW / cwPx, 8192 / Math.max(nat.width, nat.height));
+  width = Math.trunc(nat.width * k) & ~1; height = Math.trunc(nat.height * k) & ~1;
+  content = box;
+  log(`live: capturing ${liveWindow} at ${nat.width}×${nat.height}; picture ${cwPx.toFixed(0)}×${chPx.toFixed(0)} (aspect ${(cwPx / chPx).toFixed(3)}) → profile ${P.name}; scaled ×${k.toFixed(2)} to ${width}×${height}`);
+}
+log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}`);
+
+const sampler = new Sampler(P, {
+  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),
+  plateReads: +opt('--plate-reads', 3), plateGap: +opt('--plate-gap', 0), tightMsg: has('--tight-msg'),
+});
+
+// ---------- output ----------
+const liveStart = Date.now() / 1000;
+const out = (o) => process.stdout.write(`${JSON.stringify(sortKeys(o))}\n`);
+function sortKeys(o) {
+  if (Array.isArray(o)) return o.map(sortKeys);
+  if (o && typeof o === 'object') return Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])]));
+  return o;
+}
+out(live ? { profile: P.name, live: true, liveStart, window: liveWindow, reader: 'track.mjs' } : { profile: P.name });
+
+const stats = { samples: 0, choose: 0, reads: 0, lines: 0, ocrMs: 0, gateMs: 0, maxPending: 0, regions: {} };
+let pending = []; // in sample order: { line, done: Promise }
+const MAX_PENDING = +opt('--queue', 8);
+
+async function readJob(f, [name, r]) {
+  const ls = splitLines(f, r);
+  if (!ls.length || !rec) return [];
+  const t0 = performance.now();
+  const res = await rec.read(ls);
+  stats.ocrMs += performance.now() - t0;
+  stats.reads++; stats.lines += ls.length;
+  (stats.regions[name] ??= { reads: 0, lines: 0 }).reads++;
+  stats.regions[name].lines += ls.length;
+  return res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text);
+}
+
+async function flush(all = false) {
+  while (pending.length && (all || pending.length > MAX_PENDING || pending[0].ready)) {
+    const p = pending.shift();
+    await p.done;
+    out(p.line);
+  }
+}
+
+let previewNameCarry = [];
+let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
+let stopping = false;
+let ffProc = null;
+function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
+if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - programStart))).unref();
+
+const loopStart = performance.now();
+const src = frames({ input, fps, width, height, realtime: live, onProcess: (p) => { ffProc = p; } });
+try {
+  for await (const f0 of src) {
+    if (stopping) break;
+    if (!live && opt('--to') && f0.t > +opt('--to')) break;
+    const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
+    const f = { ...f0 };
+    if (live) {
+      // Grow the picture box as brighter scenes show more of it (a dark scene never shrinks it).
+      if (t - lastBoxCheck >= 2) {
+        lastBoxCheck = t;
+        const b = nonBlackBox(f0);
+        if (b) {
+          const g = [Math.min(content[0], b[0]), Math.min(content[1], b[1]), Math.max(content[2], b[2]), Math.max(content[3], b[3])];
+          if (g.some((v, i) => v !== content[i])) { content = g; log(`live: picture box grew to x ${g[0].toFixed(3)}–${g[2].toFixed(3)}, y ${g[1].toFixed(3)}–${g[3].toFixed(3)}`); }
+        }
+      }
+      f.cx = Math.trunc(content[0] * f.width); f.cy = Math.trunc(content[1] * f.height);
+      f.cw = Math.trunc((content[2] - content[0]) * f.width); f.ch = Math.trunc((content[3] - content[1]) * f.height);
+      if (!lastPNG && opt('--content-png')) { writePNG(opt('--content-png'), f); lastPNG = true; }
+    }
+    lastT = t;
+    const g0 = performance.now();
+    const s = sampler.next(f, t);
+    stats.gateMs += performance.now() - g0;
+    stats.samples++;
+    if (s.choose) stats.choose++;
+    if (debug) log(`${t.toFixed(2).padStart(7)} choose=${+s.choose} score=${s.score.toFixed(2)} ${s.jobs.map((j) => j[0]).join(',')}`);
+    let jobs = noOcr ? [] : s.jobs;
+    const line = { frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: s.t, choose: s.choose, regions: {} };
+    if (jobs.length) {
+      // The preview name is read first so later preview_own reads can carry it and know a preview is up.
+      const pn = jobs.find((j) => j[0] === 'preview_name');
+      if (pn) {
+        const res = await readJob(f, pn);
+        sampler.previewNameSeen = res.length > 0; previewNameCarry = res;
+        line.regions.preview_name = res;
+        jobs = jobs.filter((j) => j !== pn);
+      } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
+      const entry = { line, ready: false };
+      entry.done = Promise.all(jobs.map(async (j) => { line.regions[j[0]] = await readJob(f, j); })).then(() => { entry.ready = true; });
+      pending.push(entry);
+    } else if (s.choose) pending.push({ line, ready: true, done: Promise.resolve() });
+    stats.maxPending = Math.max(stats.maxPending, pending.length);
+    await flush();
+    idx++;
+  }
+} catch (e) {
+  if (!stopping) { log(`track: ${e.message}`); process.exitCode = 1; }
+}
+await flush(true);
+// A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
+out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
+const total = (performance.now() - loopStart) / 1000;
+const cpu = process.cpuUsage();
+const cpuS = (cpu.user + cpu.system) / 1e6;
+log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).toFixed(1)} per s), ${stats.choose} choose; ${stats.reads} reads, ${stats.lines} lines; `
+  + `gates ${(stats.gateMs / 1000).toFixed(1)} s, OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
+  + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
+if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
+await rec?.release();
+
+// Minimal PNG writer for --content-png (the picture inside the capture, to check the crop).
+function writePNG(path, f) {
+  const w = f.cw || f.width, h = f.ch || f.height, x0 = f.cx || 0, y0 = f.cy || 0;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) f.data.copy(raw, y * (w * 3 + 1) + 1, ((y0 + y) * f.width + x0) * 3, ((y0 + y) * f.width + x0 + w) * 3);
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
