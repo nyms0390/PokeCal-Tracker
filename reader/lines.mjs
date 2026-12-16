@@ -7,9 +7,8 @@
 //   splitLines(frame, [x, y, w, h]) -> [{ rgb, w, h, x, y }]   x = left edge, y = middle, as fractions of the crop
 // frame: { data (packed RGB), width, height }.
 
-const PAD = 0.3; // of the line height, around each line
 
-export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7, stretch = false } = {}) {
+export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7, stretch = false, pad: PAD = 0.3 } = {}) {
   const { data, width } = frame;
   x0 = Math.max(0, x0); y0 = Math.max(0, y0);
   w = Math.min(w, frame.width - x0); h = Math.min(h, frame.height - y0);
@@ -114,4 +113,13 @@ export function stretchContrast({ rgb }) {
   if (hi - lo < 20) return;
   const k = 255 / (hi - lo);
   for (let i = 0; i < rgb.length; i++) rgb[i] = Math.max(0, Math.min(255, Math.round((rgb[i] - lo) * k)));
+}
+
+// A whole box as one line, without splitting (fixed single-line boxes: iPad plate names and HP).
+export function wholeLine(frame, [x, y, w, h], { stretch = false } = {}) {
+  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(w, frame.width - x); h = Math.min(h, frame.height - y);
+  if (w < 4 || h < 4) return [];
+  const c = cropRGB(frame, x, y, w, h);
+  if (stretch) stretchContrast(c);
+  return [{ ...c, x: 0, y: 0.5, box: [x, y, w, h] }];
 }

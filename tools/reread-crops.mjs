@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { probe, FFMPEG } from '../reader/source.mjs';
 import { loadProfile, rect } from '../reader/gates.mjs';
 import { fileURLToPath } from 'node:url';
-import { splitLines } from '../reader/lines.mjs';
+import { regionLines } from '../reader/read.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { levenshtein } from '../lexicon.mjs';
@@ -26,20 +26,20 @@ for (const l of readFileSync(join(dir, 'ocr-crops2.txt'), 'utf8').split('\n')) {
   if (cur && t) vision[cur].push(t[1]);
 }
 const files = await modelFiles(opt('--model', 'ppocrv6-small'));
-const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2) });
+const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', 1) });
 const norm = (s) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 const stat = {}, rows = [];
 let lines = 0, ms = 0;
 const P = loadProfile(fileURLToPath(new URL('../profiles/ipad-zh.json', import.meta.url)));
-const REGION = { msg: P.msg, field: P.field, ability: P.banners[0][1] };
+const REGION = { msg: ['msg', P.msg], field: ['field', P.field], ability: ['ability', P.banners[0][1]] };
 for (const [k, side] of [['opp', 'opp'], ['own', 'you']]) for (const [n, slot] of [['1', 'left'], ['2', 'right']]) {
-  REGION[`${k}${n}name`] = P.plates.find(([x]) => x === `${side}_${slot}`)[1];
-  REGION[`${k}${n}hp`] = P.plates.find(([x]) => x === `${side}_${slot}_hp`)[1];
+  REGION[`${k}${n}name`] = [`${side}_${slot}`, P.plates.find(([x]) => x === `${side}_${slot}`)[1]];
+  REGION[`${k}${n}hp`] = [`${side}_${slot}_hp`, P.plates.find(([x]) => x === `${side}_${slot}_hp`)[1]];
 }
 const frameCache = {};
 for (const name of Object.keys(vision).sort()) {
   const m = name.match(/^(f\d+)_(\w+)\.png$/);
-  const box = m && REGION[m[2]];
+  const [region, box] = (m && REGION[m[2]]) || [];
   const full = m && join(dir, 'key-frames', `${m[1]}.png`);
   if (!box) continue;
   let f = frameCache[m[1]];
@@ -49,11 +49,13 @@ for (const name of Object.keys(vision).sort()) {
     const r = spawnSync(FFMPEG, ['-v', 'error', '-i', full, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 1 << 28 });
     f = frameCache[m[1]] = { data: r.stdout, width, height };
   }
-  const ls = splitLines(f, rect(P, f, box));
+  const ls = regionLines(P, f, region, rect(P, f, box), { stretch: args.includes('--stretch') });
   const a = performance.now();
   const res = ls.length ? await rec.read(ls) : [];
   ms += performance.now() - a; lines += ls.length;
-  const mine = res.map((o) => o.text).filter(Boolean);
+  const mine = res.filter((o) => o.text && o.conf >= +opt('--min-conf', 0.7)).map((o) => o.text);
+  // A plate name is read twice (plain and stretched): compare the first read with Vision.
+  if (region && /^(opp|you)_(left|right)$/.test(region)) mine.splice(1);
   const kind = m[2].replace(/\d/, '');
   const v = vision[name] ?? [];
   const d = levenshtein(norm(v.join('')), norm(mine.join('')));

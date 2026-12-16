@@ -7,14 +7,14 @@
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --list-devices
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
-// (ONNX Runtime threads, default 2), --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// (ONNX Runtime threads, default 2), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
 import { pickProfile, PLATE_NAMES, Sampler } from './reader/gates.mjs';
-import { splitLines } from './reader/lines.mjs';
+import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { spawnSync } from 'node:child_process';
@@ -52,7 +52,7 @@ if (live) {
 
 // ---------- recogniser ----------
 const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
-const rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2) });
+const rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', 1) });
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -117,15 +117,15 @@ let pending = []; // in sample order: { line, done: Promise }
 const MAX_PENDING = +opt('--queue', 8);
 
 async function readJob(f, [name, r]) {
-  const ls = splitLines(f, r, lineOpts);
-  if (!ls.length || !rec) return [];
+  if (!rec) return [];
   const t0 = performance.now();
-  const res = await rec.read(ls);
+  const { lines, n } = await readRegion(rec, P, f, name, r, readOpts);
+  if (!n) return [];
   stats.ocrMs += performance.now() - t0;
-  stats.reads++; stats.lines += ls.length;
+  stats.reads++; stats.lines += n;
   (stats.regions[name] ??= { reads: 0, lines: 0 }).reads++;
-  stats.regions[name].lines += ls.length;
-  return res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= minConf);
+  stats.regions[name].lines += n;
+  return lines;
 }
 
 async function flush(all = false) {
@@ -139,9 +139,8 @@ async function flush(all = false) {
 let previewNameCarry = [];
 let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
 let stopping = false, held = null;
-const lineOpts = { stretch: has('--stretch') };
+const readOpts = { stretch: has('--stretch'), minConf: +opt('--min-conf', DEFAULT_MIN_CONF), pad: opt('--pad') ? +opt('--pad') : undefined };
 const confirmChoose = !has('--single-choose');
-const minConf = +opt('--min-conf', 0);
 let ffProc = null;
 function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);

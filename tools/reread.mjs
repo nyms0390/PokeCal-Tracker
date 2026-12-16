@@ -4,7 +4,7 @@
 // shows what the reader alone changes, with the frame picking held fixed.
 //
 //   node tools/reread.mjs <video> <vision ocr.jsonl> <out ocr.jsonl> [--model ppocrv6-small] [--report out.md] [--threads 2]
-//     [--min-conf c] (drop lines below c) [--stretch] (stretch each line's contrast)
+//     [--min-conf c] (drop lines below c, default 0.7) [--stretch] (stretch each line's contrast) [--widen k] [--pad p]
 //
 // The report gives, per region type, how many reads match Vision exactly (whitespace and case ignored) and the
 // character error rate against Vision, plus every message that differs. Vision is not ground truth: compare.mjs is.
@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { frames, probe } from '../reader/source.mjs';
 import { pickProfile, PLATE_NAMES, rect } from '../reader/gates.mjs';
-import { splitLines } from '../reader/lines.mjs';
+import { regionLines } from '../reader/read.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { levenshtein } from '../lexicon.mjs';
@@ -39,7 +39,7 @@ const boxOf = (name) => {
 };
 
 const files = await modelFiles(opt('--model', 'ppocrv6-small'));
-const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2) });
+const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', 1) });
 const want = new Map(rows.filter((r) => Object.keys(r.regions ?? {}).length).map((r) => [r.i, r]));
 const lastI = Math.max(...want.keys());
 
@@ -56,11 +56,11 @@ for await (const f of frames({ input: { file: video }, fps, width, height })) {
   for (const [name, vis] of Object.entries(row.regions)) {
     const box = boxOf(name);
     if (!box) continue;
-    const ls = splitLines(f, rect(P, f, box), { stretch: args.includes('--stretch') });
+    const ls = regionLines(P, f, name, rect(P, f, box), { stretch: args.includes('--stretch'), pad: opt('--pad') ? +opt('--pad') : undefined });
     const a = performance.now();
     const res = ls.length ? await rec.read(ls) : [];
     ms += performance.now() - a; lines += ls.length;
-    const mine = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= +opt('--min-conf', 0));
+    const mine = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= +opt('--min-conf', 0.7));
     row.regions[name] = mine;
     // Vision's plate reads hold a 2× and a 1× read of the same name: compare with the distinct lines.
     const vt = norm([...new Set(vis.map((l) => l.text))].join(PLATE_NAMES.has(name) ? '' : ' ').replace(/^(.+)\1$/, '$1'));

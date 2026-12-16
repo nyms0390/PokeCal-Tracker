@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { frames, probe } from '../reader/source.mjs';
 import { pickProfile, rect } from '../reader/gates.mjs';
-import { splitLines } from '../reader/lines.mjs';
+import { regionLines } from '../reader/read.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { writePNG } from '../reader/png.mjs';
@@ -24,13 +24,13 @@ for await (const fr of frames({ input: { file: src, from: opt('--t') ? +opt('--t
 const out = opt('--out', '.');
 mkdirSync(out, { recursive: true });
 const files = await modelFiles(opt('--model', 'ppocrv6-small'));
-const rec = await loadRecognizer(files);
+const rec = await loadRecognizer({ ...files, widen: +opt('--widen', 1) });
 for (const name of opt('--region', 'msg').split(',')) {
   const box = name === 'msg' ? P.msg : name === 'field' ? P.field : (P.banners.find(([n]) => n === name) ?? P.plates.find(([n]) => n === name) ?? [])[1]
     ?? (name === 'preview_own' ? P.previewOwn : name === 'preview_name' ? P.previewName : null);
   if (!box) { console.log(`${name}: no such region in ${P.name}`); continue; }
   const r = rect(P, f, box);
-  const ls = splitLines(f, r, { stretch: args.includes('--stretch') });
+  const ls = regionLines(P, f, name, r, { stretch: args.includes('--stretch'), pad: opt('--pad') ? +opt('--pad') : undefined });
   const res = ls.length ? await rec.read(ls) : [];
   // Draw the line boxes on a copy of the crop.
   const img = { data: Buffer.from(f.data), width: f.width, height: f.height };

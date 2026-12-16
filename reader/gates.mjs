@@ -23,6 +23,7 @@ export function loadProfile(path) {
     chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
+    readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null,
   };
 }
 

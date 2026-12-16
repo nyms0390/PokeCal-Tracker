@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 const H = 48;
 
-export async function loadRecognizer({ model, dict, threads = 1, batch = 8 } = {}) {
+export async function loadRecognizer({ model, dict, threads = 1, batch = 8, widen = 1 } = {}) {
   const session = await ort.InferenceSession.create(model, {
     intraOpNumThreads: threads, interOpNumThreads: 1, graphOptimizationLevel: 'all', executionMode: 'sequential',
   });
@@ -22,7 +22,8 @@ export async function loadRecognizer({ model, dict, threads = 1, batch = 8 } = {
   const input = session.inputNames[0], output = session.outputNames[0];
 
   async function run(items) {
-    const ws = items.map((it) => Math.max(8, Math.min(3200, Math.round((it.w * H) / it.h))));
+    // widen > 1 stretches lines horizontally: more CTC steps per glyph, so thin letters (i, o) in small, soft text survive.
+    const ws = items.map((it) => Math.max(8, Math.min(3200, Math.round(((it.w * H) / it.h) * widen))));
     const W = Math.max(...ws, 48);
     const data = new Float32Array(items.length * 3 * H * W); // 0 = padding (mid grey after normalising)
     items.forEach((it, b) => resizeInto(it, ws[b], data, b, W));
