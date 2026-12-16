@@ -24,7 +24,7 @@ for await (const fr of frames({ input: { file: src, from: opt('--t') ? +opt('--t
 const out = opt('--out', '.');
 mkdirSync(out, { recursive: true });
 const files = await modelFiles(opt('--model', 'ppocrv6-small'));
-const rec = await loadRecognizer({ ...files, widen: +opt('--widen', 1) });
+const rec = await loadRecognizer({ ...files, widen: +opt('--widen', P.reader?.widen ?? 1) });
 for (const name of opt('--region', 'msg').split(',')) {
   const box = name === 'msg' ? P.msg : name === 'field' ? P.field : (P.banners.find(([n]) => n === name) ?? P.plates.find(([n]) => n === name) ?? [])[1]
     ?? (name === 'preview_own' ? P.previewOwn : name === 'preview_name' ? P.previewName : null);

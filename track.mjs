@@ -54,7 +54,7 @@ if (live) {
 
 // ---------- recogniser ----------
 const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
-const rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', 1) });
+let rec = null;
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -98,7 +98,10 @@ if (live) {
   content = box;
   log(`live: capturing ${liveWindow} at ${nat.width}×${nat.height}; picture ${cwPx.toFixed(0)}×${chPx.toFixed(0)} (aspect ${(cwPx / chPx).toFixed(3)}) → profile ${P.name}; scaled ×${k.toFixed(2)} to ${width}×${height}`);
 }
-log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}`);
+// The profile can set reader options (broadcast: widen 1.5 for the small, soft English text); the command line wins.
+const widen = +opt('--widen', P.reader?.widen ?? 1);
+rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
+log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}, widen ${widen}`);
 
 const sampler = new Sampler(P, {
   fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),

@@ -39,7 +39,7 @@ const boxOf = (name) => {
 };
 
 const files = await modelFiles(opt('--model', 'ppocrv6-small'));
-const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', 1) });
+const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen: +opt('--widen', P.reader?.widen ?? 1) });
 const want = new Map(rows.filter((r) => Object.keys(r.regions ?? {}).length).map((r) => [r.i, r]));
 const lastI = Math.max(...want.keys());
 
