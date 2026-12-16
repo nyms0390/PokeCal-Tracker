@@ -20,7 +20,7 @@ const deviceFormat = () => ({ win32: 'dshow', darwin: 'avfoundation', linux: 'v4
 
 // ffmpeg input arguments for a source.
 export function inputArgs(input) {
-  if (input.file) return [...(input.from ? ['-ss', String(input.from)] : []), '-i', input.file];
+  if (input.file) return [...(input.re ? ['-re'] : []), ...(input.from ? ['-ss', String(input.from)] : []), '-i', input.file];
   const fmt = input.format ?? deviceFormat();
   if (input.screen) {
     if (process.platform === 'win32') return ['-f', 'gdigrab', '-framerate', '30', '-i', 'desktop'];

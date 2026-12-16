@@ -5,6 +5,7 @@
 //   node track.mjs <video> [--profile auto|ipad-zh|broadcast-en|<path.json>] [--fps 4] [--from s] [--to s]  > ocr.jsonl
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
+//   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
 //   node track.mjs --list-devices
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
 // (ONNX Runtime threads, default 2), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
@@ -37,7 +38,8 @@ const programStart = Date.now();
 // ---------- source and profile ----------
 let input, P, width, height, liveWindow = '';
 if (live) {
-  if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
+  if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
+  else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
   else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
   else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
 } else {
@@ -70,6 +72,7 @@ function nonBlackBox(f) {
   return [x0 / nx, y0 / ny, (x1 + 1) / nx, (y1 + 1) / ny];
 }
 function probeInput(inp) {
+  if (inp.file) return probe(inp.file);
   const a = inputArgs(inp);
   const r = spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 });
   const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
