@@ -10,3 +10,7 @@ ocr
 *.o
 labels.txt
 node_modules/
+
+# Downloaded OCR models
+models/
+*.onnx
