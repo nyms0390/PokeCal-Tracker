@@ -14,11 +14,12 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 
 | Part | Files | Status |
 | --- | --- | --- |
-| Capture + frame picking | `fasttrack.swift` (files and live, AVFoundation/ScreenCaptureKit), `frames.sh` | macOS only, being ported |
-| OCR | Apple Vision inside `fasttrack.swift` / `ocr.swift` | macOS only, being replaced by an open CPU model |
+| Portable reader | `track.mjs`, `reader/` (ffmpeg source, gates ported from fasttrack, line splitting, PP-OCRv6 recogniser on ONNX Runtime, model download) | Windows, Linux, macOS |
+| Reader checks | `tools/` (reread, gate-parity, reread-crops, conf-hist, lines-debug, log-diff) | compare against the Apple Vision runs |
+| Old reader | `fasttrack.swift`, `ocr.swift`, `run-fast.sh`, `run-live.sh`, `run.sh`, `frames.sh` (Apple Vision) | macOS only; to be removed once the portable reader is confirmed on a 2nd video |
 | Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`), `choose-signature.json` | portable data |
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
-| Live driver | `live.mjs`, `run-live.sh` | Node; spawns the capture binary |
+| Live driver | `live.mjs` | Node; spawns `track.mjs` (`npm run live`) or the Swift binary (`run-live.sh`) |
 | Review | `review.mjs` | portable Node, keep as is |
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
 | Fixtures | `fixtures/*/ocr.jsonl` + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
@@ -31,6 +32,8 @@ The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t
 npm install              # Node 22+; fetches PokéCal (private, pinned) into node_modules/pokecal
 npm test                 # replays fixtures/ through parse.mjs and review.mjs; run before saying anything is done
 npm run update-pokecal   # moves the PokéCal pin to its main; re-run npm test after
+npm run track -- <video> [outdir] [--truth truth/x.json]   # portable reader end to end (needs ffmpeg)
+npm run live -- out-live --device "OBS Virtual Camera"     # live; --screen, or --file <video> to replay at real speed
 ```
 
 PokéCal comes in as a git dependency pinned to one commit. The engine is imported from `pokecal/src/...`; catalogs are read from its `public/` folder (`lexicon.mjs`: `public/web/*.json`, `review.mjs`: `public/mcp-catalogs/*.json`).
@@ -52,7 +55,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 
 ## Current goal and priorities
 
-Goal (2026-12-16): run on Windows, Linux and macOS. Open CPU OCR (PP-OCRv5 mobile recogniser via ONNX Runtime, Traditional Chinese + English) instead of Apple Vision; portable frame picking (ffmpeg plus Node or Python) and live input (OBS Virtual Camera or another capture device); at least 3–4 samples per second on an ordinary laptop with no GPU. Plan: [docs/port-plan.md](docs/port-plan.md).
+Goal (2026-12-16): run on Windows, Linux and macOS: open CPU OCR (PP-OCRv6 small recogniser on ONNX Runtime, Traditional Chinese + English) instead of Apple Vision, ffmpeg + Node frame picking, live input from any capture device (OBS Virtual Camera), at least 3–4 samples per second without a GPU. Plan: [docs/port-plan.md](docs/port-plan.md); results in the README. Model files are downloaded into the user cache folder (`reader/models.mjs`), never into the repo.
 
 Priorities, the gaps other tools don't cover:
 1. Reliable tournament broadcast reading: team sheets, player names, mid-turn HP, skipping highlight replays.

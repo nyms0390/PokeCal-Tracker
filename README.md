@@ -1,6 +1,6 @@
 # PokéCal battle tracker
 
-Reads a recorded or live Pokémon Champions match on the Mac (Apple Vision OCR), writes a JSON Lines turn log, and reviews it with PokéCal's damage and Speed engine. Mac only for now. Design and turn-log format: [docs/design.md](docs/design.md).
+Reads a recorded or live Pokémon Champions match, writes a JSON Lines turn log, and reviews it with PokéCal's damage and Speed engine. The portable reader (`track.mjs`: ffmpeg + an open OCR model on the CPU) runs on Windows, Linux and macOS; the older Mac-only reader (Swift + Apple Vision) is described further down until it is removed. Design and turn-log format: [docs/design.md](docs/design.md).
 
 It was split out of the PokéCal repo (`tracker/`) on 2026-12-15 with its history; the decision is in PokéCal's `docs/DECISIONS.md`.
 
@@ -13,6 +13,44 @@ npm run update-pokecal   # move the pin to PokéCal's latest main, then re-run n
 ```
 
 PokéCal is pinned to one commit, so its weekly data updates don't change review results until the pin moves. Node 22 or newer. The install needs git access to `nyms0390/Poke-Cal` (the `gh` login works).
+
+## Portable reader (Windows, Linux, macOS)
+
+Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.
+
+```sh
+npm run track -- <video> [outdir] [--truth truth/x.json ...]   # video -> out-track/{ocr.jsonl, turn-log.jsonl, compare.md, track-stats.json}
+npm run list-devices                                          # capture devices ffmpeg can open
+npm run live -- out-live --device "OBS Virtual Camera"        # live from a capture device (OBS, a capture card); --screen for the whole screen
+npm run live -- out-live --file <video>                       # the live path on a video played at real speed
+```
+
+How it reads (all in `reader/`):
+
+- `source.mjs`: ffmpeg samples the input at 4 fps on a k/4 s grid, scales it to the profile's reference size (BT.709 for HD, as AVFoundation does) and pipes raw RGB.
+- `gates.mjs`: the frame picking from `fasttrack.swift`, ported line for line (stroke grids, choose-screen template, team-preview thumbnail). One change: a choose screen counts from its 2nd sample in a row, because single samples just before a Mega Evolution matched the template and made false turns. No saved run has ever had a one-sample choose screen.
+- `lines.mjs`: there is no text detector; each fixed box is cut into lines by the rows and columns that hold glyph strokes. Profiles can name tighter boxes read whole as one line (`readBoxes`, `singleLine`: the iPad plate names and HP).
+- `rec.mjs`: PP-OCRv6 small on ONNX Runtime (`onnxruntime-node`, CPU), greedy CTC decode. Lines under 0.7 confidence are dropped (noise on the scene); the broadcast profile stretches lines 1.5× sideways (`"reader": {"widen": 1.5}`), which keeps the thin letters of its small, soft text.
+- `track.mjs` writes the same `ocr.jsonl` as fasttrack, so `parse.mjs`, `live.mjs` and `review.mjs` are unchanged.
+
+Checks against the Apple Vision runs (`tools/`): `reread.mjs` re-reads exactly the samples Vision read (reader alone), `gate-parity.mjs` compares the frame picking, `reread-crops.mjs` reads the saved iPad frames, `conf-hist.mjs` and `lines-debug.mjs` help tune, `log-diff.mjs` compares two turn logs where there is no truth.
+
+### Results (2026-12-16, MacBook Pro M2, CPU only)
+
+Gdańsk broadcast `floette/window2.ts`, end to end (found / exact / emitted):
+
+| | game 2 (77 events) | game 3 (26 events) |
+| --- | --- | --- |
+| Apple Vision (`run-fast.sh`) | 76 / 67 / 76 | 26 / 25 / 26 |
+| `track.mjs` | 76 / 67 / 76 | 26 / 25 / 26 |
+
+Move order 18/18 and 8/8, no false events. The miss and the inexact events are the same ones for both readers (mid-turn HP). Frame picking agrees with fasttrack on 1481 of ~1489 choose samples and on all 48 plate reads.
+
+How it got there (same frames as Vision, then end to end): PP-OCRv5 mobile 65/51 and 22/19; PP-OCRv6 small 74/64 and 23/22; + confidence ≥ 0.7: 75/65 and 25/24; + widen 1.5: 76/67 and 26/25. End to end it was 49/39 and 10/10 until the 2-sample choose rule. PP-OCRv6 tiny can't be used: its dictionary lacks 186 of the Traditional Chinese characters in the catalog names.
+
+iPad, the 14 saved full frames of the 2026-10-30 trial (`ladder-1/key-frames`), checked by eye: plate names fully right 9/12 (Vision 5/12), plate HP 12/12 (Vision 8/12), battle messages 7/9 exact. The remaining name errors are one simplified character each (爱 for 愛, 扭 for 狃). Not yet scored end to end: that needs a new iPad recording.
+
+Speed, 29-minute broadcast at 4 fps (7,060 samples): 113 s with 2 ONNX threads (62 samples/s; 29 ms per line), CPU 227 s. Live needs 4 samples/s. On a 4-core Linux machine without a GPU a line takes about 49 ms with 2 threads, about half a line per sample on average.
 
 ## Paths
 

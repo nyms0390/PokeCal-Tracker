@@ -1,6 +1,6 @@
 # Plan: cross-platform OCR and capture
 
-Status: proposal, waiting for the owner's OK (2026-12-16). Nothing below is built yet.
+Status: approved 2026-12-16 (Node, no Swift reader once confirmed); built on the `cross-platform-port` branch. Results are in the README. Differences from the plan: the model is PP-OCRv6 small, not v5 mobile (v6 scored better, v5 lost messages and HP); the scripts are `npm run track` / `npm run live`.
 
 ## Shape
 
