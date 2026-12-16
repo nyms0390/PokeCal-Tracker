@@ -2,7 +2,8 @@
 //   POKECAL_MODELS=<dir> overrides the folder. `node reader/models.mjs [name]` fetches a model ahead of time.
 // Recognition models come from RapidOCR's ONNX exports of PaddleOCR (Apache-2.0), with the SHA-256s RapidOCR lists in
 // its default_models.yaml (rapidocr 3.10.1). The same files ship inside the rapidocr wheel on PyPI, which is the
-// fallback source where modelscope.cn can't be reached. Dictionaries come from PaddleOCR's repo at a fixed tag.
+// fallback source where modelscope.cn can't be reached. PP-OCRv6 tiny is left out: its 6,904-character dictionary
+// lacks 186 of the Traditional Chinese characters in the catalog names (戰, 龜, 剛, …). Dictionaries come from PaddleOCR's repo at a fixed tag.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -21,11 +22,6 @@ export const MODELS = {
   'ppocrv6-small': {
     rec: { file: 'PP-OCRv6_rec_small.onnx', sha256: '6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884',
       urls: [`${MS}/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx`], wheel: 'rapidocr/models/PP-OCRv6_rec_small.onnx' },
-    dict: V6_DICT,
-  },
-  'ppocrv6-tiny': {
-    rec: { file: 'PP-OCRv6_rec_tiny.onnx', sha256: 'e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b',
-      urls: [`${MS}/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx`] },
     dict: V6_DICT,
   },
   'ppocrv5-mobile': {

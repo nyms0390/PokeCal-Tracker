@@ -6,12 +6,12 @@
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --list-devices
-// Options: --model ppocrv6-small|ppocrv6-tiny|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
+// Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
 // (ONNX Runtime threads, default 2), --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, crc32 } from 'node:zlib';
+import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
 import { pickProfile, PLATE_NAMES, Sampler } from './reader/gates.mjs';
 import { splitLines } from './reader/lines.mjs';
@@ -117,7 +117,7 @@ let pending = []; // in sample order: { line, done: Promise }
 const MAX_PENDING = +opt('--queue', 8);
 
 async function readJob(f, [name, r]) {
-  const ls = splitLines(f, r);
+  const ls = splitLines(f, r, lineOpts);
   if (!ls.length || !rec) return [];
   const t0 = performance.now();
   const res = await rec.read(ls);
@@ -125,11 +125,11 @@ async function readJob(f, [name, r]) {
   stats.reads++; stats.lines += ls.length;
   (stats.regions[name] ??= { reads: 0, lines: 0 }).reads++;
   stats.regions[name].lines += ls.length;
-  return res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text);
+  return res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= minConf);
 }
 
 async function flush(all = false) {
-  while (pending.length && (all || pending.length > MAX_PENDING || pending[0].ready)) {
+  while (pending.length && (all || pending.length > MAX_PENDING || (pending[0].ready && !pending[0].hold))) {
     const p = pending.shift();
     await p.done;
     out(p.line);
@@ -138,7 +138,10 @@ async function flush(all = false) {
 
 let previewNameCarry = [];
 let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
-let stopping = false;
+let stopping = false, held = null;
+const lineOpts = { stretch: has('--stretch') };
+const confirmChoose = !has('--single-choose');
+const minConf = +opt('--min-conf', 0);
 let ffProc = null;
 function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
@@ -164,7 +167,7 @@ try {
       }
       f.cx = Math.trunc(content[0] * f.width); f.cy = Math.trunc(content[1] * f.height);
       f.cw = Math.trunc((content[2] - content[0]) * f.width); f.ch = Math.trunc((content[3] - content[1]) * f.height);
-      if (!lastPNG && opt('--content-png')) { writePNG(opt('--content-png'), f); lastPNG = true; }
+      if (!lastPNG && opt('--content-png')) { writePNG(opt('--content-png'), f, [f.cx, f.cy, f.cw, f.ch]); lastPNG = true; }
     }
     lastT = t;
     const g0 = performance.now();
@@ -174,7 +177,16 @@ try {
     if (s.choose) stats.choose++;
     if (debug) log(`${t.toFixed(2).padStart(7)} choose=${+s.choose} score=${s.score.toFixed(2)} ${s.jobs.map((j) => j[0]).join(',')}`);
     let jobs = noOcr ? [] : s.jobs;
-    const line = { frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: s.t, choose: s.choose, regions: {} };
+    // A choose screen counts from its 2nd sample: a lone choose sample (a scene that happens to look like the move
+    // panel or the "choosing actions" line for 1/fps s) would start a false turn. The first sample of a run is held
+    // back until the next one decides it.
+    const run = sampler.chooseRun;
+    const line = { frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: s.t, choose: s.choose && (run >= 2 || !confirmChoose), regions: {} };
+    if (held) {
+      if (s.choose && run === 2) held.line.choose = true;
+      else if (!Object.keys(held.line.regions).length && !held.jobs && pending.includes(held)) pending.splice(pending.indexOf(held), 1);
+      held.hold = false; held = null;
+    }
     if (jobs.length) {
       // The preview name is read first so later preview_own reads can carry it and know a preview is up.
       const pn = jobs.find((j) => j[0] === 'preview_name');
@@ -184,10 +196,15 @@ try {
         line.regions.preview_name = res;
         jobs = jobs.filter((j) => j !== pn);
       } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
-      const entry = { line, ready: false };
+      const entry = { line, ready: false, jobs: jobs.length };
       entry.done = Promise.all(jobs.map(async (j) => { line.regions[j[0]] = await readJob(f, j); })).then(() => { entry.ready = true; });
       pending.push(entry);
-    } else if (s.choose) pending.push({ line, ready: true, done: Promise.resolve() });
+      if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
+    } else if (s.choose) {
+      const entry = { line, ready: true, done: Promise.resolve(), jobs: 0 };
+      pending.push(entry);
+      if (run === 1 && confirmChoose) { entry.hold = true; held = entry; }
+    }
     stats.maxPending = Math.max(stats.maxPending, pending.length);
     await flush();
     idx++;
@@ -206,19 +223,3 @@ log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).to
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
 await rec?.release();
-
-// Minimal PNG writer for --content-png (the picture inside the capture, to check the crop).
-function writePNG(path, f) {
-  const w = f.cw || f.width, h = f.ch || f.height, x0 = f.cx || 0, y0 = f.cy || 0;
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) f.data.copy(raw, y * (w * 3 + 1) + 1, ((y0 + y) * f.width + x0) * 3, ((y0 + y) * f.width + x0 + w) * 3);
-  const chunk = (type, data) => {
-    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-    const td = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0);
-    return Buffer.concat([len, td, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
-  writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
-}

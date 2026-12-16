@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 const load = (p) => readFileSync(p, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.i != null);
-const [a, b] = process.argv.slice(2).map(load);
+const [a, b] = process.argv.slice(2).filter((x) => !x.startsWith('--')).map(load);
 if (!b) { console.error('usage: gate-parity.mjs <track ocr.jsonl> <fasttrack ocr.jsonl>'); process.exit(1); }
 const lastI = Math.min(a.at(-1).i, b.at(-1).i);
 const chooseSet = (rows) => new Set(rows.filter((r) => r.choose && r.i < lastI).map((r) => r.i));

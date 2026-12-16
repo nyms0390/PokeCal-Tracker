@@ -4,6 +4,7 @@
 // shows what the reader alone changes, with the frame picking held fixed.
 //
 //   node tools/reread.mjs <video> <vision ocr.jsonl> <out ocr.jsonl> [--model ppocrv6-small] [--report out.md] [--threads 2]
+//     [--min-conf c] (drop lines below c) [--stretch] (stretch each line's contrast)
 //
 // The report gives, per region type, how many reads match Vision exactly (whitespace and case ignored) and the
 // character error rate against Vision, plus every message that differs. Vision is not ground truth: compare.mjs is.
@@ -55,11 +56,11 @@ for await (const f of frames({ input: { file: video }, fps, width, height })) {
   for (const [name, vis] of Object.entries(row.regions)) {
     const box = boxOf(name);
     if (!box) continue;
-    const ls = splitLines(f, rect(P, f, box));
+    const ls = splitLines(f, rect(P, f, box), { stretch: args.includes('--stretch') });
     const a = performance.now();
     const res = ls.length ? await rec.read(ls) : [];
     ms += performance.now() - a; lines += ls.length;
-    const mine = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text);
+    const mine = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= +opt('--min-conf', 0));
     row.regions[name] = mine;
     // Vision's plate reads hold a 2× and a 1× read of the same name: compare with the distinct lines.
     const vt = norm([...new Set(vis.map((l) => l.text))].join(PLATE_NAMES.has(name) ? '' : ' ').replace(/^(.+)\1$/, '$1'));

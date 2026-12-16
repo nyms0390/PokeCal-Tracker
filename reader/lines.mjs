@@ -9,7 +9,7 @@
 
 const PAD = 0.3; // of the line height, around each line
 
-export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7 } = {}) {
+export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7, stretch = false } = {}) {
   const { data, width } = frame;
   x0 = Math.max(0, x0); y0 = Math.max(0, y0);
   w = Math.min(w, frame.width - x0); h = Math.min(h, frame.height - y0);
@@ -74,7 +74,9 @@ export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7 } = {}) {
       if (ink < lh) continue; // a speck, not text
       const pad = Math.round(lh * PAD);
       const lx = Math.max(0, s - pad), rx = Math.min(w - 1, e + pad), ty = Math.max(0, a - pad), by = Math.min(h - 1, b + pad);
-      out.push({ ...cropRGB(frame, x0 + lx, y0 + ty, rx - lx + 1, by - ty + 1), x: +(lx / w).toFixed(2), y: +(((a + b) / 2) / h).toFixed(2) });
+      const c = cropRGB(frame, x0 + lx, y0 + ty, rx - lx + 1, by - ty + 1);
+      if (stretch) stretchContrast(c);
+      out.push({ ...c, x: +(lx / w).toFixed(2), y: +(((a + b) / 2) / h).toFixed(2), box: [x0 + lx, y0 + ty, rx - lx + 1, by - ty + 1] });
     }
   }
   return out;
@@ -98,4 +100,18 @@ export function cropRGB({ data, width }, x, y, w, h) {
   const rgb = new Uint8Array(w * h * 3);
   for (let j = 0; j < h; j++) rgb.set(data.subarray(((y + j) * width + x) * 3, ((y + j) * width + x + w) * 3), j * w * 3);
   return { rgb, w, h };
+}
+
+// Stretches a line's brightness to the full range (2nd to 98th percentile), for faded text.
+export function stretchContrast({ rgb }) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < rgb.length; i += 3) hist[Math.max(rgb[i], rgb[i + 1], rgb[i + 2])]++;
+  const n = rgb.length / 3;
+  let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255 && (acc += hist[lo]) < n * 0.02; lo++);
+  acc = 0;
+  for (; hi > 0 && (acc += hist[hi]) < n * 0.02; hi--);
+  if (hi - lo < 20) return;
+  const k = 255 / (hi - lo);
+  for (let i = 0; i < rgb.length; i++) rgb[i] = Math.max(0, Math.min(255, Math.round((rgb[i] - lo) * k)));
 }
