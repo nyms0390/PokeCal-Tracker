@@ -1,0 +1,261 @@
+#!/usr/bin/env node
+// Portable reader: ffmpeg frames -> pixel gates (reader/gates.mjs, ported from fasttrack.swift) -> PP-OCR recogniser on
+// ONNX Runtime (reader/rec.mjs) -> ocr.jsonl, the same lines fasttrack writes, for parse.mjs and live.mjs.
+//
+//   node track.mjs <video> [--profile auto|ipad-zh|broadcast-en|<path.json>] [--fps 4] [--from s] [--to s]  > ocr.jsonl
+//   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
+//   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
+//   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
+//   node track.mjs --list-devices
+//   node track.mjs --learn-choose-video <video> --profile <name> [--from s] [--to s] [--learn-fps 1]  > profiles/<name>.choose.json
+//       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
+//       choose.labelRegex; the template is the mean feature of the choose samples, the threshold halfway between.
+// Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
+// (ONNX Runtime threads, default 2), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { writePNG } from './reader/png.mjs';
+import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
+import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
+import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
+import { loadRecognizer } from './reader/rec.mjs';
+import { modelFiles } from './reader/models.mjs';
+import { spawnSync } from 'node:child_process';
+
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
+const has = (k) => args.includes(k);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const log = (s) => process.stderr.write(`${s}\n`);
+
+if (has('--list-devices')) { console.log(listDevices() || 'no capture devices found'); process.exit(0); }
+
+const live = has('--live');
+const fps = +opt('--fps', 4);
+const profilesDir = opt('--profiles', `${here}profiles`);
+const noOcr = has('--no-ocr'), debug = has('--debug');
+const duration = opt('--duration') ? +opt('--duration') : null;
+const programStart = Date.now();
+
+// ---------- source and profile ----------
+let input, P, width, height, liveWindow = '';
+if (live) {
+  if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
+  else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
+  else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
+  else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
+} else {
+  const v = opt('--learn-choose-video') ?? args[0];
+  if (!v || v.startsWith('--')) { log('usage: track.mjs <video> [--profile auto|name] [--fps 4] > ocr.jsonl'); process.exit(1); }
+  input = { file: v, from: opt('--from') ? +opt('--from') : undefined };
+  const p = probe(v);
+  P = pickProfile(profilesDir, opt('--profile', 'auto'), p.width / p.height);
+  // Sample at the profile's ref size (the stroke thresholds were learned there; the iPad and broadcast recordings are that size).
+  width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
+}
+
+// ---------- recogniser ----------
+const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
+let rec = null;
+
+// ---------- live: find the game picture in the capture ----------
+// Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
+function nonBlackBox(f) {
+  const step = Math.max(2, Math.trunc(f.width / 600)), nx = Math.trunc(f.width / step), ny = Math.trunc(f.height / step);
+  const rows = new Int32Array(ny), cols = new Int32Array(nx);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const p = (j * step * f.width + i * step) * 3;
+    if (Math.max(f.data[p], f.data[p + 1], f.data[p + 2]) > 40) { rows[j]++; cols[i]++; }
+  }
+  const rmin = Math.max(2, nx / 100), cmin = Math.max(2, ny / 100);
+  const y0 = rows.findIndex((v) => v >= rmin), y1 = rows.findLastIndex((v) => v >= rmin);
+  const x0 = cols.findIndex((v) => v >= cmin), x1 = cols.findLastIndex((v) => v >= cmin);
+  if (y0 < 0 || x0 < 0) return null;
+  return [x0 / nx, y0 / ny, (x1 + 1) / nx, (y1 + 1) / ny];
+}
+function probeInput(inp) {
+  if (inp.file) return probe(inp.file);
+  const a = inputArgs(inp);
+  const r = spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 });
+  const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
+  if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
+  return { width: w, height: h };
+}
+let content = [0, 0, 1, 1];
+if (live) {
+  const nat = probeInput(input);
+  let box = null;
+  const waitStart = Date.now();
+  // Wait for a frame whose non-black box covers at least 30% (not a black loading screen).
+  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true })) {
+    const b = nonBlackBox(f);
+    if (b && (b[2] - b[0]) * (b[3] - b[1]) >= 0.3) { box = b; break; }
+    if (Date.now() - waitStart > 30000) { log('live: no picture after 30 s (is the game showing in the capture?)'); process.exit(1); }
+  }
+  const cwPx = (box[2] - box[0]) * nat.width, chPx = (box[3] - box[1]) * nat.height;
+  P = pickProfile(profilesDir, opt('--profile', 'auto'), cwPx / chPx);
+  // Scale the capture so the picture is the profile's ref width.
+  const k = Math.min(P.refW / cwPx, 8192 / Math.max(nat.width, nat.height));
+  width = Math.trunc(nat.width * k) & ~1; height = Math.trunc(nat.height * k) & ~1;
+  content = box;
+  log(`live: capturing ${liveWindow} at ${nat.width}×${nat.height}; picture ${cwPx.toFixed(0)}×${chPx.toFixed(0)} (aspect ${(cwPx / chPx).toFixed(3)}) → profile ${P.name}; scaled ×${k.toFixed(2)} to ${width}×${height}`);
+}
+// The profile can set reader options (broadcast: widen 1.5 for the small, soft English text); the command line wins.
+const widen = +opt('--widen', P.reader?.widen ?? 1);
+rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
+log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}, widen ${widen}`);
+
+if (opt('--learn-choose-video')) {
+  const prof = JSON.parse(readFileSync(P.path, 'utf8'));
+  const rx = prof.choose?.labelRegex ? new RegExp(prof.choose.labelRegex, 'i') : null;
+  if (!rx) { log(`profile ${P.name} has no choose.labelRegex`); process.exit(1); }
+  const from = +opt('--from', 0), to = +opt('--to', 1e9);
+  const pos = [], neg = [], names = { pos: [], neg: [] };
+  for await (const f of frames({ input: { ...input, from: from || undefined }, fps: +opt('--learn-fps', 1), width, height })) {
+    if (f.t > to) break;
+    const { lines } = await readRegion(rec, P, f, 'choose', rect(P, f, P.chooseBox), { minConf: 0.5 });
+    const yes = rx.test(lines.map((l) => l.text).join(' '));
+    (yes ? pos : neg).push(chooseFeature(P, f)); (yes ? names.pos : names.neg).push(`t=${f.t}`);
+  }
+  if (!pos.length || !neg.length) { log('need both choose and other samples'); process.exit(1); }
+  const k = pos[0].length, mean = new Array(k).fill(0);
+  for (const x of pos) for (let i = 0; i < k; i++) mean[i] += x[i] / pos.length;
+  const total = (x) => x.reduce((a, b) => a + b, 0);
+  const minTotal = P.chooseKind === 'strokes' ? Math.round(Math.min(...pos.map(total)) * 0.5) : 0;
+  const sp = pos.map((x) => pearson(x, mean)), sn = neg.map((x) => (total(x) >= minTotal ? pearson(x, mean) : 0));
+  const minPos = Math.min(...sp), maxNeg = Math.max(...sn), threshold = (minPos + maxNeg) / 2;
+  log(`choose ${pos.length} samples: min r ${minPos.toFixed(3)}; others ${neg.length}: max r ${maxNeg.toFixed(3)}; threshold ${threshold.toFixed(3)}; min strokes ${minTotal}`);
+  sn.forEach((v, i) => { if (v > minPos - 0.05) log(`close other: ${names.neg[i]} ${v.toFixed(3)}`); });
+  sp.forEach((v, i) => { if (v < maxNeg + 0.05) log(`weak choose: ${names.pos[i]} ${v.toFixed(3)}`); });
+  const b = P.chooseBox;
+  console.log(JSON.stringify(sortKeys({ profile: `${P.chooseKind} feature of ${P.name} box ${b.join(',')}`, threshold: +threshold.toFixed(3), minChoose: +minPos.toFixed(3),
+    maxOther: +maxNeg.toFixed(3), minTotal, chooseFrames: pos.length, otherFrames: neg.length, mean: mean.map((v) => Math.round(v * 10) / 10) })));
+  process.exit(0);
+}
+
+const sampler = new Sampler(P, {
+  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),
+  plateReads: +opt('--plate-reads', 3), plateGap: +opt('--plate-gap', 0), tightMsg: has('--tight-msg'),
+});
+
+// ---------- output ----------
+const liveStart = Date.now() / 1000;
+const out = (o) => process.stdout.write(`${JSON.stringify(sortKeys(o))}\n`);
+function sortKeys(o) {
+  if (Array.isArray(o)) return o.map(sortKeys);
+  if (o && typeof o === 'object') return Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])]));
+  return o;
+}
+out(live ? { profile: P.name, live: true, liveStart, window: liveWindow, reader: 'track.mjs' } : { profile: P.name });
+
+const stats = { samples: 0, choose: 0, reads: 0, lines: 0, ocrMs: 0, gateMs: 0, maxPending: 0, regions: {} };
+let pending = []; // in sample order: { line, done: Promise }
+const MAX_PENDING = +opt('--queue', 8);
+
+async function readJob(f, [name, r]) {
+  if (!rec) return [];
+  const t0 = performance.now();
+  const { lines, n } = await readRegion(rec, P, f, name, r, readOpts);
+  if (!n) return [];
+  stats.ocrMs += performance.now() - t0;
+  stats.reads++; stats.lines += n;
+  (stats.regions[name] ??= { reads: 0, lines: 0 }).reads++;
+  stats.regions[name].lines += n;
+  return lines;
+}
+
+async function flush(all = false) {
+  while (pending.length && (all || pending.length > MAX_PENDING || (pending[0].ready && !pending[0].hold))) {
+    const p = pending.shift();
+    await p.done;
+    out(p.line);
+  }
+}
+
+let previewNameCarry = [];
+let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
+let stopping = false, held = null;
+const readOpts = { stretch: has('--stretch'), minConf: +opt('--min-conf', DEFAULT_MIN_CONF), pad: opt('--pad') ? +opt('--pad') : undefined };
+const confirmChoose = !has('--single-choose');
+let ffProc = null;
+function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
+if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - programStart))).unref();
+
+const loopStart = performance.now();
+const src = frames({ input, fps, width, height, realtime: live, onProcess: (p) => { ffProc = p; } });
+try {
+  for await (const f0 of src) {
+    if (stopping) break;
+    if (!live && opt('--to') && f0.t > +opt('--to')) break;
+    const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
+    const f = { ...f0 };
+    if (live) {
+      // Grow the picture box as brighter scenes show more of it (a dark scene never shrinks it).
+      if (t - lastBoxCheck >= 2) {
+        lastBoxCheck = t;
+        const b = nonBlackBox(f0);
+        if (b) {
+          const g = [Math.min(content[0], b[0]), Math.min(content[1], b[1]), Math.max(content[2], b[2]), Math.max(content[3], b[3])];
+          if (g.some((v, i) => v !== content[i])) { content = g; log(`live: picture box grew to x ${g[0].toFixed(3)}–${g[2].toFixed(3)}, y ${g[1].toFixed(3)}–${g[3].toFixed(3)}`); }
+        }
+      }
+      f.cx = Math.trunc(content[0] * f.width); f.cy = Math.trunc(content[1] * f.height);
+      f.cw = Math.trunc((content[2] - content[0]) * f.width); f.ch = Math.trunc((content[3] - content[1]) * f.height);
+      if (!lastPNG && opt('--content-png')) { writePNG(opt('--content-png'), f, [f.cx, f.cy, f.cw, f.ch]); lastPNG = true; }
+    }
+    lastT = t;
+    const g0 = performance.now();
+    const s = sampler.next(f, t);
+    stats.gateMs += performance.now() - g0;
+    stats.samples++;
+    if (s.choose) stats.choose++;
+    if (debug) log(`${t.toFixed(2).padStart(7)} choose=${+s.choose} score=${s.score.toFixed(2)} ${s.jobs.map((j) => j[0]).join(',')}`);
+    let jobs = noOcr ? [] : s.jobs;
+    // A choose screen counts from its 2nd sample: a lone choose sample (a scene that happens to look like the move
+    // panel or the "choosing actions" line for 1/fps s) would start a false turn. The first sample of a run is held
+    // back until the next one decides it.
+    const run = sampler.chooseRun;
+    const line = { frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: s.t, choose: s.choose && (run >= 2 || !confirmChoose), regions: {} };
+    if (held) {
+      if (s.choose && run === 2) held.line.choose = true;
+      else if (!Object.keys(held.line.regions).length && !held.jobs && pending.includes(held)) pending.splice(pending.indexOf(held), 1);
+      held.hold = false; held = null;
+    }
+    if (jobs.length) {
+      // The preview name is read first so later preview_own reads can carry it and know a preview is up.
+      const pn = jobs.find((j) => j[0] === 'preview_name');
+      if (pn) {
+        const res = await readJob(f, pn);
+        sampler.previewNameSeen = res.length > 0; previewNameCarry = res;
+        line.regions.preview_name = res;
+        jobs = jobs.filter((j) => j !== pn);
+      } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
+      const entry = { line, ready: false, jobs: jobs.length };
+      entry.done = Promise.all(jobs.map(async (j) => { line.regions[j[0]] = await readJob(f, j); })).then(() => { entry.ready = true; });
+      pending.push(entry);
+      if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
+    } else if (s.choose) {
+      const entry = { line, ready: true, done: Promise.resolve(), jobs: 0 };
+      pending.push(entry);
+      if (run === 1 && confirmChoose) { entry.hold = true; held = entry; }
+    }
+    stats.maxPending = Math.max(stats.maxPending, pending.length);
+    await flush();
+    idx++;
+  }
+} catch (e) {
+  if (!stopping) { log(`track: ${e.message}`); process.exitCode = 1; }
+}
+await flush(true);
+// A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
+out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
+const total = (performance.now() - loopStart) / 1000;
+const cpu = process.cpuUsage();
+const cpuS = (cpu.user + cpu.system) / 1e6;
+log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).toFixed(1)} per s), ${stats.choose} choose; ${stats.reads} reads, ${stats.lines} lines; `
+  + `gates ${(stats.gateMs / 1000).toFixed(1)} s, OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
+  + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
+if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
+await rec?.release();

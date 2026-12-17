@@ -1,0 +1,186 @@
+// Frame picking, ported from fasttrack.swift: pixel gates decide which regions of which samples get read.
+// Same features, thresholds and state machine, so the same samples are read as with the Swift reader.
+//   - msg: text-stroke counts on a 64×8 grid; read once settled and changed, or after `msgForce` s.
+//   - ability/item banners: the same stroke gate per banner box.
+//   - choose screen: the profile's feature (iPad move-panel gradient, broadcast "choosing actions" strokes),
+//     Pearson-correlated with the learned template; plates + HP boxes + field from the 2nd choose sample of a run,
+//     at most `plateReads` times per run.
+//   - team preview: grayscale thumbnail gate, only before the first choose screen.
+// Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy, cw, ch).
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+
+export const PLATE_NAMES = new Set(['opp_left', 'opp_right', 'you_left', 'you_right']);
+
+export function loadProfile(path) {
+  const j = JSON.parse(readFileSync(path, 'utf8'));
+  const ref = j.ref ?? [2360, 1640], ch = j.choose ?? {};
+  const plates = Object.entries(j.plates ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, v, k.endsWith('_hp')]);
+  const sig = ch.signature ? JSON.parse(readFileSync(isAbsolute(ch.signature) ? ch.signature : join(dirname(path), ch.signature), 'utf8')) : null;
+  return {
+    name: j.name, path, dir: dirname(path), aspect: j.aspect ?? ref[0] / ref[1], refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
+    language: j.language, msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
+    chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
+    banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
+    previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
+    readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {},
+  };
+}
+
+export function allProfiles(dir) {
+  return readdirSync(dir).filter((f) => f.endsWith('.json') && !f.includes('.choose.')).map((f) => loadProfile(join(dir, f)));
+}
+export function pickProfile(dir, name, aspect) {
+  if (name && name !== 'auto') return loadProfile(name.endsWith('.json') ? name : join(dir, `${name}.json`));
+  const all = allProfiles(dir);
+  return all.reduce((a, b) => (Math.abs(b.aspect - aspect) < Math.abs(a.aspect - aspect) ? b : a));
+}
+
+// Box [x, y, w, h] in the profile's ref pixels -> [x, y, w, h] in frame pixels (inside the content rect and feed).
+export function rect(P, f, [bx, by, bw, bh]) {
+  const cw = f.cw || f.width, chh = f.ch || f.height;
+  const sx = (cw * P.feed[2]) / P.refW, sy = (chh * P.feed[3]) / P.refH;
+  return [(f.cx || 0) + Math.trunc(cw * P.feed[0] + bx * sx), (f.cy || 0) + Math.trunc(chh * P.feed[1] + by * sy), Math.max(1, Math.trunc(bw * sx)), Math.max(1, Math.trunc(bh * sy))];
+}
+const scaleY = (P, f) => ((f.ch || f.height) * P.feed[3]) / P.refH;
+
+// Text strokes: bright pixels (any hue) with a much darker pixel `off` px above or below, counted on a gw×gh grid.
+export function textGrid(P, f, b, gw, gh) {
+  const [x0, y0, w, h] = rect(P, f, b);
+  const off = Math.max(2, Math.trunc(4 * scaleY(P, f)));
+  const { data, width, height } = f;
+  const acc = new Float64Array(gw * gh);
+  const hiAt = (p) => Math.max(data[p], data[p + 1], data[p + 2]);
+  for (let y = 0; y < h; y += 2) {
+    const yy = y0 + y, cy = Math.trunc((y * gh) / h);
+    if (yy - off < 0 || yy + off >= height) continue;
+    for (let x = 0; x < w; x += 2) {
+      const xx = x0 + x;
+      if (xx >= width) break;
+      const p = (yy * width + xx) * 3;
+      const hi = hiAt(p);
+      if (hi > 170 && (hiAt(p - off * width * 3) < hi - 80 || hiAt(p + off * width * 3) < hi - 80)) acc[cy * gw + Math.trunc((x * gw) / w)] += 1;
+    }
+  }
+  return acc;
+}
+
+// Per-cell mean grey over a 32×8 grid, every 3rd pixel.
+export function grayThumb(P, f, b) {
+  const [x0, y0, w, h] = rect(P, f, b);
+  const gw = 32, gh = 8, acc = new Float64Array(gw * gh), n = new Float64Array(gw * gh);
+  const { data, width, height } = f;
+  for (let y = 0; y < h; y += 3) {
+    const cy = Math.min(gh - 1, Math.trunc((y * gh) / h)), yy = Math.min(height - 1, y0 + y);
+    for (let x = 0; x < w; x += 3) {
+      const cx = Math.min(gw - 1, Math.trunc((x * gw) / w)), p = (yy * width + Math.min(width - 1, x0 + x)) * 3;
+      acc[cy * gw + cx] += (data[p] + data[p + 1] + data[p + 2]) / 3;
+      n[cy * gw + cx]++;
+    }
+  }
+  for (let c = 0; c < acc.length; c++) if (n[c]) acc[c] /= n[c];
+  return acc;
+}
+
+// Vertical-gradient profile of the move panel (2 columns × 150 rows): the button outlines sit at fixed rows.
+export function panelSignature(P, f) {
+  const [x0, y0, w, h] = rect(P, f, P.chooseBox);
+  const gw = 2, gh = 150, acc = new Float64Array(gw * gh), n = new Float64Array(gw * gh);
+  const dy = Math.max(1, Math.trunc(2 * scaleY(P, f)));
+  const { data, width } = f;
+  const gray = (x, y) => { const p = (y * width + x) * 3; return data[p] + data[p + 1] + data[p + 2]; };
+  for (let y = 0; y + dy < h; y++) {
+    const cy = Math.trunc((y * gh) / h);
+    for (let x = 0; x < w; x += 3) {
+      const c = cy * gw + Math.trunc((x * gw) / w);
+      acc[c] += Math.abs(gray(x0 + x, y0 + y + dy) - gray(x0 + x, y0 + y)) / 3;
+      n[c]++;
+    }
+  }
+  for (let c = 0; c < acc.length; c++) acc[c] /= Math.max(1, n[c]);
+  return acc;
+}
+
+export const chooseFeature = (P, f) => (P.chooseKind === 'strokes' ? textGrid(P, f, P.chooseBox, 32, 4) : panelSignature(P, f));
+const sum = (a) => { let s = 0; for (const v of a) s += v; return s; };
+export function meanAbs(a, b) {
+  if (!a || !b || a.length !== b.length || !a.length) return Infinity;
+  let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+}
+export function pearson(a, b) {
+  const n = a.length, ma = sum(a) / n, mb = sum(b) / n;
+  let sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; sab += x * y; saa += x * x; sbb += y * y; }
+  return sab / Math.max(1e-9, Math.sqrt(saa * sbb));
+}
+export function relDiff(a, b) {
+  if (a.length !== b.length) return 1;
+  let d = 0, ta = 0, tb = 0;
+  for (let i = 0; i < a.length; i++) { d += Math.abs(a[i] - b[i]); ta += a[i]; tb += b[i]; }
+  return d / Math.max(ta, tb, 1e-9);
+}
+
+class TextGate {
+  constructor(empty, force, stableSamples) { Object.assign(this, { empty, force, stableSamples, prev: null, stable: 0, last: null, lastT: -Infinity, total: 0, d: 0 }); }
+  update(g, t, allowed) {
+    this.total = sum(g);
+    this.d = this.prev ? relDiff(g, this.prev) : 1;
+    this.stable = this.d < 0.25 ? this.stable + 1 : 0;
+    this.prev = g;
+    if (this.total < this.empty || !allowed) { this.last = null; return ''; }
+    const changed = !this.last || relDiff(g, this.last) > 0.3;
+    const reason = !changed ? '' : this.stable >= this.stableSamples ? 'stable' : t - this.lastT >= this.force ? 'force' : '';
+    if (reason) { this.last = g; this.lastT = t; }
+    return reason;
+  }
+}
+
+// The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score }.
+export class Sampler {
+  constructor(P, { fps = 4, stable = 1, msgEmpty, msgForce = 1.5, plateReads = 3, plateGap = 0, tightMsg = false } = {}) {
+    if (!P.signature) throw new Error(`profile ${P.name} has no choose signature`);
+    Object.assign(this, { P, fps, stableSamples: stable, plateReads, plateGap });
+    this.msgBox = tightMsg ? P.msgTight : P.msg;
+    this.msgGate = new TextGate(msgEmpty ?? P.msgEmpty, msgForce, stable);
+    this.bannerGates = P.banners.map(() => new TextGate(P.bannerEmpty, msgForce, stable));
+    this.thumbs = {};
+    this.thumbBoxes = P.previewName && P.previewOwn ? [['preview_name', P.previewName], ['preview_own', P.previewOwn]] : [];
+    this.chooseRun = 0; this.runReads = 0; this.lastPlateT = -Infinity; this.chooseSamples = 0;
+    this.previewNameSeen = false;
+    this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
+  }
+
+  next(f, t) {
+    const { P } = this;
+    const jobs = [];
+    const feat = chooseFeature(P, f);
+    const score = sum(feat) >= this.minTotal ? pearson(feat, this.mean) : -1;
+    const choose = score > this.threshold;
+    if (choose) { this.chooseSamples++; this.chooseRun++; } else { this.chooseRun = 0; this.runReads = 0; }
+    if (choose && this.chooseRun >= 2 && this.runReads < this.plateReads && t - this.lastPlateT >= this.plateGap) {
+      this.runReads++; this.lastPlateT = t;
+      for (const [name, b, digits] of P.plates) jobs.push([name, rect(P, f, b), digits]);
+      if (P.field) jobs.push(['field', rect(P, f, P.field), false]);
+    }
+    const msgReason = this.msgGate.update(textGrid(P, f, P.msgText, 64, 8), t, !choose);
+    if (msgReason) jobs.push(['msg', rect(P, f, this.msgBox), false]);
+    // A settled message was already on screen when its stable run began: date the read from then.
+    const lineT = msgReason === 'stable' ? t - this.msgGate.stable / this.fps : t;
+    P.banners.forEach(([name, b], k) => { if (this.bannerGates[k].update(textGrid(P, f, b, 24, 6), t, !choose)) jobs.push([name, rect(P, f, b), false]); });
+    if (!choose && this.chooseSamples === 0) {
+      for (const [name, b] of this.thumbBoxes) {
+        const th = grayThumb(P, f, b);
+        const s = this.thumbs[name] ?? { prev: null, stable: 0, last: null };
+        s.stable = s.prev && meanAbs(th, s.prev) < 3 ? s.stable + 1 : 0;
+        s.prev = th;
+        const changed = !s.last || meanAbs(th, s.last) > 6;
+        let want = s.stable >= this.stableSamples && changed;
+        if (name === 'preview_own') want = want && this.previewNameSeen;
+        if (want) { s.last = th; jobs.push([name, rect(P, f, b), false]); }
+        this.thumbs[name] = s;
+      }
+    }
+    return { choose, score, t: +lineT.toFixed(2), jobs };
+  }
+}

@@ -1,4 +1,4 @@
-// Live turn log: runs `fasttrack --live` on one window, appends its OCR lines to <outdir>/ocr.jsonl as they
+// Live turn log: runs `track.mjs --live` on a capture device or the screen, appends its OCR lines to <outdir>/ocr.jsonl as they
 // come, re-runs parse.mjs every 2 s while new lines arrive, and prints one console line per new turn-log event
 // ("T2 opp Blastoise used Water Spout → you.left, you.right"). An event whose details fill in later (HP once the
 // next choose screen shows the plates) prints again as "↳ …". Stops on Ctrl-C, when the window goes away, or
@@ -6,14 +6,15 @@
 // type: console time minus the time the message settled on screen). When it ends on its own (win/lose message,
 // --duration) it prints "Done — turn log at …" and plays a short system sound.
 // Stops on Ctrl-C, SIGTERM, SIGHUP (terminal closed) or a failed print (terminal gone) too; fasttrack gets SIGINT, and
-// SIGKILL if it is still running 4 s later (or on a second Ctrl-C).
-// Usage (run-live.sh does this): node live.mjs <fasttrack binary> <outdir> [fasttrack --live options]
+// SIGKILL if it is still running 4 s later (or on a second Ctrl-C). ("fasttrack" below is the reader process.)
+// Usage: node live.mjs track <outdir> --device "<capture device>" | --screen [track.mjs options]   (npm run live -- …)
+//        node live.mjs <reader binary> <outdir> [reader --live options]   (any reader that writes ocr.jsonl lines)
 //        node live.mjs --replay <ocr.jsonl> <outdir> [--speed 10]   feeds a saved ocr.jsonl at its own timing
 //        (× speed) instead of capturing, to check the console and the auto-stop offline
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests
 //        --matches N: stop 3 s after the Nth match ends (default 1); --matches 0 runs until Ctrl-C
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
@@ -33,12 +34,16 @@ const tick = setInterval(() => { const now = (Date.now() - t0) / 1000 * k;
   if (i >= rows.length) { clearInterval(tick); setTimeout(() => { console.error('replay: not stopped 30 s after the last line'); process.exit(2); }, 30000); } }, 50);`;
 const speed = rest.includes('--speed') ? +rest[rest.indexOf('--speed') + 1] : 10;
 const ocrPath = `${out}/ocr.jsonl`, logPath = `${out}/turn-log.jsonl`;
-const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--display') ? 'display' : 'window';
+const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--device') ? rest[rest.indexOf('--device') + 1] : rest.includes('--screen') ? 'screen' : rest.includes('--display') ? 'display' : 'window';
 
+mkdirSync(out, { recursive: true });
 const ocr = createWriteStream(ocrPath);
 const child = replay
   ? spawn(process.execPath, ['-e', FEED, bin, String(speed)], { stdio: ['ignore', 'pipe', 'inherit'] })
-  : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
+  : bin === 'track' || bin.endsWith('.mjs')
+    // The portable reader (track.mjs: ffmpeg capture device or screen + the open OCR model).
+    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] })
+    : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
 child.stdout.pipe(ocr);
 
 let liveStart = null, lastSize = 0, ended = false, stopping = false, userStop = false, endsSeen = 0;
@@ -95,7 +100,8 @@ function update() {
     if (old === line) continue;
     printed.set(key, line);
     if (old != null) { console.log(`  ↳ ${line}`); continue; }
-    const lat = liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
+    // a replay runs faster than the match did, so its timing says nothing about latency
+    const lat = !replay && liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
     if (lat != null) (latency[e.type] ??= []).push(+lat.toFixed(2));
     console.log(`${line}${lat != null ? `   (+${lat.toFixed(1)} s)` : ''}`);
     if (e.type === 'end' && !ended && matchLimit > 0 && ++endsSeen >= matchLimit) {

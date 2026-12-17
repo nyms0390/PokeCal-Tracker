@@ -51,3 +51,18 @@ test("a live session splits into one log per match, ending on forfeits", () => {
   const game2Turns = log.filter((e) => e.type === 'turn').slice(1);
   assert.deepEqual(game2Turns.map((e) => [e.n, e.field.trickRoom ?? false, e.field.trickRoomTurns]), [[1, false, undefined], [2, true, 4], [3, true, 3], [4, true, 2]]);
 });
+
+// M-20261217-01: live.mjs used to crash when the output folder did not exist, and a replay
+// reported "latency" from its sped-up clock.
+test('a live replay creates its output folder and records no latency', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const out = join(dir, 'new', 'folder');
+    execFileSync(process.execPath, ['live.mjs', '--replay', join('fixtures', 'live-1', 'ocr.jsonl'), out, '--speed', '1000', '--quiet'], { cwd: trackerDir, stdio: 'pipe' });
+    assert.deepEqual(readLog(join(out, 'turn-log.jsonl')), readLog(join(trackerDir, 'fixtures', 'live-1', 'turn-log.jsonl')));
+    const stats = JSON.parse(readFileSync(join(out, 'live-stats.json'), 'utf8'));
+    assert.deepEqual(stats.samples, {});
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

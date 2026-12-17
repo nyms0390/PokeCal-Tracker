@@ -3,12 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Reads Pokémon Champions battle recordings on the Mac into a turn log and reviews it with PokéCal's engine.",
+  "description": "Reads Pokémon Champions battle recordings or a live capture into a turn log and reviews it with PokéCal's engine. Windows, Linux and macOS (ffmpeg + an open OCR model).",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "track": "node run-track.mjs",
+    "live": "node live.mjs track",
+    "list-devices": "node track.mjs --list-devices",
+    "models": "node reader/models.mjs",
     "update-pokecal": "npm install pokecal@git+https://github.com/nyms0390/Poke-Cal.git#main"
   },
   "dependencies": {
+    "onnxruntime-node": "^1.31.1",
     "pokecal": "git+https://github.com/nyms0390/Poke-Cal.git#aed798b343c78642cfb381d251982cb337caeacf"
   },
   "engines": {

@@ -1,0 +1,64 @@
+// The portable reader's pixel code (no model needed): line splitting, profiles and the gates.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { splitLines } from '../reader/lines.mjs';
+import { loadProfile, rect, Sampler } from '../reader/gates.mjs';
+
+const profiles = fileURLToPath(new URL('../profiles/', import.meta.url));
+
+// A dark frame with glyph-like strokes: rows of "E"s (a 2 px stem and 2 px bars every 5 rows), 10 px apart.
+function frameWithLines(width, height, lines) {
+  const data = new Uint8Array(width * height * 3).fill(30);
+  const px = (x, y) => data.set([255, 255, 255], (y * width + x) * 3);
+  for (const [x0, y0, w, h] of lines) {
+    for (let gx = x0; gx + 8 <= x0 + w; gx += 10) {
+      for (let y = y0; y < y0 + h; y++) { px(gx, y); px(gx + 1, y); }
+      for (let y = y0; y < y0 + h; y += 5) for (let x = gx; x < gx + 8; x++) { px(x, y); px(x, Math.min(y0 + h - 1, y + 1)); }
+    }
+  }
+  return { data, width, height };
+}
+
+test('splitLines finds each text line and splits chunks far apart on one row', () => {
+  const f = frameWithLines(400, 120, [[20, 15, 200, 24], [20, 60, 120, 24], [300, 60, 60, 24]]);
+  const ls = splitLines(f, [0, 0, 400, 120]);
+  assert.equal(ls.length, 3);
+  assert.deepEqual(ls.map((l) => [l.x < 0.1 ? 'left' : l.x > 0.7 ? 'right' : 'middle', l.y < 0.4 ? 'top' : 'bottom']), [['left', 'top'], ['left', 'bottom'], ['right', 'bottom']]);
+  assert.ok(ls.every((l) => l.rgb.length === l.w * l.h * 3));
+});
+
+test('splitLines returns nothing for an empty box', () => {
+  assert.deepEqual(splitLines(frameWithLines(200, 60, []), [0, 0, 200, 60]), []);
+});
+
+test('profiles load with their choose templates; boxes scale with the frame', () => {
+  for (const name of ['ipad-zh', 'broadcast-en']) {
+    const P = loadProfile(`${profiles}${name}.json`);
+    assert.ok(P.signature.mean.length > 0 && P.signature.threshold > 0, name);
+    assert.deepEqual(rect(P, { width: P.refW, height: P.refH }, P.msg), P.msg);
+    assert.deepEqual(rect(P, { width: P.refW / 2, height: P.refH / 2 }, [100, 100, 40, 20]), [50, 50, 20, 10]);
+  }
+});
+
+test('the gates read nothing on blank frames and never count a choose screen', () => {
+  const P = loadProfile(`${profiles}broadcast-en.json`);
+  const s = new Sampler(P);
+  const f = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
+  for (let i = 0; i < 6; i++) {
+    const r = s.next(f, i / 4);
+    assert.equal(r.choose, false);
+    assert.deepEqual(r.jobs, []);
+  }
+});
+
+test('a message on screen is read once, after it appears', () => {
+  const P = loadProfile(`${profiles}broadcast-en.json`);
+  const s = new Sampler(P);
+  const blank = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
+  const [x, y, w, h] = P.msgText;
+  const msg = frameWithLines(P.refW, P.refH, [[x + 10, y + 10, w - 200, 26]]);
+  msg.data.forEach((v, i) => { if (v === 30) msg.data[i] = 20; });
+  const reads = [blank, msg, msg, msg, msg].map((f, i) => s.next(f, i / 4).jobs.map((j) => j[0]));
+  assert.equal(reads.flat().filter((r) => r === 'msg').length, 1);
+});

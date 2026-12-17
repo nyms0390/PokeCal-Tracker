@@ -21,6 +21,7 @@
     "you_left_hp": [60, 666, 130, 40], "you_right_hp": [268, 666, 130, 40],
     "opp_left_hp": [893, 666, 130, 40], "opp_right_hp": [1100, 666, 130, 40]
   },
+  "reader": { "widen": 1.5 },
   "ownHp": "pct",
   "splitGames": true
 }
