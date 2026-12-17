@@ -1,4 +1,4 @@
-{"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":1,"partial":true,"players":{"you":null,"opp":null},"yourTeam":"","oppPreview":[],"t":0,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":1,"partial":true,"players":{"you":null,"opp":null},"yourTeam":"","oppPreview":[],"t":0,"src":"ocr","conf":"unsure","raw":""}
 {"type":"turn","n":1,"t":0,"src":"ocr","conf":"likely","raw":" | you.left: Floette 100% | you.right: Sneasler 100% | opp.left: Whimsicott 100% | opp.right: Glimmora 91%","field":{},"active":{"you":{"left":{"species":"Floette","hp":{"pct":100}},"right":{"species":"Sneasler","hp":{"pct":100}}},"opp":{"left":{"species":"Whimsicott","hp":{"pct":100}},"right":{"species":"Glimmora","hp":{"pct":91}}}}}
 {"t":21.5,"src":"ocr","raw":"Go! Incineroar the Great Friend!","type":"switch","conf":"sure","side":"you","slot":"right","out":"Sneasler","in":"Incineroar"}
 {"type":"reveal","t":30,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
@@ -37,7 +37,7 @@
 {"t":213.75,"src":"ocr","raw":"Rillaboom had its HP restored.","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":87,"to":93,"unit":"pct","cause":"terrain"}
 {"t":215.5,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":93,"to":null,"unit":"pct","cause":"status","status":"psn"}
 {"t":220,"src":"ocr","raw":"The battle has ended due to a forfeit.","type":"end","conf":"unsure","winner":null,"forfeit":true}
-{"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
 {"type":"reveal","t":469,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
 {"t":469.25,"src":"ocr","raw":"The opposing Floette's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Floette","stages":{"atk":-1}}
 {"type":"reveal","t":473.5,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}
@@ -114,7 +114,7 @@
 {"t":893.75,"src":"ocr","raw":"It's extremely effective on the opposing Whimsicott!","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Whimsicott","from":20,"to":0,"unit":"pct","cause":"move","effect":"super"}
 {"t":895.75,"src":"ocr","raw":"The opposing Whimsicott fainted!","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
 {"t":899.75,"src":"ocr","raw":"Liam lost!","type":"end","conf":"likely","winner":"you"}
-{"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":3,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":966.75,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":3,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":966.75,"src":"ocr","conf":"unsure","raw":""}
 {"type":"reveal","t":979.25,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
 {"t":979.5,"src":"ocr","raw":"The opposing Floette's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Floette","stages":{"atk":-1}}
 {"type":"reveal","t":983.75,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}

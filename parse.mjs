@@ -31,6 +31,9 @@ const letters = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
 const lines = (f, region) => f.regions[region] ?? [];
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
+// "Attack, Defense and Speed" / "攻擊、防禦" / "攻擊防禦" (no separator) -> the stat names.
+const statParts = (stats) => (EN ? stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : stats.match(/攻擊|防禦|特攻|特防|速度|命中率|閃避率/g) ?? []);
+const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護摆擺势勢万萬众眾瞩矚开開变變强強时時战戰胜勝雾霧缭繚绕繞传傳觉覺动動体體让讓换換级級进進伤傷态態'].reduce((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]]]), []));
 const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
@@ -80,7 +83,9 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
   const JUNK = /^[•·@©®0-9:：\s\-—|()（）]+$/;
   const frameLines = (f) => lines(f, 'msg')
     .filter((l) => !JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text)))
-    .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : l.text.replace(/\s+/g, '')));
+    .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, ''))));
+  // The recogniser can return Simplified forms of the template keywords: map those characters only.
+  const toTraditional = (t) => t.replace(/复制/g, '複製').replace(/./gu, (c) => SIMPLIFIED[c] ?? c);
   // OCR drops spaces in tight kerning: "Kingambit'sAttack rose!", "Aerodactyl usedTailwind!", "Attackrose!".
   const spaceFix = (t) => t
     .replace(/(['’‘`]s)(?=[A-Z])/g, '$1 ')
@@ -476,7 +481,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
         }
         case 'leads': {
           // Lead send-outs come before the first choose screen: the plates set the board; just learn names.
-          const side = g.player ? 'opp' : 'you';
+          const side = g.player !== undefined ? 'opp' : 'you'; // "派出了A和B！" with the trainer's name lost is still the opponent
           if (g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
           for (const w of [g.who, g.who2]) {
             const sp = species(side, stripTitle(w));
@@ -583,7 +588,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
             for (const who of many) {
               const ns = nameSide(who), sp1 = species(ns.side, ns.name);
               const amount = STAT_AMOUNTS.find(([re]) => re.test(g.change))?.[1];
-              const stages = Object.fromEntries(g.stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map((p) => [STAT_NAMES[p.trim()], amount]).filter(([k]) => k && amount));
+              const stages = Object.fromEntries(statParts(g.stats).map((p) => [STAT_NAMES[p.trim()], amount]).filter(([k]) => k && amount));
               if (sp1 && Object.keys(stages).length) emitStat({ ...base, type: 'stat', conf: conf(sp1), side: ns.side, slot: slotOf(ns.side, sp1.name), species: curName(ns.side, sp1.name), stages });
             }
             break;
@@ -592,7 +597,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           const sp = species(side, name);
           const amount = STAT_AMOUNTS.find(([re]) => re.test(g.change))?.[1];
           const st = {};
-          for (const part of g.stats.split(EN ? /\s*,\s*(?:and\s+)?|\s+and\s+/ : /[、,，和]/)) {
+          for (const part of statParts(g.stats)) {
             const k = STAT_NAMES[part.trim()];
             if (k && amount) st[k] = amount;
           }
@@ -746,7 +751,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           const m = monOf(g.who);
           revealItem(base, m, g.item);
           const amount = STAT_AMOUNTS.find(([re]) => re.test(g.change))?.[1];
-          const st = Object.fromEntries(g.stats.split(EN ? /\s*,\s*(?:and\s+)?|\s+and\s+/ : /[、,，和]/).map((p) => [STAT_NAMES[p.trim()], amount]).filter(([k]) => k && amount));
+          const st = Object.fromEntries(statParts(g.stats).map((p) => [STAT_NAMES[p.trim()], amount]).filter(([k]) => k && amount));
           if (Object.keys(st).length) emitStat({ ...base, type: 'stat', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label, stages: st });
           break;
         }
