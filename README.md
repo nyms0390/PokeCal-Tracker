@@ -7,12 +7,14 @@ It was split out of the PokéCal repo (`tracker/`) on 2026-12-15 with its histor
 ## Setup
 
 ```sh
-npm install   # fetches PokéCal (private, pinned in package.json) into node_modules/pokecal
+npm install   # fetches PokéCal (public, pinned in package.json) into node_modules/pokecal
 npm test      # replays the saved fixtures through the parser and the review
 npm run update-pokecal   # move the pin to PokéCal's latest main, then re-run npm test
 ```
 
-PokéCal is pinned to one commit, so its weekly data updates don't change review results until the pin moves. Node 22 or newer. The install needs git access to `nyms0390/Poke-Cal` (the `gh` login works).
+PokéCal is pinned to one commit, so its weekly data updates don't change review results until the pin moves. Node 22 or newer. PokéCal is public, so the install needs no login: npm downloads the pinned commit as a tarball.
+
+Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR; a private repository on GitHub's free plan can't make a check required, so it doesn't block a merge.
 
 ## Portable reader (Windows, Linux, macOS)
 

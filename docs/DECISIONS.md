@@ -25,3 +25,7 @@ The tracker must run on Windows, Linux and macOS, not only on the Mac.
 ## Swift reader removed (2026-12-16)
 
 The owner left the timing to Claude. Removed once the portable reader matched Apple Vision end to end on the Gdańsk broadcast (game 2 76/77 found, 67 exact; game 3 26/26, 25 exact: the same as Vision) and held up on a second broadcast (`match.mp4`, the Baltimore final, no truth file: the same 135 events as the Swift reader after one false choose sample of Swift's, plus game 2, which the Swift run lost; one short message missed before a camera cut) and live at real speed (game 3: 26/26, median delay 1.4 s). Not yet tested at the time: a real capture device, a slower laptop, a full iPad recording. The Swift code stays in the git history.
+
+## Checks on GitHub (2026-12-17)
+
+The owner asked for automatic checks on pull requests. `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main`. It needs no secrets, because PokéCal is public. The checks can't be made required: rulesets need GitHub Pro for a private repository. They show a ✓ or ✗ on each PR without blocking a merge. Video, OCR-model and live tests stay on the Mac, where the videos are.
