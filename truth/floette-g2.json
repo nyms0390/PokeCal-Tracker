@@ -359,7 +359,7 @@
    "species": "Floette",
    "from": 42,
    "to": 30,
-   "cause": "recoil"
+   "cause": "status"
   },
   {
    "type": "switch",

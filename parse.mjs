@@ -31,6 +31,7 @@ const letters = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
 const lines = (f, region) => f.regions[region] ?? [];
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
+const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
 const GENERIC_PLAYER = /^(?:訓練家|對手|寶可夢訓練家|Trainer|Opponent)$/;
@@ -79,7 +80,12 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
   const JUNK = /^[•·@©®0-9:：\s\-—|()（）]+$/;
   const frameLines = (f) => lines(f, 'msg')
     .filter((l) => !JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text)))
-    .map((l) => (EN ? l.text.replace(/\s+/g, ' ').trim() : l.text.replace(/\s+/g, '')));
+    .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : l.text.replace(/\s+/g, '')));
+  // OCR drops spaces in tight kerning: "Kingambit'sAttack rose!", "Aerodactyl usedTailwind!", "Attackrose!".
+  const spaceFix = (t) => t
+    .replace(/(['’‘`]s)(?=[A-Z])/g, '$1 ')
+    .replace(/\b(used|sent out|withdrew)(?=[A-Z])/g, '$1 ')
+    .replace(/\b(Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed)(?=rose|fell|harshly|severely|won|was)/g, '$1 ');
   const joinLines = (ls) => ls.join(EN ? ' ' : '').replace(/\bSp\.\s*(Atk|Def)/g, 'Sp.$1'); // keep "Sp. Atk" from ending a sentence
   const END = EN ? /[!.…]$/ : /[！。!…]$/;
   // "上吧！X！" / "去吧！X！" / "Go! X!" are one message: glue the call-out to the name after it.
@@ -295,6 +301,10 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
   const protectedAt = []; // {side, species, t}: "X protected itself" lines
   let lastItemBanner = null; // {side, species, item, t}
   let lastSwitchIn = null;
+  const statusOf = {}; // "side:species" -> 'slp' | 'brn' | 'par' | 'frz' | 'psn' | 'tox', from status messages
+  const tailwind = { you: false, opp: false };
+  const screens = { you: new Set(), opp: new Set() };
+  let lastConfused = null; // {side, species, t}: "X is confused!" comes just before a self-hit
 
   const lastT = frames.at(-1).t;
   const timeline = [
@@ -312,6 +322,34 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
     return { side: 'you', name: EN ? stripTitle(who) : who };
   };
   const species = (side, raw) => match(lex.pokemon, EN ? stripTitle(raw) : raw, { prefer: known[side] });
+  // Helpers for the message cases below.
+  const teamSide = (team) => (/^(?:your|我方|己方)/i.test(team) ? 'you' : 'opp');
+  const monOf = (who) => {
+    const { side, name } = nameSide(who);
+    const sp = species(side, name);
+    return { side, name, sp, slot: sp ? slotOf(side, sp.name) : null, label: sp ? curName(side, sp.name) : name, key: sp ? `${side}:${sp.name}` : null };
+  };
+  const revealItem = (base, m, raw) => {
+    const im = raw ? match(lex.items, raw) : null;
+    if (!m.sp || !im) return null;
+    const key = `${m.side}:${m.sp.name}:${im.name}`;
+    if (!seenItemReveal.has(key)) {
+      seenItemReveal.add(key);
+      emit({ ...base, type: 'reveal', conf: conf(m.sp, im), side: m.side, species: m.sp.name, item: im.name });
+    }
+    return im.name;
+  };
+  const revealAbility = (base, m, name) => {
+    const am = name ? match(lex.abilities, name) : null;
+    if (!m.sp || !am) return;
+    const key = `${m.side}:${m.sp.name}:${am.name}`;
+    if (seenAbilityReveal.has(key)) return;
+    seenAbilityReveal.add(key);
+    emit({ ...base, type: 'reveal', conf: conf(m.sp, am), side: m.side, species: m.sp.name, ability: am.name });
+  };
+  const hpEvent = (base, m, cause, extra = {}) => emit({ ...base, type: 'hp', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label,
+    from: null, to: null, unit: unitOf(m.side), cause, ...extra });
+  const STATUS_OF_DAMAGE = { poisoning: 'psn', poison: 'psn', burn: 'brn', 中毒: 'psn', 毒: 'psn', 燒傷: 'brn', 灼傷: 'brn' };
 
   const seenItemReveal = new Set();
   const seenAbilityReveal = new Set();
@@ -330,6 +368,8 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           board[side][slot] = a.species;
           const form = megaOf[`${side}:${a.species}`];
           if (form) a.mega = true;
+          const st = statusOf[`${side}:${a.species}`];
+          if (st) a.status = st;
         }
       }
       ev.tu.snapshot = snap;
@@ -337,7 +377,9 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
       if (trickRoomUntil != null && turnNumber > trickRoomUntil) trickRoomUntil = null;
       const trickRoom = trickRoomUntil != null ? { trickRoom: true, trickRoomTurns: trickRoomUntil - turnNumber + 1 } : {};
       emit({ type: 'turn', n: ev.tu.n, t: ev.t, src: 'ocr', conf: 'likely', raw: `${field.raw ?? ''} | ${snap.raw}`,
-        field: { ...(field.weather ? { weather: field.weather, weatherTurns: field.weatherTurns } : weather ? { weather } : {}), ...(terrain ? { terrain } : {}), ...trickRoom },
+        field: { ...(field.weather ? { weather: field.weather, weatherTurns: field.weatherTurns } : weather ? { weather } : {}), ...(terrain ? { terrain } : {}), ...trickRoom,
+          ...(tailwind.you || tailwind.opp ? { tailwind: Object.fromEntries(Object.entries(tailwind).filter(([, v]) => v)) } : {}),
+          ...(screens.you.size || screens.opp.size ? { screens: Object.fromEntries(['you', 'opp'].filter((x) => screens[x].size).map((x) => [x, [...screens[x]]])) } : {}) },
         active: snap.active });
       continue;
     }
@@ -412,10 +454,12 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           break;
         }
         case 'sendout-you':
-        case 'sendout-opp': {
-          const side = tp.kind === 'sendout-opp' ? 'opp' : 'you';
+        case 'sendout-opp':
+        case 'drag-out': {
+          // "X was dragged out!" (Roar, Dragon Tail, Red Card): the side is in the name.
+          const side = tp.kind === 'drag-out' ? nameSide(g.who).side : tp.kind === 'sendout-opp' ? 'opp' : 'you';
           if (side === 'opp' && g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
-          const sp = species(side, g.who);
+          const sp = species(side, tp.kind === 'drag-out' ? nameSide(g.who).name : g.who);
           if (!sp) break;
           if (!known[side].includes(sp.name)) known[side].push(sp.name);
           const out = pendingOut[side];
@@ -518,10 +562,10 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           break;
         }
         case 'heal': {
-          const { side, name } = nameSide(g.who);
-          const sp = species(side, name);
-          emit({ ...base, type: 'hp', conf: conf(sp), side, slot: sp ? slotOf(side, sp.name) : null, species: sp ? curName(side, sp.name) : name,
-            from: null, to: null, unit: unitOf(side), cause: terrain === 'grassy' ? 'terrain' : 'heal' });
+          const m = monOf(g.who);
+          // "X restored a little HP using its Leftovers!": an item heal of a known size.
+          const item = g.item ? revealItem(base, m, g.item) : null;
+          hpEvent(base, m, item ? 'item' : terrain === 'grassy' ? 'terrain' : 'heal', item ? { item } : {});
           break;
         }
         case 'protected': {
@@ -532,6 +576,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
           break;
         }
         case 'stat': {
+          if (tp.heightened) break; // Protosynthesis / Quark Drive: a 1.3x or 1.5x boost, not a stage
           // "The opposing Glimmora and the opposing Whimsicott's Attack fell!" (Intimidate on both): one event each.
           const many = g.who.split(EN ? /\s+and\s+/ : '和');
           if (many.length > 1) {
@@ -621,6 +666,149 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
         case 'forfeit':
           // The win/lose line that follows carries the result; an end without one is written after the loop.
           forfeitAt ??= { ...base };
+          break;
+        case 'return':
+        case 'item-switch': {
+          // "X went back to <trainer>!" (U-turn…) or "X is switched out with the Eject Button!": a send-out follows.
+          const m = monOf(g.who);
+          if (g.item) revealItem(base, m, g.item);
+          if (m.sp) pendingOut[m.side] = { species: m.sp.name, slot: m.slot, conf: m.sp.conf };
+          break;
+        }
+        case 'status-damage': {
+          const m = monOf(g.who);
+          const st = STATUS_OF_DAMAGE[g.status] === 'psn' && statusOf[m.key] === 'tox' ? 'tox' : STATUS_OF_DAMAGE[g.status] ?? null;
+          if (m.key && st) statusOf[m.key] = st;
+          hpEvent(base, m, 'status', st ? { status: st } : {});
+          break;
+        }
+        case 'weather-damage': {
+          weather ??= tp.weather;
+          hpEvent(base, monOf(g.who), 'weather', { weather: tp.weather });
+          break;
+        }
+        case 'hazard-damage':
+          hpEvent(base, monOf(g.who), 'hazard', { hazard: tp.hazard });
+          break;
+        case 'item-damage': {
+          const m = monOf(g.who);
+          // Rocky Helmet belongs to the Pokémon that was hit (who2); Sticky Barb and Life Orb to the one hurt.
+          const item = g.who2 ? revealItem(base, monOf(g.who2), g.item) : revealItem(base, m, g.item);
+          hpEvent(base, m, 'item', { item: item ?? g.item });
+          break;
+        }
+        case 'volatile-damage':
+          hpEvent(base, monOf(g.who), tp.cause);
+          break;
+        case 'confused':
+          lastConfused = { who: g.who, t: s.t };
+          break;
+        case 'confusion-damage':
+          if (lastConfused && s.t - lastConfused.t < 8) hpEvent(base, monOf(lastConfused.who), 'confusion');
+          break;
+        case 'crash-damage':
+          hpEvent(base, monOf(g.who), 'recoil');
+          break;
+        case 'ability-damage':
+          hpEvent(base, monOf(g.who), 'ability');
+          break;
+        case 'miss': {
+          // The target of the last move, even though it took no damage.
+          const m = monOf(g.who);
+          addTarget(m.side, m.slot);
+          break;
+        }
+        case 'item-endure':
+        case 'item':
+        case 'item-end':
+        case 'item-remove':
+        case 'item-steal':
+          // Focus Sash, Air Balloon, berries eaten, Red Card, Custap Berry, Knock Off's target, Thief's victim.
+          revealItem(base, monOf(g.who), g.item);
+          break;
+        case 'item-ability': {
+          const m = monOf(g.who);
+          revealItem(base, m, g.item);
+          revealAbility(base, m, g.ability);
+          break;
+        }
+        case 'frisk': {
+          revealAbility(base, monOf(g.who), 'Frisk');
+          revealItem(base, monOf(g.who2), g.item);
+          break;
+        }
+        case 'ability':
+        case 'ability-end':
+          revealAbility(base, monOf(g.who), tp.ability ?? g.ability);
+          break;
+        case 'item-stat': {
+          // "The Weakness Policy sharply raised Venusaur's Attack!"
+          const m = monOf(g.who);
+          revealItem(base, m, g.item);
+          const amount = STAT_AMOUNTS.find(([re]) => re.test(g.change))?.[1];
+          const st = Object.fromEntries(g.stats.split(EN ? /\s*,\s*(?:and\s+)?|\s+and\s+/ : /[、,，和]/).map((p) => [STAT_NAMES[p.trim()], amount]).filter(([k]) => k && amount));
+          if (Object.keys(st).length) emitStat({ ...base, type: 'stat', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label, stages: st });
+          break;
+        }
+        case 'stat-max': {
+          // Belly Drum / Anger Point: Attack to +6.
+          const m = monOf(g.who);
+          const up = 6 - (stages[m.key]?.atk ?? 0);
+          if (m.sp && up > 0) emitStat({ ...base, type: 'stat', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label, stages: { atk: up } });
+          break;
+        }
+        case 'stat-clear': {
+          // Haze clears every Pokémon on the field; Clear Smog only its target.
+          const keys = g.who ? [monOf(g.who).key].filter(Boolean) : Object.keys(stages);
+          for (const key of keys) {
+            const [side, sp] = key.split(/:(.*)/);
+            const back = Object.fromEntries(Object.entries(stages[key] ?? {}).filter(([, v]) => v).map(([k, v]) => [k, -v]));
+            if (Object.keys(back).length) emitStat({ ...base, type: 'stat', conf: 'likely', side, slot: slotOf(side, sp), species: curName(side, sp), stages: back });
+          }
+          break;
+        }
+        case 'status':
+        case 'cant-move':
+        case 'status-end': {
+          if (!g.who || !tp.status) break;
+          const m = monOf(g.who);
+          if (g.item) revealItem(base, m, g.item);
+          if (!m.key) break;
+          if (tp.kind === 'status-end') delete statusOf[m.key];
+          else if (!(tp.status === 'psn' && statusOf[m.key] === 'tox')) statusOf[m.key] = tp.status;
+          break;
+        }
+        case 'tailwind':
+          tailwind[teamSide(g.team)] = true;
+          break;
+        case 'tailwind-end':
+          tailwind[teamSide(g.team)] = false;
+          break;
+        case 'screen':
+          screens[teamSide(g.team)].add(SCREEN_NAMES[g.screen] ?? g.screen);
+          break;
+        case 'screen-end':
+          screens[teamSide(g.team)].delete(SCREEN_NAMES[g.screen] ?? g.screen);
+          break;
+        case 'screen-break':
+          screens[teamSide(g.team)].clear();
+          break;
+        case 'ally-switch': {
+          const m = monOf(g.who);
+          if (m.side !== 'you' && m.side !== 'opp') break;
+          const b = board[m.side];
+          [b.left, b.right] = [b.right, b.left];
+          break;
+        }
+        case 'won':
+          if (ended) break;
+          ended = true;
+          emit({ ...base, type: 'end', conf: 'likely', winner: playerNames.opp && levenshtein(g.player, playerNames.opp) <= 1 ? 'opp' : 'you', ...(forfeitAt != null ? { forfeit: true } : {}) });
+          break;
+        case 'draw':
+          if (ended) break;
+          ended = true;
+          emit({ ...base, type: 'end', conf: 'likely', winner: null, draw: true });
           break;
         default:
           break;
@@ -733,6 +921,11 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
   const deltaOf = (e, side, max) => {
     if (e.effect === 'immune') return 0;
     if (e.cause === 'terrain') return sized(side, max, 16, 6);
+    // End-of-turn chip of a known size in HP: sandstorm 1/16, burn 1/16, poison 1/8 (bad poison grows: unknown).
+    // In % the rounding is unknown (1/8 shows as 12 or 13), as for Rocky Helmet.
+    if (e.cause === 'weather' && e.weather === 'sand') return pctSide(side) ? null : -sized(side, max, 16) || null;
+    if (e.cause === 'status' && e.status === 'brn') return pctSide(side) ? null : -sized(side, max, 16) || null;
+    if (e.cause === 'status' && e.status === 'psn') return pctSide(side) ? null : -sized(side, max, 8) || null;
     if (e.cause !== 'item') return null;
     if (/Sitrus/.test(e.item ?? 'Sitrus')) return sized(side, max, 4, 25);
     if (e.item === 'Leftovers') return sized(side, max, 16, 6);

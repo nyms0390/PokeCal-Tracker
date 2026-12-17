@@ -29,3 +29,7 @@ The owner left the timing to Claude. Removed once the portable reader matched Ap
 ## Checks on GitHub (2026-12-17)
 
 The owner asked for automatic checks on pull requests. `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main`. It needs no secrets, because PokéCal is public. The checks can't be made required: rulesets need GitHub Pro for a private repository. They show a ✓ or ✗ on each PR without blocking a merge. Video, OCR-model and live tests stay on the Mac, where the videos are.
+
+## Fix every gap in the template audit (2026-12-17)
+
+The owner had Muse audit the message templates against main-series battle text and seven Champions videos (workhub M-20261217-03: 135 English rows, about 200 Chinese rows, 6 bugs in the existing templates) after the Las Vegas final showed unrecognised lines (M-20261217-02). The owner chose to fix everything in the audit, not only the top ten. Lines that only Showdown or the main series show (not yet seen in Champions) are added with wide patterns and kept even if unseen. Where a line fits a field the turn log already has (`turn.field.tailwind`, `turn.field.screens`, `turn.active.status`, `hp` causes, item and ability `reveal`s) the parser fills it; other recognised lines log no event yet. The one addition to the format is `draw: true` on `end`.
