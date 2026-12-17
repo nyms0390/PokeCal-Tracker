@@ -912,11 +912,26 @@ function gameStarts(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
   const chooseTs = frames.filter((f) => f.choose).map((f) => f.t);
   const starts = [];
+  // An edited broadcast can cut from a game's last turn straight to the next game's leads, with no result
+  // line and no desk segment (2027 Las Vegas final, M-20261217-02). So a side sending out its leads a second
+  // time, after choose screens, also starts a game.
+  let seen = new Map(); // side key -> time of its leads line in the current game
+  const sideKey = (s) => {
+    const m = TEMPLATES.find((tp) => tp.kind === 'leads' && tp.re.test(s.text)).re.exec(s.text);
+    return m.groups?.player !== undefined ? `opp:${m.groups.player.trim().toLowerCase()}` : 'you';
+  };
   for (const s of sentences) {
     if (!TEMPLATES.some((tp) => tp.kind === 'leads' && tp.re.test(s.text))) continue;
-    if (chooseTs.some((t) => t < s.t && s.t - t < 60)) continue;
-    if (starts.length && s.t - starts.at(-1) < 60) continue;
-    starts.push(s.t);
+    const key = sideKey(s);
+    const again = [...seen].some(([k, t]) => (k === key || (k.startsWith('opp:') && key.startsWith('opp:') && levenshtein(k, key) <= 2))
+      && chooseTs.some((c) => c > t && c < s.t));
+    if (!again && chooseTs.some((t) => t < s.t && s.t - t < 60)) continue;
+    if (!again && starts.length && s.t - starts.at(-1) < 60) { seen.set(key, s.t); continue; }
+    if (again || !starts.length || s.t - starts.at(-1) >= 60) {
+      starts.push(s.t);
+      seen = new Map();
+    }
+    seen.set(key, s.t);
   }
   return starts;
 }
