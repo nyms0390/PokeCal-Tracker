@@ -73,3 +73,7 @@ when you start a session.
 - If you fix one, put its ID in the commit message, for example
   `Fixes R-20261211-01`.
 - Never write to workhub. The daily review confirms the fix on its next run.
+
+## Checks
+
+`.github/workflows/test.yml` runs `npm test` on Windows, macOS and Linux for every PR and every push to `main`. It needs no videos or models. PokéCal is private, so the repo secret `POKECAL_TOKEN` holds a fine-grained token with read-only Contents access to `nyms0390/Poke-Cal`; without it the run fails at its first step. On the free plan a private repo can't require checks before a merge, so look at the result on the PR before merging.

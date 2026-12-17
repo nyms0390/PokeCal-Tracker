@@ -1,0 +1,47 @@
+# Runs `npm test` (parser replays, reader checks, review) on Windows, macOS and Linux.
+# No videos or OCR models are needed. PokéCal is installed from the private Poke-Cal repo,
+# so the repo secret POKECAL_TOKEN must hold a token that can read Poke-Cal's contents.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the PokéCal token is set
+        shell: bash
+        env:
+          POKECAL_TOKEN: ${{ secrets.POKECAL_TOKEN }}
+        run: |
+          if [ -z "$POKECAL_TOKEN" ]; then
+            echo "::error::Add a repo secret POKECAL_TOKEN that can read nyms0390/Poke-Cal (see AGENTS.md, Checks)."
+            exit 1
+          fi
+      - name: Let git read Poke-Cal with the token
+        shell: bash
+        env:
+          POKECAL_TOKEN: ${{ secrets.POKECAL_TOKEN }}
+        run: |
+          url="https://x-access-token:${POKECAL_TOKEN}@github.com/nyms0390/Poke-Cal"
+          git config --global url."$url".insteadOf "ssh://git@github.com/nyms0390/Poke-Cal"
+          git config --global --add url."$url".insteadOf "https://github.com/nyms0390/Poke-Cal"
+          git config --global --add url."$url".insteadOf "git@github.com:nyms0390/Poke-Cal"
+      - run: npm ci
+      - run: npm test
