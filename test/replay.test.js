@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,25 @@ test('a live replay creates its output folder and records no latency', () => {
     assert.deepEqual(readLog(join(out, 'turn-log.jsonl')), readLog(join(trackerDir, 'fixtures', 'live-1', 'turn-log.jsonl')));
     const stats = JSON.parse(readFileSync(join(out, 'live-stats.json'), 'utf8'));
     assert.deepEqual(stats.samples, {});
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// M-20261217-02: an edited broadcast cuts from a game's last turn straight to the next game's leads, with
+// no result line. Gdańsk games 2 and 3 with the result line and the desk segment between them cut out.
+test('a broadcast cut straight from one game to the next still splits the games', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const cut = rows.filter((r) => r.profile || r.t <= 896 || r.t >= 966).map((r) => (r.t >= 966 ? { ...r, t: +(r.t - 66).toFixed(2) } : r));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, cut.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    assert.deepEqual(log.filter((e) => e.type === 'match').map((m) => m.game), [1, 2, 3]);
+    const game3 = log.slice(log.findIndex((e) => e.type === 'match' && e.game === 3));
+    assert.equal(game3.find((e) => e.type === 'turn').n, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
