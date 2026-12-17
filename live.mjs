@@ -14,7 +14,7 @@
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests
 //        --matches N: stop 3 s after the Nth match ends (default 1); --matches 0 runs until Ctrl-C
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
@@ -36,6 +36,7 @@ const speed = rest.includes('--speed') ? +rest[rest.indexOf('--speed') + 1] : 10
 const ocrPath = `${out}/ocr.jsonl`, logPath = `${out}/turn-log.jsonl`;
 const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--device') ? rest[rest.indexOf('--device') + 1] : rest.includes('--screen') ? 'screen' : rest.includes('--display') ? 'display' : 'window';
 
+mkdirSync(out, { recursive: true });
 const ocr = createWriteStream(ocrPath);
 const child = replay
   ? spawn(process.execPath, ['-e', FEED, bin, String(speed)], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -99,7 +100,8 @@ function update() {
     if (old === line) continue;
     printed.set(key, line);
     if (old != null) { console.log(`  ↳ ${line}`); continue; }
-    const lat = liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
+    // a replay runs faster than the match did, so its timing says nothing about latency
+    const lat = !replay && liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
     if (lat != null) (latency[e.type] ??= []).push(+lat.toFixed(2));
     console.log(`${line}${lat != null ? `   (+${lat.toFixed(1)} s)` : ''}`);
     if (e.type === 'end' && !ended && matchLimit > 0 && ++endsSeen >= matchLimit) {
