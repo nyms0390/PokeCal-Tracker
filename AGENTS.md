@@ -28,7 +28,7 @@ The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t
 ## Commands
 
 ```sh
-npm install              # Node 22+; fetches PokéCal (private, pinned) into node_modules/pokecal
+npm install              # Node 22+; fetches PokéCal (public, pinned) into node_modules/pokecal
 npm test                 # replays fixtures/ through parse.mjs and review.mjs; run before saying anything is done
 npm run update-pokecal   # moves the PokéCal pin to its main; re-run npm test after
 npm run track -- <video> [outdir] [--truth truth/x.json]   # portable reader end to end (needs ffmpeg)
@@ -51,6 +51,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 - Keep the parser, the turn-log format and `review.mjs` as they are unless the owner asks. Accuracy must not drop: score any reader change against the truth files (`npm run track -- <video> --truth …`) and, where there is no truth, against the Apple Vision results in `fixtures/` (`tools/reread.mjs`, `tools/log-diff.mjs`).
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
+- CI (`.github/workflows/ci.yml`) runs `npm test` on Linux and Windows for every PR; keep it passing. Pin every `uses:` to a full commit SHA with a trailing `# vX.Y.Z` comment, never a tag or branch.
 
 ## Current goal and priorities
 
