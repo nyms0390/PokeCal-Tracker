@@ -106,3 +106,23 @@ test('a double replacement mid-game does not start a new game', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// One splitter for every source: with the result line and the last faint cut out, nothing says game 2 ended,
+// but both sides sending out leads after turns were played still starts game 3.
+test('both sides sending out leads again starts a game even with no end line', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const cut = rows.filter((r) => r.profile || r.t <= 889 || r.t >= 966).map((r) => (r.t >= 966 ? { ...r, t: +(r.t - 72).toFixed(2) } : r));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, cut.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    assert.deepEqual(log.filter((e) => e.type === 'match').map((m) => m.game), [1, 2, 3]);
+    assert.ok(!log.some((e) => e.type === 'end' && e.t > 880 && e.t < 900));
+    const game3 = log.slice(log.findIndex((e) => e.type === 'match' && e.game === 3));
+    assert.deepEqual(game3.filter((e) => e.type === 'turn').map((e) => e.n), [1, 2, 3, 4, 5, 6]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
