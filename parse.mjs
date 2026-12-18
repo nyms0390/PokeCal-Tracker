@@ -1,8 +1,10 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
 // Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>]
+//        [--split <s>[,<s>…]] [--join <s>[,<s>…]]   fix the game split by hand, times in seconds as in the .sentences.txt file:
+//        --split starts a game at the first leads line in the 30 s after each time (or at the time itself if there is none);
+//        --join drops the game start nearest each time (within 30 s), merging that game into the one before.
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
-// It sets the message language (zh-TW or en templates), how own HP reads (hp or pct) and whether the
-// video is split into games (one match event per game).
+// It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm } from './lexicon.mjs';
@@ -1104,38 +1106,13 @@ function fixForms(events) {
 //  - it went quiet: no battle message or choose screen for IDLE s (desk segment, menus);
 //  - turns were played and both sides now send out leads within PAIR s with no choose screen between. Mid-game
 //    that only happens when both sides replace two fainted Pokémon at once, so not when each side has lost
-//    exactly two, both in the last turn;
-//  - turns were played and all four HP plates read full at the first choose screen after the leads line (the
-//    iPad view shows only the opponent's leads line, so this is what splits a session with no result line),
-//    unless the side sending out has lost exactly two, both in the last turn (a double replacement).
+//    exactly two, both in the last turn.
 // Anything else, such as one side naming two replacements in one line, stays in its game (R-20261218-02).
 // A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
 // after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
 // line comes before the result line) or, with no end line, just after its last battle message. Frames before
 // the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
 const TEAM_SIZE = 4, IDLE = 60, PAIR = 15;
-// A full-HP plate read: own HP "192/192" (the slash often read as a digit: "1927192", "179 7179"), or "100%".
-function fullHp(raw, side) {
-  if (side === 'opp' || profile.ownHp === 'pct') {
-    const m = raw.match(/\d+/);
-    return !!m && (m[0] === '100' || m[0] === '700'); // 1 read as 7
-  }
-  const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join('');
-  if (groups.length === 2 && +groups[0] > 0 && groups[1].endsWith(groups[0])) return true;
-  const k = (digits.length - 1) / 2;
-  return digits.length >= 5 && Number.isInteger(k) && +digits.slice(0, k) > 0 && digits.slice(0, k) === digits.slice(k + 1);
-}
-// All four plates read full HP on the first run of choose frames after time t (most reads of each plate agree).
-function allFullAfter(frames, t) {
-  const first = frames.findIndex((f) => f.t > t && f.choose);
-  if (first < 0) return false;
-  const run = [];
-  for (let i = first; i < frames.length && run.length < 12 && frames[i].choose && frames[i].t - (run.at(-1)?.t ?? frames[i].t) <= 2; i++) run.push(frames[i]);
-  return ['you', 'opp'].every((side) => ['left', 'right'].every((slot) => {
-    const reads = run.map((f) => lines(f, `${side}_${slot}_hp`).sort((a, b) => a.x - b.x).map((l) => l.text).join(' ')).filter(Boolean);
-    return reads.length > 0 && reads.filter((r) => fullHp(r, side)).length * 2 > reads.length;
-  }));
-}
 function splitGames(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
   const kind = (x) => TEMPLATES.find((tp) => tp.re.test(x.text));
@@ -1163,13 +1140,29 @@ function splitGames(frames) {
       const lastChoose = Math.max(-Infinity, ...chooseTs.filter((c) => c < s.t));
       const doubleOut = (side) => faints[side].length === 2 && faints[side].every((t) => t > lastChoose);
       const paired = leads.some((o) => o !== s && leadSide(o) !== leadSide(s) && Math.abs(o.t - s.t) <= PAIR && !chooseIn(Math.min(o.t, s.t), Math.max(o.t, s.t)));
-      const fresh = chooseIn(cur.t, s.t) && ((paired && !(doubleOut('you') && doubleOut('opp'))) || (!doubleOut(leadSide(s)) && allFullAfter(frames, s.t)));
+      const fresh = chooseIn(cur.t, s.t) && paired && !(doubleOut('you') && doubleOut('opp'));
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
     }
     games.push({ t: s.t, from: from(cur, s), end: null });
   }
-  if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
+  // Manual fixes (see Usage): --join first, then --split.
+  const times = (k) => (opt(k, '') ?? '').split(',').filter(Boolean).map((x) => {
+    if (!Number.isFinite(+x)) throw new Error(`${k}: "${x}" is not a time in seconds`);
+    return +x;
+  });
+  for (const t of times('--join')) {
+    const i = games.reduce((b, g, j) => (Math.abs(g.t - t) <= 30 && (b < 0 || Math.abs(g.t - t) < Math.abs(games[b].t - t)) ? j : b), -1);
+    if (i < 0) console.error(`--join ${t}: no game starts within 30 s`);
+    else { games.splice(i, 1); if (i > 0) games[i - 1].joined = true; }
+  }
+  for (const t of times('--split')) {
+    const st = leads.find((x) => x.t >= t - 1 && x.t <= t + 30)?.t ?? t;
+    if (!games.some((g) => Math.abs(g.t - st) < 1)) games.push({ t: st });
+  }
+  games.sort((a, b) => a.t - b.t);
+  games.forEach((g, i) => { g.end = lastEnd(g.t, games[i + 1]?.t ?? Infinity); });
+  games.forEach((g, i) => { g.from = from(games[i - 1], g); });
   // No leads line at all: one game, partial if the recording starts mid-battle.
   if (!games.length) return [{ frames, partial: sentences.some((x) => x.tp?.resolves) }];
 
@@ -1181,7 +1174,8 @@ function splitGames(frames) {
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
-    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
+    // A joined game runs on to the next game: the user says the end line it held wasn't the end.
+    const to = Math.min(g.joined ? Infinity : g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
   });

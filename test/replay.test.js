@@ -127,22 +127,33 @@ test('both sides sending out leads again starts a game even with no end line', (
   }
 });
 
-// The iPad view shows only the opponent's leads line. With the forfeit and result lines of live-2 blanked out,
-// all four HP plates reading full at the next match's first choose screen still split the session.
-test('a session with no result lines splits where all four Pokémon start at full HP', () => {
-  const rows = readFileSync(join(trackerDir, 'fixtures', 'live-2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const blanked = rows.map((r) => (r.regions?.msg?.some((m) => /投降|打敗了|成功戰勝/.test(m.text)) ? { ...r, regions: { ...r.regions, msg: [] } } : r));
-  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
-  try {
-    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
-    writeFileSync(inPath, blanked.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
-    const log = readLog(out);
-    const matches = log.filter((e) => e.type === 'match');
-    assert.deepEqual(matches.map((m) => m.game), [1, 2]);
-    const turnsPerGame = matches.map((m, i) => log.slice(log.indexOf(m), matches[i + 1] ? log.indexOf(matches[i + 1]) : undefined).filter((e) => e.type === 'turn').map((e) => e.n));
-    assert.deepEqual(turnsPerGame, [[1], [1, 2, 3, 4]]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+// Manual fixes: --split starts a game the splitter missed, --join merges one it shouldn't have started.
+test('--split and --join fix the game split by hand', () => {
+  const run = (rows, ...flags) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+    try {
+      const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+      writeFileSync(inPath, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+      execFileSync(process.execPath, ['parse.mjs', inPath, out, ...flags], { cwd: trackerDir, stdio: 'pipe' });
+      const log = readLog(out);
+      const matches = log.filter((e) => e.type === 'match');
+      return matches.map((m, i) => log.slice(log.indexOf(m), matches[i + 1] ? log.indexOf(matches[i + 1]) : undefined).filter((e) => e.type === 'turn').map((e) => e.n));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // Gdańsk with game 2's leads line repeated at 700 s stays 3 games; --split 700 cuts game 2 there.
+  const gdansk = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const leads = gdansk.find((r) => r.t === 460.75).regions.msg;
+  const repeated = gdansk.map((r) => (r.t === 700 ? { ...r, regions: { ...r.regions, msg: leads } } : r));
+  assert.equal(run(repeated).length, 3);
+  assert.equal(run(repeated, '--split', '700').length, 4);
+  // live-2 without its result lines is one match (the iPad view shows only the opponent's leads line);
+  // --split 833 splits it where the second match starts, and --join 833 on the saved fixture merges it again.
+  const live2 = readFileSync(join(trackerDir, 'fixtures', 'live-2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const blanked = live2.map((r) => (r.regions?.msg?.some((m) => /投降|打敗了|成功戰勝/.test(m.text)) ? { ...r, regions: { ...r.regions, msg: [] } } : r));
+  assert.equal(run(blanked).length, 1);
+  assert.deepEqual(run(blanked, '--split', '833'), [[1], [1, 2, 3, 4]]);
+  assert.equal(run(live2).length, 2);
+  assert.equal(run(live2, '--join', '833').length, 1);
 });
