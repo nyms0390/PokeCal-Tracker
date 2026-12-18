@@ -1104,13 +1104,38 @@ function fixForms(events) {
 //  - it went quiet: no battle message or choose screen for IDLE s (desk segment, menus);
 //  - turns were played and both sides now send out leads within PAIR s with no choose screen between. Mid-game
 //    that only happens when both sides replace two fainted Pokémon at once, so not when each side has lost
-//    exactly two, both in the last turn.
+//    exactly two, both in the last turn;
+//  - turns were played and all four HP plates read full at the first choose screen after the leads line (the
+//    iPad view shows only the opponent's leads line, so this is what splits a session with no result line),
+//    unless the side sending out has lost exactly two, both in the last turn (a double replacement).
 // Anything else, such as one side naming two replacements in one line, stays in its game (R-20261218-02).
 // A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
 // after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
-// line comes before the result line); frames before the first game are kept as a partial game only if they
-// hold battle messages (a broadcast that starts mid-game).
+// line comes before the result line) or, with no end line, just after its last battle message. Frames before
+// the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
 const TEAM_SIZE = 4, IDLE = 60, PAIR = 15;
+// A full-HP plate read: own HP "192/192" (the slash often read as a digit: "1927192", "179 7179"), or "100%".
+function fullHp(raw, side) {
+  if (side === 'opp' || profile.ownHp === 'pct') {
+    const m = raw.match(/\d+/);
+    return !!m && (m[0] === '100' || m[0] === '700'); // 1 read as 7
+  }
+  const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join('');
+  if (groups.length === 2 && +groups[0] > 0 && groups[1].endsWith(groups[0])) return true;
+  const k = (digits.length - 1) / 2;
+  return digits.length >= 5 && Number.isInteger(k) && +digits.slice(0, k) > 0 && digits.slice(0, k) === digits.slice(k + 1);
+}
+// All four plates read full HP on the first run of choose frames after time t (most reads of each plate agree).
+function allFullAfter(frames, t) {
+  const first = frames.findIndex((f) => f.t > t && f.choose);
+  if (first < 0) return false;
+  const run = [];
+  for (let i = first; i < frames.length && run.length < 12 && frames[i].choose && frames[i].t - (run.at(-1)?.t ?? frames[i].t) <= 2; i++) run.push(frames[i]);
+  return ['you', 'opp'].every((side) => ['left', 'right'].every((slot) => {
+    const reads = run.map((f) => lines(f, `${side}_${slot}_hp`).sort((a, b) => a.x - b.x).map((l) => l.text).join(' ')).filter(Boolean);
+    return reads.length > 0 && reads.filter((r) => fullHp(r, side)).length * 2 > reads.length;
+  }));
+}
 function splitGames(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
   const kind = (x) => TEMPLATES.find((tp) => tp.re.test(x.text));
@@ -1138,7 +1163,7 @@ function splitGames(frames) {
       const lastChoose = Math.max(-Infinity, ...chooseTs.filter((c) => c < s.t));
       const doubleOut = (side) => faints[side].length === 2 && faints[side].every((t) => t > lastChoose);
       const paired = leads.some((o) => o !== s && leadSide(o) !== leadSide(s) && Math.abs(o.t - s.t) <= PAIR && !chooseIn(Math.min(o.t, s.t), Math.max(o.t, s.t)));
-      const fresh = chooseIn(cur.t, s.t) && paired && !(doubleOut('you') && doubleOut('opp'));
+      const fresh = chooseIn(cur.t, s.t) && ((paired && !(doubleOut('you') && doubleOut('opp'))) || (!doubleOut(leadSide(s)) && allFullAfter(frames, s.t)));
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
     }
@@ -1154,7 +1179,9 @@ function splitGames(frames) {
   if (battle && head.some((f) => f.choose)) out.push({ frames: head, partial: true });
   else games[0].from = -Infinity;
   games.forEach((g, i) => {
-    const to = Math.min(g.end ? g.end.last + 1 : Infinity, games[i + 1]?.from ?? Infinity);
+    // No end line: stop just after the game's last battle message (what follows is menus or a cut).
+    const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
+    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
   });

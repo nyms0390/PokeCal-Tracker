@@ -126,3 +126,23 @@ test('both sides sending out leads again starts a game even with no end line', (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The iPad view shows only the opponent's leads line. With the forfeit and result lines of live-2 blanked out,
+// all four HP plates reading full at the next match's first choose screen still split the session.
+test('a session with no result lines splits where all four Pokémon start at full HP', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'live-2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const blanked = rows.map((r) => (r.regions?.msg?.some((m) => /投降|打敗了|成功戰勝/.test(m.text)) ? { ...r, regions: { ...r.regions, msg: [] } } : r));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, blanked.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    const matches = log.filter((e) => e.type === 'match');
+    assert.deepEqual(matches.map((m) => m.game), [1, 2]);
+    const turnsPerGame = matches.map((m, i) => log.slice(log.indexOf(m), matches[i + 1] ? log.indexOf(matches[i + 1]) : undefined).filter((e) => e.type === 'turn').map((e) => e.n));
+    assert.deepEqual(turnsPerGame, [[1], [1, 2, 3, 4]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
