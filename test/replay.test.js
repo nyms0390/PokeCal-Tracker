@@ -85,3 +85,24 @@ test('a broadcast cut straight from one game to the next still splits the games'
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// R-20261218-02: one side replacing two fainted Pokémon announces both in one leads-style line. That repeat of
+// its leads, after choose screens but with no leads line from the other side, must not cut the game in two.
+// Gdańsk game 2 with Liam's leads line repeated at 700 s, during the turn's choose screens.
+test('a double replacement mid-game does not start a new game', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const leads = rows.find((r) => r.t === 460.75).regions.msg;
+  const edited = rows.map((r) => (r.t === 700 ? { ...r, regions: { ...r.regions, msg: leads } } : r));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, edited.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    assert.deepEqual(log.filter((e) => e.type === 'match').map((m) => m.game), [1, 2, 3]);
+    const game2 = log.slice(log.findIndex((e) => e.type === 'match' && e.game === 2), log.findIndex((e) => e.type === 'match' && e.game === 3));
+    assert.deepEqual(game2.filter((e) => e.type === 'turn').map((e) => e.n), [1, 2, 3, 4, 5, 6, 7]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

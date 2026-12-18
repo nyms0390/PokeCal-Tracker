@@ -1112,17 +1112,23 @@ function gameStarts(frames) {
   const starts = [];
   // An edited broadcast can cut from a game's last turn straight to the next game's leads, with no result
   // line and no desk segment (2027 Las Vegas final, M-20261217-02). So a side sending out its leads a second
-  // time, after choose screens, also starts a game.
+  // time, after choose screens, also starts a game, but only when the other side sends out its leads too,
+  // within 15 s and with no choose screen between: one side replacing two fainted Pokémon in one line looks
+  // like a leads line, and must not cut its game in two (R-20261218-02).
   let seen = new Map(); // side key -> time of its leads line in the current game
+  const isLeads = (s) => TEMPLATES.some((tp) => tp.kind === 'leads' && tp.re.test(s.text));
   const sideKey = (s) => {
     const m = TEMPLATES.find((tp) => tp.kind === 'leads' && tp.re.test(s.text)).re.exec(s.text);
     return m.groups?.player !== undefined ? `opp:${m.groups.player.trim().toLowerCase()}` : 'you';
   };
+  const isOpp = (key) => key.startsWith('opp:');
+  const paired = (s, key) => sentences.some((o) => o !== s && Math.abs(o.t - s.t) <= 15 && isLeads(o) && isOpp(sideKey(o)) !== isOpp(key)
+    && !chooseTs.some((c) => c > Math.min(o.t, s.t) && c < Math.max(o.t, s.t)));
   for (const s of sentences) {
-    if (!TEMPLATES.some((tp) => tp.kind === 'leads' && tp.re.test(s.text))) continue;
+    if (!isLeads(s)) continue;
     const key = sideKey(s);
-    const again = [...seen].some(([k, t]) => (k === key || (k.startsWith('opp:') && key.startsWith('opp:') && levenshtein(k, key) <= 2))
-      && chooseTs.some((c) => c > t && c < s.t));
+    const again = [...seen].some(([k, t]) => (k === key || (isOpp(k) && isOpp(key) && levenshtein(k, key) <= 2))
+      && chooseTs.some((c) => c > t && c < s.t)) && paired(s, key);
     if (!again && chooseTs.some((t) => t < s.t && s.t - t < 60)) continue;
     if (!again && starts.length && s.t - starts.at(-1) < 60) { seen.set(key, s.t); continue; }
     if (again || !starts.length || s.t - starts.at(-1) >= 60) {
