@@ -1,8 +1,5 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
 // Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>]
-//        [--split <s>[,<s>…]] [--join <s>[,<s>…]]   fix the game split by hand, times in seconds as in the .sentences.txt file:
-//        --split starts a game at the first leads line in the 30 s after each time (or at the time itself if there is none);
-//        --join drops the game start nearest each time (within 30 s), merging that game into the one before.
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
@@ -1146,23 +1143,7 @@ function splitGames(frames) {
     }
     games.push({ t: s.t, from: from(cur, s), end: null });
   }
-  // Manual fixes (see Usage): --join first, then --split.
-  const times = (k) => (opt(k, '') ?? '').split(',').filter(Boolean).map((x) => {
-    if (!Number.isFinite(+x)) throw new Error(`${k}: "${x}" is not a time in seconds`);
-    return +x;
-  });
-  for (const t of times('--join')) {
-    const i = games.reduce((b, g, j) => (Math.abs(g.t - t) <= 30 && (b < 0 || Math.abs(g.t - t) < Math.abs(games[b].t - t)) ? j : b), -1);
-    if (i < 0) console.error(`--join ${t}: no game starts within 30 s`);
-    else { games.splice(i, 1); if (i > 0) games[i - 1].joined = true; }
-  }
-  for (const t of times('--split')) {
-    const st = leads.find((x) => x.t >= t - 1 && x.t <= t + 30)?.t ?? t;
-    if (!games.some((g) => Math.abs(g.t - st) < 1)) games.push({ t: st });
-  }
-  games.sort((a, b) => a.t - b.t);
-  games.forEach((g, i) => { g.end = lastEnd(g.t, games[i + 1]?.t ?? Infinity); });
-  games.forEach((g, i) => { g.from = from(games[i - 1], g); });
+  if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
   // No leads line at all: one game, partial if the recording starts mid-battle.
   if (!games.length) return [{ frames, partial: sentences.some((x) => x.tp?.resolves) }];
 
@@ -1174,8 +1155,7 @@ function splitGames(frames) {
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
-    // A joined game runs on to the next game: the user says the end line it held wasn't the end.
-    const to = Math.min(g.joined ? Infinity : g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
+    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
   });
