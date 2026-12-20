@@ -156,7 +156,7 @@ test('a turn log with no events is listed without games', async () => {
 });
 
 test('both pages and the shared model are served', async () => {
-  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api'], ['/replay-text.mjs', 'text/javascript', 'export function stepText']]) {
+  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api'], ['/replay-text.mjs', 'text/javascript', 'export function stepText'], ['/log-edit.mjs', 'text/javascript', 'export function applyEdit'], ['/edit.js', 'text/javascript', 'export function editor']]) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
     assert.match(r.headers.get('content-type'), new RegExp(type));
@@ -232,4 +232,75 @@ test('a process that ignores the polite stop is killed', { skip: process.platfor
   await stopProcess(child, { graceMs: 200 });
   assert.equal(child.signalCode, 'SIGKILL');
   assert.ok(Date.now() - started < 3000);
+});
+
+test('a correction is saved to the turn log, marked manual, and the first version is kept', async () => {
+  const text = fixture('floette-window2', 'turn-log.jsonl');
+  const made = await (await post('/api/import/file?name=fixme.jsonl', text)).json();
+  const before = (await (await fetch(`${base}/api/logs/${made.id}`)).json());
+  assert.equal(before.edited, false);
+  const index = before.events.findIndex((e) => e.type === 'hp' && e.to === null);
+  const edit = (body) => post(`/api/logs/${made.id}/edit`, JSON.stringify(body), { 'content-type': 'application/json' });
+
+  const res = await edit({ rev: before.rev, op: 'update', index, fields: { to: 20 } });
+  assert.equal(res.status, 200);
+  const after = await res.json();
+  assert.deepEqual([after.at, after.edited, after.events[index].to, after.events[index].src], [index, true, 20, 'manual']);
+  assert.deepEqual(after.pokemon.Glimmora, { types: ['Rock', 'Poison'], spriteId: 'glimmora' });
+  // On disk, and served again.
+  const saved = readFileSync(join(sessionsDir, made.id, 'turn-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(saved, after.events);
+  assert.equal(readFileSync(join(sessionsDir, made.id, 'turn-log.original.jsonl'), 'utf8'), text);
+  assert.deepEqual((await (await fetch(`${base}/api/logs/${made.id}`)).json()).events, after.events);
+
+  // A split shows in the list's games; a second edit does not overwrite the kept first version.
+  const cut = after.events.findIndex((e, i) => e.type === 'turn' && e.n === 4 && i > after.events.findIndex((m) => m.type === 'match' && m.game === 2));
+  const split = await (await edit({ rev: after.rev, op: 'split', index: cut })).json();
+  assert.deepEqual(split.games.map((g) => g.turns), [3, 3, 4, 6]);
+  assert.deepEqual((await (await fetch(`${base}/api/logs`)).json()).find((s) => s.id === made.id).games.map((g) => g.turns), [3, 3, 4, 6]);
+  assert.equal(readFileSync(join(sessionsDir, made.id, 'turn-log.original.jsonl'), 'utf8'), text);
+
+  // Refusals change nothing.
+  const onDisk = readFileSync(join(sessionsDir, made.id, 'turn-log.jsonl'), 'utf8');
+  const wrong = await edit({ rev: split.rev, op: 'update', index, fields: { to: 140 } });
+  assert.equal(wrong.status, 400);
+  assert.match((await wrong.json()).error, /To.*0 to 100/);
+  // A page that has not seen the current log is refused, also when the log is as long as the one it saw.
+  for (const rev of [before.rev, after.rev, undefined]) {
+    const stale = await edit({ rev, op: 'delete', index });
+    assert.equal(stale.status, 409);
+    assert.match((await stale.json()).error, /changed since/);
+  }
+  const same = await (await edit({ rev: split.rev, op: 'update', index, fields: { to: 21 } })).json();
+  assert.equal(same.events.length, split.events.length);
+  assert.equal((await edit({ rev: split.rev, op: 'update', index, fields: { to: 22 } })).status, 409);
+  await edit({ rev: same.rev, op: 'update', index, fields: { to: 20 } });
+  assert.equal((await edit('nonsense')).status, 400);
+  assert.equal(readFileSync(join(sessionsDir, made.id, 'turn-log.jsonl'), 'utf8'), onDisk);
+
+  // Reverting brings the first version back, byte for byte, and forgets the kept copy.
+  const reverted = await post(`/api/logs/${made.id}/revert`, '');
+  assert.equal(reverted.status, 200);
+  assert.equal((await reverted.json()).edited, false);
+  assert.equal(readFileSync(join(sessionsDir, made.id, 'turn-log.jsonl'), 'utf8'), text.trim().split('\n').map((l) => JSON.stringify(JSON.parse(l))).join('\n') + '\n');
+  assert.equal(existsSync(join(sessionsDir, made.id, 'turn-log.original.jsonl')), false);
+  assert.equal((await post(`/api/logs/${made.id}/revert`, '')).status, 400);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+});
+
+test('corrections are refused for a turn log that does not exist or from another site', async () => {
+  const body = JSON.stringify({ rev: 'x', op: 'delete', index: 1 });
+  assert.equal((await post('/api/logs/nope/edit', body)).status, 404);
+  assert.equal((await post('/api/logs/nope/revert', '')).status, 404);
+  assert.equal((await post('/api/logs/..%2f..%2fui/edit', body)).status, 404);
+  const made = await (await post('/api/import/file?name=guarded.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
+  const host = `127.0.0.1:${server.address().port}`;
+  assert.equal((await raw('POST', `/api/logs/${made.id}/edit`, { host, origin: 'http://evil.example' })).status, 403);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+});
+
+test('the names the editor suggests come from the PokéCal catalog', async () => {
+  const names = await (await fetch(`${base}/api/pokemon-names`)).json();
+  assert.ok(Array.isArray(names) && names.length > 100);
+  for (const n of ['Glimmora', 'Incineroar', 'Whimsicott']) assert.ok(names.includes(n), n);
 });

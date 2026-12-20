@@ -15,6 +15,7 @@ import { baseOf } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
+import { applyEdit, EditError } from './log-edit.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
 export { stopProcess } from './jobs.mjs';
@@ -22,7 +23,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/edit.js': 'public/edit.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
 
@@ -39,6 +40,7 @@ async function pokemonInfo(names) {
     return new Map(list.map((p) => [p.name, { types: p.types ?? [], spriteId: pokemonSpriteId(p) }]));
   })().catch((e) => { catalog = undefined; throw e; }); // a failed load is tried again by the next request
   const map = await catalog;
+  if (!names) return [...map.keys()]; // every name, for the editor's suggestions
   const out = {};
   for (const n of names) { const hit = map.get(n) ?? map.get(baseOf(n)); if (hit) out[n] = hit; }
   return out;
@@ -70,7 +72,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     const m = sessions.meta(id);
     const job = jobs.view(id);
     if (job) return { ...m, message: null, ...job };
-    if (sessions.hasLog(id)) return { ...m, state: 'done', message: null, games: sessions.games(id) };
+    if (sessions.hasLog(id)) return { ...m, state: 'done', message: null, games: sessions.games(id), edited: sessions.edited(id) };
     // No job and no turn log: the reader failed, or the app was stopped before this one finished.
     return { ...m, state: 'failed', message: m.error ?? 'Stopped before it finished.' };
   }
@@ -125,6 +127,35 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     return status(m.id);
   }
 
+  // A finished session with its events and what the Replay page needs to draw them.
+  async function full(id, extra = {}) {
+    const events = sessions.readLog(id);
+    return { ...status(id), ...extra, rev: sessions.rev(id), events, pokemon: await pokemonInfo(speciesIn(events)) };
+  }
+  const finished = (id) => {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    if (status(id).state !== 'done') throw new HttpError(409, 'This turn log is not finished yet.');
+  };
+
+  // One correction from the Replay page (ui/log-edit.mjs says what a correction can be).
+  function edit(id, data) {
+    finished(id);
+    if (!data || typeof data !== 'object') throw new HttpError(400, 'Expected JSON with a correction.');
+    const events = sessions.readLog(id);
+    // The page names the version of the log it was looking at, so a correction never lands on one it has not seen.
+    if (data.rev !== sessions.rev(id)) throw new HttpError(409, 'This turn log has changed since the page loaded it. Reload the page and try again.');
+    let result;
+    try { result = applyEdit(events, data); } catch (e) { throw e instanceof EditError ? new HttpError(400, e.message) : e; }
+    sessions.saveLog(id, result.events);
+    return full(id, { at: result.at });
+  }
+
+  function revert(id) {
+    finished(id);
+    sessions.revertLog(id);
+    return full(id);
+  }
+
   async function remove(id) {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
     await jobs.stop(id);
@@ -136,14 +167,20 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     if (req.method === 'GET' && STATIC[p]) return { file: join(here, STATIC[p]) };
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
     if (req.method === 'GET' && p === '/api/limits') return { json: { maxUploadBytes } };
+    if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
       const id = decodeId(one[1]);
       if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
       const s = status(id);
-      if (s.state !== 'done') return { json: s };
-      const events = sessions.readLog(id);
-      return { json: { ...s, events, pokemon: await pokemonInfo(speciesIn(events)) } };
+      return { json: s.state === 'done' ? await full(id) : s };
+    }
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert)$/);
+    if (act && req.method === 'POST') {
+      const id = decodeId(act[1]);
+      if (act[2] === 'revert') return { json: await revert(id) };
+      let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
+      return { json: await edit(id, data) };
     }
     if (one && req.method === 'DELETE') { await remove(decodeId(one[1])); return { json: { ok: true } }; }
     if (req.method === 'POST' && p === '/api/import/file') return { json: await importFile(url.searchParams.get('name') ?? 'turn-log.jsonl', await body(req)), status: 201 };

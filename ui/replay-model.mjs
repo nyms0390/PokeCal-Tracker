@@ -1,7 +1,8 @@
 // Rebuilds a battle from a turn log (docs/design.md "Turn log format") so it can be replayed step by step.
 // Pure functions with no Node or browser dependencies: the Replay page and the tests import the same file.
 //
-//   splitGames(events)  -> [{ match, events }]           one entry per `match` event
+//   splitGames(events)  -> [{ match, events, first }]    one entry per `match` event; `first` is the line of
+//                                                        the game's first event in the whole log
 //   buildReplay(events) -> { match, steps, turns: [{ index, n }], result } for ONE game's events
 //
 // A step is one turn-log event plus the state of the field after it:
@@ -22,11 +23,11 @@ const baseOf = (species) => String(species ?? '').replace(/-Mega(-[XY])?$/, '');
 
 export function splitGames(events) {
   const games = [];
-  for (const e of events) {
-    if (e.type === 'match') games.push({ match: e, events: [] });
+  events.forEach((e, i) => {
+    if (e.type === 'match') games.push({ match: e, events: [], first: i + 1 });
     else if (games.length) games.at(-1).events.push(e);
-    else games.push({ match: null, events: [e] }); // a log with no match line: keep its events as one game
-  }
+    else games.push({ match: null, events: [e], first: i }); // a log with no match line: keep its events as one game
+  });
   return games;
 }
 

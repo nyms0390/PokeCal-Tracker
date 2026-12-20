@@ -1,6 +1,6 @@
 # Tracker app
 
-Status: **step 1 is built** (Import for saved files and videos, Replay with playback). The other steps below are approved in sketch form and not built. The owner approved the two-page design in the project thread on 2026-12-20; the sketch it is judged against is the "Tracker UI sketch" canvas shown there.
+Status: **steps 1 and 2 are built** (Import for saved files and videos, Replay with playback and corrections). The other steps below are approved in sketch form and not built. The owner approved the two-page design in the project thread on 2026-12-20; the sketch it is judged against is the "Tracker UI sketch" canvas shown there.
 
 ## What it is
 
@@ -46,18 +46,33 @@ What the log does not hold is shown as unknown, not guessed:
 - Turns are counted by their choose screens, so if two matches were merged into one game and a turn number repeats, they stay separate turns.
 - Own HP read in points before its maximum is known shows the number with a striped bar.
 
+## Corrections on Replay (built)
+
+The Edit button above the step list switches corrections on. The editor then stands in place of the current step and follows it as you step. From it you can:
+
+- **Change the step**: the fields that type of step has in the turn log (for an HP change: side, slot, Pokémon, unit, from, to, cause, effect, critical hit; for a choose screen: the turn number and each slot's Pokémon, Mega flag, HP and status). A choose screen added by hand starts as the next turn with the field as it stands. An empty "To" means not read. Save writes only the fields that were changed, so a value the form has no choice for (a cause the reader named itself, a step with no slot) stays as it was.
+- **Delete** it, or **Add a step after** it (any type of step; it takes the time of the step before it).
+- **Start a new game here**: everything from this step on becomes a new game. **Join with previous game** removes the cut before the current game. These are the only way to fix a wrong game split by hand; the command-line `--split`/`--join` were removed at the owner's request.
+- **Undo all corrections** brings back the turn log as it was first read.
+
+How it is kept: a correction rewrites the session's `turn-log.jsonl`, so the list, the replay and anything else that reads the log see it. The turn-log format does not change: a changed or added step carries `src: "manual"` and `conf: "sure"`, which the format already has, and the step list marks it "edited". A step's `raw` text (what the reader saw) is kept. The log from before the first correction is kept beside it as `turn-log.original.jsonl` until the corrections are undone. A new game's `match` line copies the source, language, profile, players and teams of the game it was cut from, and games are numbered again (`game`: 1, 2, 3; a log with one game has no number).
+
+`ui/log-edit.mjs` holds the rules (which fields each type has and what they may hold) as pure functions: the server applies a correction with it and the page builds its forms from the same list, so the two cannot disagree. The server refuses a correction with the reason ("To: needs a number from 0 to 100."), and refuses one sent from a page that has not seen the current log (the page names the version it loaded). Pokémon names are suggested from the PokéCal catalog but not forced, since the reader's names are not always catalog names.
+
+Not in this step: changing a game's own line (players, teams), field conditions on a choose screen (weather, terrain, Tailwind, screens), undoing one correction at a time, and re-running the review on a corrected log from the page.
+
 ## Not built yet
 
-1. **Editing on Replay** (an Edit switch): correct, add or delete a step, saved in the turn log with `src: "manual"` and the original reading kept; "Start a new game here" and "Join with previous game" for wrong game splits. The command-line `--split`/`--join` were removed at the owner's request, so this is the only place for it.
-2. **Live capture** as an Import source, opening Replay in live mode.
-3. **Live assist over the video**: Speed order, the sets that still fit each opposing Pokémon and damage ranges, drawn on the game video next to the plates and the move list (white notes with a teal edge), each layer switchable. Two ways to show it: the video inside the page, or a clear overlay added in OBS. Spread guessing only runs after a match today (`review.mjs`), so running it during play is new work. Live help is never for official tournaments (`design.md`).
-4. **Video frame** on Replay: the frame behind a step, when the video is still there.
+1. **Live capture** as an Import source, opening Replay in live mode.
+2. **Live assist over the video**: Speed order, the sets that still fit each opposing Pokémon and damage ranges, drawn on the game video next to the plates and the move list (white notes with a teal edge), each layer switchable. Two ways to show it: the video inside the page, or a clear overlay added in OBS. Spread guessing only runs after a match today (`review.mjs`), so running it during play is new work. Live help is never for official tournaments (`design.md`).
+3. **Video frame** on Replay: the frame behind a step, when the video is still there.
 
 ## Tests
 
 - `test/ui-model.test.js`: the model on the saved fixtures (games split, HP step by step including an unread value, switch and bench, reveal kept across turns, faint, Mega Evolution and its form on later turns, HP in points, every fixture replays without losing an event) and on built cases (a missed switch, a game starting mid-recording, a repeated turn number, slots swapped between choose screens, a switch naming a Pokémon already on the field, status, max HP and an unread HP after switching out and back; and for every step of every fixture, that no Pokémon is on the field twice or on the field and the bench at once).
-- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind and carry the parser's reason, foreign host and cross-site requests refused, an id that points outside the sessions folder, malformed requests, a video listed as copying while it uploads and cleaned up when the upload stops, a dropped video over the size limit refused with nothing left behind, the app still answering while the parser reads an OCR file, a process that ignores the polite stop being killed, pages served). Cancelling a video job is not in the automatic tests because it needs ffmpeg and the OCR model; it was checked by hand on Linux (reader and ffmpeg gone within a second of Cancel, and of Ctrl-C). The Windows path (`taskkill`) has not been run.
-- The pages were driven in a browser (Playwright, by hand): import through the file input, stepping, keyboard, play and pause, game and turn switches, a phone-width layout, bad files. Reading a real match video through the app needs the Mac, where the videos are; here it was run on a synthetic test video only (the reader ran and found no battle).
+- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind and carry the parser's reason, foreign host and cross-site requests refused, an id that points outside the sessions folder, malformed requests, a video listed as copying while it uploads and cleaned up when the upload stops, a dropped video over the size limit refused with nothing left behind, the app still answering while the parser reads an OCR file, a process that ignores the polite stop being killed, a correction saved with the first version kept, refused corrections changing nothing, corrections undone byte for byte, pages served). Cancelling a video job is not in the automatic tests because it needs ffmpeg and the OCR model; it was checked by hand on Linux (reader and ffmpeg gone within a second of Cancel, and of Ctrl-C). The Windows path (`taskkill`) has not been run.
+- `test/ui-edit.test.js`: corrections on the saved fixtures (a changed step keeps its other fields and is marked manual, a corrected HP shows in the replay where "not read" was, values the log cannot hold are refused with the field named, a choose screen's number, name and HP, delete, add, "Start a new game here" and "Join with previous game" with the games numbered again, and a split undone exactly by a join).
+- The pages were driven in a browser (Playwright, by hand): import through the file input, stepping, keyboard, play and pause, game and turn switches, a phone-width layout, bad files; and for corrections: a refused value, a saved HP, add, delete, split, join, the choose-screen form, stepping while editing, Cancel and undoing all corrections. Reading a real match video through the app needs the Mac, where the videos are; here it was run on a synthetic test video only (the reader ran and found no battle).
 
 ## Clean room
 
