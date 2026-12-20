@@ -198,6 +198,8 @@ export function buildReplay(events, match = null) {
           ?? SLOTS.find((x) => !slots[e.side][x]) ?? SLOTS.find((x) => at(e.side, x).fainted) ?? null;
         // Already on the field (the reader saw the same send-out twice): nothing to change.
         if (s && !already) enter(e.side, s, e.in, { firstAtFull: true });
+        // Still standing in its slot as fainted and sent out again: it is back, with its HP not known.
+        else if (already && at(e.side, already).fainted) Object.assign(at(e.side, already), { fainted: false, hp: null, hpUnread: false, status: null });
         if (s) focus = { ...focus, targets: [`${e.side}.${s}`] };
       }
     } else if (e.type === 'mega') {

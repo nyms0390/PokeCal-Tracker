@@ -203,3 +203,69 @@ test('a move with a malformed target list still replays', () => {
   const r = buildReplay([turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), ev({ type: 'move', side: 'you', slot: 'left', species: 'Floette', move: 'Moonblast', targets: 'opp.left' })], { type: 'match' });
   assert.deepEqual(r.steps[1].focus.targets, []);
 });
+
+// ----- behaviours the tests above did not pin down (each failed against a build without it) -----
+const lineup = () => turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']);
+
+test('a fainted Pokémon still in its slot that the log sends out again is no longer fainted', () => {
+  const r = buildReplay([lineup(),
+    ev({ type: 'faint', side: 'opp', slot: 'left', species: 'Glimmora' }),
+    ev({ type: 'switch', side: 'opp', slot: 'left', out: null, in: 'Glimmora' }),
+    ev({ type: 'hp', side: 'opp', slot: 'left', species: 'Glimmora', from: 100, to: 60, unit: 'pct', cause: 'move' }),
+  ], { type: 'match' });
+  const [, , sw, hit] = r.steps.map((s) => s.state.active.opp.left);
+  assert.deepEqual([sw.fainted, sw.hp], [false, null]);
+  assert.deepEqual([hit.fainted, hit.hp], [false, { pct: 60 }]);
+});
+
+test('a switch naming a healthy Pokémon already on the field changes nothing', () => {
+  const r = buildReplay([lineup(),
+    ev({ type: 'stat', side: 'opp', slot: 'right', species: 'Indeedee', stages: { spa: 1 } }),
+    ev({ type: 'switch', side: 'opp', slot: 'left', out: null, in: 'Indeedee' }),
+  ], { type: 'match' });
+  assert.deepEqual(r.steps[2].state, { ...r.steps[1].state });
+  assert.deepEqual(r.steps[2].focus.targets, ['opp.right']);
+});
+
+test('an earlier step is not rewritten by later events', () => {
+  for (const name of ['floette-window2', 'ipad-ladder-1', 'live-1', 'live-2']) for (const g of splitGames(log(name))) {
+    const full = buildReplay(g.events, g.match);
+    const firstTurn = g.events.findIndex((e) => e.type === 'turn');
+    // Before the first choose screen a full game shows the turn 1 line-up, which a shorter prefix cannot know.
+    for (const k of [firstTurn, firstTurn + 3, Math.floor(g.events.length / 2)].filter((i) => i >= firstTurn && i >= 0 && i < g.events.length)) {
+      assert.deepEqual(full.steps[k].state, buildReplay(g.events.slice(0, k + 1), g.match).steps[k].state, `${name} step ${k}`);
+    }
+  }
+  const r = buildReplay([lineup(), ev({ type: 'stat', side: 'you', slot: 'left', species: 'Floette', stages: { spa: 1 } }), ev({ type: 'stat', side: 'you', slot: 'left', species: 'Floette', stages: { spa: 1 } }),
+    ev({ type: 'turn', n: 2, field: { weather: 'rain' }, active: lineup().active })], { type: 'match' });
+  assert.deepEqual([r.steps[1].state.active.you.left.stages, r.steps[2].state.active.you.left.stages], [{ spa: 1 }, { spa: 2 }]);
+  assert.deepEqual([r.steps[2].state.field, r.steps[3].state.field], [{}, { weather: 'rain' }]);
+});
+
+test('stat stages are gone after a Pokémon leaves the field, by a switch or by the next choose screen', () => {
+  const boost = ev({ type: 'stat', side: 'you', slot: 'left', species: 'Floette', stages: { spa: 2 } });
+  const bySwitch = buildReplay([lineup(), boost,
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Floette', in: 'Rillaboom' }),
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Rillaboom', in: 'Floette' })], { type: 'match' });
+  assert.deepEqual(bySwitch.steps[1].state.active.you.left.stages, { spa: 2 });
+  assert.deepEqual(bySwitch.steps.at(-1).state.active.you.left.stages, {});
+  const byScreen = buildReplay([lineup(), boost, turn(2, ['Rillaboom', 'Incineroar'], ['Glimmora', 'Indeedee']), turn(3, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee'])], { type: 'match' });
+  assert.deepEqual(byScreen.steps.at(-1).state.active.you.left.stages, {});
+});
+
+test('a revealed Pokémon that has not been on the field is not on the bench, and brings what was revealed when it enters', () => {
+  const r = buildReplay([lineup(),
+    ev({ type: 'reveal', side: 'opp', species: 'Whimsicott', item: 'Focus Sash' }),
+    ev({ type: 'switch', side: 'opp', slot: 'left', out: 'Glimmora', in: 'Whimsicott' })], { type: 'match' });
+  assert.deepEqual(r.steps[1].state.bench.opp, []);
+  const w = r.steps[2].state.active.opp.left;
+  assert.deepEqual([w.species, w.item, w.hp], ['Whimsicott', 'Focus Sash', { pct: 100 }], 'first entry in a game seen from its start is at full HP');
+  assert.deepEqual(r.steps[2].state.bench.opp.map((b) => b.species), ['Glimmora']);
+});
+
+test('in a game seen from its start, events before the first choose screen show the turn 1 line-up', () => {
+  const r = buildReplay([ev({ type: 'stat', side: 'opp', slot: 'right', species: 'Indeedee', stages: { atk: -1 } }), lineup()], { type: 'match' });
+  const before = r.steps[0].state.active;
+  assert.deepEqual([before.you.left.species, before.opp.left.species, before.opp.right.stages], ['Floette', 'Glimmora', { atk: -1 }]);
+  assert.deepEqual(r.steps[1].state.active.opp.right.stages, { atk: -1 }, 'and the stage carries into turn 1');
+});
