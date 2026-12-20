@@ -183,7 +183,8 @@ const key = (side, slot) => `${side}.${slot}`;
 
 export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // A nickname the reader could not place is still text in the log: the paste says whose it is.
-  const events = withSpecies(log, 'you', teamNicknames(ctx, teamPaste));
+  const nicknames = teamNicknames(ctx, teamPaste);
+  const events = withSpecies(log, 'you', nicknames);
   const match = events.find((e) => e.type === 'match') ?? {};
   const pasteSets = parseTeamPaste(ctx, teamPaste);
   const previewItems = new Map();
@@ -489,9 +490,14 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   for (const e of events) {
     if (!['move', 'hp'].includes(e.type) || !e.side || typeof e.species !== 'string' || !e.species.trim() || entryOf(ctx, e.species)) continue;
     const id = `${e.side}:${e.species}`;
-    unknown.set(id, { side: e.side, name: e.species, readings: (unknown.get(id)?.readings ?? 0) + 1 });
+    // "Raichu-Mega" is the reader's name for a Mega of a species with two (X and Y) when the text did not say which.
+    const reason = entryOf(ctx, e.species.replace(/-Mega$/, '')) ? 'form' : 'name';
+    unknown.set(id, { side: e.side, name: e.species, readings: (unknown.get(id)?.readings ?? 0) + 1, reason });
   }
-  return { match, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()] };
+  // A nickname the paste explains but the reader did not know: the reader could not place that Pokémon on the
+  // field, so its lineups and HP are missing from the log and little of it can be checked.
+  const readBlind = [...nicknames].filter(([nick]) => log.some((e) => e.species === nick || e.in === nick || e.out === nick)).map(([nickname, species]) => ({ nickname, species }));
+  return { match, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind };
 }
 
 function fmtRange([lo, hi], f) {
@@ -507,11 +513,16 @@ export function formatReview(review) {
   lines.push(`# Match review${match.players?.opp ? ` vs ${match.players.opp}` : ''}`, '');
   if (match.video) lines.push(`Source: ${match.video}.`, '');
   if (review.unidentified?.length) {
-    lines.push('## Not identified', '', 'These names are not Pokémon names in the catalog, so their Speed and damage were not checked:', '');
-    for (const u of review.unidentified) lines.push(`- ${u.side === 'you' ? 'your ' : "the opponent's "}${u.name} (${u.readings} ${u.readings === 1 ? 'reading' : 'readings'})`);
-    const mine = review.unidentified.find((u) => u.side === 'you');
-    if (mine) lines.push('', `If one of yours is a nickname, give it in the team paste header as \`${mine.name} (Species) @ Item\` and pass \`--team\`.`);
+    lines.push('## Not identified', '', 'Speed and damage were not checked for these:', '');
+    for (const u of review.unidentified) {
+      lines.push(`- ${u.side === 'you' ? 'your ' : "the opponent's "}${u.name} (${u.readings} ${u.readings === 1 ? 'reading' : 'readings'}): ${u.reason === 'form' ? 'the log does not say which of its Mega forms this is' : 'not a Pokémon name in the catalog'}`);
+    }
+    const mine = review.unidentified.find((u) => u.side === 'you' && u.reason === 'name');
+    if (mine) lines.push('', `If one of yours is a nickname, give it in the team paste header as \`${mine.name} (Species) @ Item\` and pass \`--team\` when reading the recording and here.`);
     lines.push('');
+  }
+  if (review.readBlind?.length) {
+    lines.push('## Read without the team', '', `The recording was read without knowing ${review.readBlind.map((r) => `${r.nickname} (${r.species})`).join(', ')}, so the log lacks lineups and HP for ${review.readBlind.length === 1 ? 'it' : 'them'}. Read it again with \`--team\` (\`run-track.mjs\` or \`parse.mjs\`) to have ${review.readBlind.length === 1 ? 'it' : 'them'} checked.`, '');
   }
   lines.push('## Opponent sets', '');
   if (!review.verdicts.length) lines.push('No Speed or damage readings to check.', '');

@@ -13,33 +13,92 @@ import { formatReview, loadContext, reviewLog } from '../review.mjs';
 const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readLog = (path) => readFileSync(path, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
-// The iPad ladder fixture with the player's Golisopod (具甲武者) nicknamed everywhere the game would show the
-// nickname: battle text, ability banner and HP plates. The Mega form name and the Mega Stone keep the species.
-function parseWithNickname(nick) {
-  const rename = (text) => text.replace(/(?<!超級)具甲武者(?!進化石)/g, nick);
-  const rows = readFileSync(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+// A saved fixture with some of its on-screen text changed, read again by the parser.
+function parseEdited(fixture, edit, args = []) {
+  const rows = readFileSync(join(trackerDir, 'fixtures', fixture, 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const edited = rows.map((r) => (r.regions ? { ...r, regions: Object.fromEntries(Object.entries(r.regions).map(([k, ls]) =>
-    [k, ['msg', 'ability', 'you_left', 'you_right'].includes(k) ? ls.map((l) => ({ ...l, text: rename(l.text) })) : ls])) } : r));
+    [k, ls.map((l) => ({ ...l, text: edit(l.text, k, r.t) }))])) } : r));
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
   try {
     const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
     writeFileSync(inPath, edited.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const extra = args.map((a) => (a.file ? (writeFileSync(join(dir, 'team.txt'), a.file), join(dir, 'team.txt')) : a));
+    execFileSync(process.execPath, ['parse.mjs', inPath, out, ...extra], { cwd: trackerDir, stdio: 'pipe' });
     return readLog(out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+const saved = (fixture) => readLog(join(trackerDir, 'fixtures', fixture, 'turn-log.jsonl'));
+const bare = ({ raw, nicknames, video, ...e }) => e;
+// Where the game shows a Pokémon's name: battle text, the ability and item banner, the HP plates.
+const SHOWN = ['msg', 'ability', 'you_left', 'you_right', 'opp_left', 'opp_right'];
+// The iPad ladder fixture with the player's Golisopod (具甲武者) nicknamed. The Mega form name and the Mega Stone
+// keep the species.
+const golisopodAs = (nick) => (text, region) => (SHOWN.includes(region) ? text.replace(/(?<!超級)具甲武者(?!進化石)/g, nick) : text);
 
-test('a nicknamed Pokémon that Mega Evolves is logged under its species, with the nickname on the game line', () => {
-  const nick = '小蟲隊長';
-  const log = parseWithNickname(nick);
-  const want = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'turn-log.jsonl'));
-  const bare = ({ raw, nicknames, video, ...e }) => e;
-  assert.deepEqual(log.map(bare), want.map(bare));
-  assert.deepEqual(log[0].nicknames, { you: { [nick]: 'Golisopod' } });
-  assert.ok(!('nicknames' in want[0]));
-  assert.ok(log.some((e) => e.type === 'mega' && e.species === 'Golisopod' && e.form === 'Golisopod-Mega'));
+// Nicknames are free text: Chinese, Latin, mixed, one glyph.
+for (const nick of ['小蟲隊長', 'Bug', '小蟲A', '蟲']) {
+  test(`a nicknamed Pokémon that Mega Evolves is logged under its species: ${nick}`, () => {
+    const log = parseEdited('ipad-ladder-1', golisopodAs(nick));
+    const want = saved('ipad-ladder-1');
+    assert.deepEqual(log.map(bare), want.map(bare));
+    assert.deepEqual(log[0].nicknames, { you: { [nick]: 'Golisopod' } });
+    assert.ok(!('nicknames' in want[0]));
+    assert.ok(log.some((e) => e.type === 'mega' && e.species === 'Golisopod' && e.form === 'Golisopod-Mega'));
+  });
+}
+
+// Gdańsk broadcast, three games, the opponent (Liam in games 2 and 3) Mega Evolves Floette in games 2 and 3.
+const floetteCounts = (log) => {
+  const counts = {};
+  let game = 0;
+  for (const e of log) {
+    if (e.type === 'match') game = e.game;
+    if (e.side === 'opp' && /^Floette/.test(e.species ?? '')) counts[game] = (counts[game] ?? 0) + 1;
+  }
+  return counts;
+};
+const opposing = (from, to) => (text, region) => (region === 'msg' ? text.replaceAll(`opposing ${from}`, `opposing ${to}`)
+  : ['opp_left', 'opp_right'].includes(region) && text.trim() === from ? to : text);
+
+test('a nickname learned in one game is used in another game against the same opponent', () => {
+  // Game 3's Mega line loses its form name, so only game 2 says who Sparkle is.
+  const rename = opposing('Floette', 'Sparkle');
+  const log = parseEdited('floette-window2', (text, region, t) => {
+    const out = rename(text, region);
+    return t >= 966 ? out.replace(/ into Mega Floette!?/, '!').replace(/^Mega Floette!$/, '') : out;
+  });
+  assert.deepEqual(floetteCounts(log), floetteCounts(saved('floette-window2')));
+  assert.deepEqual(log.filter((e) => e.type === 'match').map((m) => m.nicknames), [undefined, { opp: { Sparkle: 'Floette' } }, { opp: { Sparkle: 'Floette' } }]);
+});
+
+test('a second nickname one letter away is not taken for the first', () => {
+  const a = opposing('Floette', 'Sparkle'), b = opposing('Whimsicott', 'Sparkly');
+  const log = parseEdited('floette-window2', (text, region) => b(a(text, region), region));
+  assert.deepEqual(floetteCounts(log), floetteCounts(saved('floette-window2')));
+  assert.ok(log.filter((e) => e.type === 'match').every((m) => !m.nicknames?.opp?.Sparkly));
+});
+
+test("one opponent's nickname is not carried to another opponent's game", () => {
+  // live-2 is a ladder session: game 2 (from 767 s) is against someone else. Game 1's opponent Mega Evolves a
+  // Salamence called 小龍; game 2's opponent has a Gholdengo called 小龍.
+  const log = parseEdited('live-2', (text, region, t) => (!SHOWN.includes(region) ? text
+    : t < 767 ? text.replace(/(?<!超級)暴飛龍(?!進化石)/g, '小龍') : text.replaceAll('賽富豪', '小龍')));
+  const second = log.findIndex((e) => e.type === 'match' && e.game === 2);
+  assert.deepEqual(log[0].nicknames, { opp: { 小龍: 'Salamence' } });
+  assert.equal(log[second].nicknames, undefined);
+  assert.ok(!log.slice(second).some((e) => /^Salamence/.test(e.species ?? '')));
+});
+
+// The same fixture with the player's Politoed (蚊香蛙皇) nicknamed. It never Mega Evolves: only the team says who it is.
+const politoedAs = (nick) => (text, region) => (SHOWN.includes(region) ? text.replaceAll('蚊香蛙皇', nick) : text);
+const TEAM = '呱呱 (Politoed) (M) @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';
+
+test('the reader given the team (--team) logs a nickname from its header under the species', () => {
+  const log = parseEdited('ipad-ladder-1', politoedAs('呱呱'), ['--team', { file: TEAM }]);
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+  assert.deepEqual(log[0].nicknames, { you: { 呱呱: 'Politoed' } });
 });
 
 const ctx = loadContext();
@@ -69,10 +128,27 @@ test('a team paste header "Nickname (Species)" lets review check a Pokémon the 
 
 test('review says which names it could not identify instead of skipping them quietly', () => {
   const review = reviewLog(ctx, nicknamedLog('呱呱'), { teamPaste: `Politoed @ ${SET}` });
-  assert.deepEqual(review.unidentified, [{ side: 'you', name: '呱呱', readings: 1 }]);
+  assert.deepEqual(review.unidentified, [{ side: 'you', name: '呱呱', readings: 1, reason: 'name' }]);
   const text = formatReview(review);
   assert.match(text, /## Not identified/);
   assert.match(text, /your 呱呱/);
   assert.match(text, /呱呱 \(Species\) @ Item/);
   assert.doesNotMatch(formatReview(reviewLog(ctx, nicknamedLog('Politoed'), { teamPaste: `Politoed @ ${SET}` })), /Not identified/);
+});
+
+test('a log read without the team says so when review is given the nickname, since its lineups and HP are missing', () => {
+  const log = parseEdited('ipad-ladder-1', politoedAs('呱呱'));
+  assert.ok(log.some((e) => e.species === '呱呱'));
+  const text = formatReview(reviewLog(ctx, log, { teamPaste: TEAM }));
+  assert.match(text, /呱呱 \(Politoed\)/);
+  assert.match(text, /--team/);
+  const withTeam = parseEdited('ipad-ladder-1', politoedAs('呱呱'), ['--team', { file: TEAM }]);
+  assert.doesNotMatch(formatReview(reviewLog(ctx, withTeam, { teamPaste: TEAM })), /Read without the team/);
+});
+
+test('a Mega the log could not tell apart (Raichu X or Y) is listed as such, not as an unknown name', () => {
+  const log = readLog(join(trackerDir, 'fixtures', 'live-2', 'turn-log.jsonl'));
+  const review = reviewLog(ctx, log.slice(log.findIndex((e) => e.type === 'match' && e.game === 2)));
+  assert.deepEqual(review.unidentified, [{ side: 'opp', name: 'Raichu-Mega', readings: 1, reason: 'form' }]);
+  assert.match(formatReview(review), /Raichu-Mega \(1 reading\): the log does not say which of its Mega forms/);
 });
