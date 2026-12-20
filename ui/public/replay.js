@@ -1,31 +1,19 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { buildReplay, splitGames, hpText } from './replay-model.mjs';
 
-const $ = (sel) => document.querySelector(sel);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c != null));
-  return node;
-};
-const statusLine = $('[data-status]');
-const say = (text) => { statusLine.textContent = text ?? ''; statusLine.hidden = !text; };
+import { $, el, say, api, clock } from './shared.js';
+
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
 const STATUS = { slp: 'SLP', brn: 'BRN', par: 'PAR', frz: 'FRZ', psn: 'PSN', tox: 'TOX' };
 const STAGE = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
 const FIELD = { weather: (v) => ({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', snow: 'Snow' }[v] ?? v), terrain: (v) => `${v[0].toUpperCase()}${v.slice(1)} Terrain` };
 const SPEEDS = [0.5, 1, 2, 4];
+const STEP_MS = 1400; // one step at 1× speed
+const LABEL_EDGE_PX = 90; // keeps the move label inside the field
 const SVG = 'http://www.w3.org/2000/svg';
-const clock = (s) => (typeof s === 'number' ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
 
 const params = new URLSearchParams(location.search);
 let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer;
-
-async function api(path) {
-  const res = await fetch(path);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `The tracker app answered ${res.status}.`);
-  return data;
-}
 
 function sprite(species) {
   // The initial shows until the sprite has loaded, and stays if it can't be fetched.
@@ -94,7 +82,7 @@ function drawArrow(focus) {
   if (!anchor) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
-  label.style.left = `${Math.max(90, Math.min(box.width - 90, anchor.x))}px`;
+  label.style.left = `${Math.max(LABEL_EDGE_PX, Math.min(box.width - LABEL_EDGE_PX, anchor.x))}px`;
   label.style.top = `${anchor.y}px`;
   label.hidden = false;
 }
@@ -148,7 +136,7 @@ function schedule() {
   timer = setTimeout(() => {
     if (at >= replay.steps.length - 1) { stop(); render(); return; }
     at += 1; render(); schedule();
-  }, 1400 / speed);
+  }, STEP_MS / speed);
 }
 function go(index) { stop(); at = Math.max(0, Math.min(replay.steps.length - 1, index)); render(); }
 const actions = {

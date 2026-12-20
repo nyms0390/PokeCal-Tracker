@@ -15,13 +15,13 @@ npm start          # opens http://127.0.0.1:4173 (--port N, --sessions <dir>, --
 
 `ui/server.mjs` uses only Node's built-in modules and listens on `127.0.0.1` only. It refuses requests that arrive under another host name and writes from another site's page. It holds no tracker logic: Import runs the same scripts the command line does (`parse.mjs` for a saved OCR file, `run-track.mjs` for a video). The pages are plain HTML, CSS and JavaScript with no build step, styled after PokéCal's `DESIGN.md` and tokens (deep teal accent, white surfaces, system font, its nav pills, type badges and selected state).
 
-Each import is kept as a folder in `sessions/` (out of git): `session.json` (title, source, date), `turn-log.jsonl`, and for an OCR file or a video also `ocr.jsonl` and the reader's other output. A video dropped on the page is copied there as `source.<ext>`, because a browser page cannot tell the server where a dropped file is; a pasted path is read in place.
+Each import is kept as a folder in `sessions/` (out of git): `session.json` (title, source, date), `turn-log.jsonl`, and for an OCR file or a video also `ocr.jsonl` and the reader's other output. A video dropped on the page is copied there as `source.<ext>`, because a browser page cannot tell the server where a dropped file is; a pasted path is read in place. A dropped video larger than 8 GB is refused with a note to paste its path instead (`--max-upload-gb` changes the limit), so a wrong drop cannot fill the disk.
 
 ## Import (built)
 
 | Source | How |
 | --- | --- |
-| Video file | Drop it, or paste its path. Progress is the time of the last line read against the video's length, so it stands still through stretches with no battle text. Cancel stops the reader and ffmpeg and removes the folder. |
+| Video file | Drop it, or paste its path. Progress is the time of the last line read against the video's length, so it stands still through stretches with no battle text. Cancel stops the reader and ffmpeg and removes the folder; a reader that has not ended 3 seconds after being asked is killed first. |
 | Turn log or OCR file | Drop it or browse. An OCR file goes through `parse.mjs`. Anything else is refused with the reason. |
 | Live capture | Not built. The card says so and points to `npm run live`. |
 
@@ -56,7 +56,7 @@ What the log does not hold is shown as unknown, not guessed:
 ## Tests
 
 - `test/ui-model.test.js`: the model on the saved fixtures (games split, HP step by step including an unread value, switch and bench, reveal kept across turns, faint, Mega Evolution and its form on later turns, HP in points, every fixture replays without losing an event) and on built cases (a missed switch, a game starting mid-recording, a repeated turn number, slots swapped between choose screens, a switch naming a Pokémon already on the field, status, max HP and an unread HP after switching out and back; and for every step of every fixture, that no Pokémon is on the field twice or on the field and the bench at once).
-- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind and carry the parser's reason, foreign host and cross-site requests refused, an id that points outside the sessions folder, malformed requests, a video listed as copying while it uploads and cleaned up when the upload stops, pages served). Cancelling a video job is not in the automatic tests because it needs ffmpeg and the OCR model; it was checked by hand on Linux (reader and ffmpeg gone within a second of Cancel, and of Ctrl-C). The Windows path (`taskkill`) has not been run.
+- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind and carry the parser's reason, foreign host and cross-site requests refused, an id that points outside the sessions folder, malformed requests, a video listed as copying while it uploads and cleaned up when the upload stops, a dropped video over the size limit refused with nothing left behind, the app still answering while the parser reads an OCR file, a process that ignores the polite stop being killed, pages served). Cancelling a video job is not in the automatic tests because it needs ffmpeg and the OCR model; it was checked by hand on Linux (reader and ffmpeg gone within a second of Cancel, and of Ctrl-C). The Windows path (`taskkill`) has not been run.
 - The pages were driven in a browser (Playwright, by hand): import through the file input, stepping, keyboard, play and pause, game and turn switches, a phone-width layout, bad files. Reading a real match video through the app needs the Mac, where the videos are; here it was run on a synthetic test video only (the reader ran and found no battle).
 
 ## Clean room

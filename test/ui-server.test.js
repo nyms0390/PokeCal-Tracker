@@ -5,7 +5,8 @@ import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../ui/server.mjs';
+import { spawn } from 'node:child_process';
+import { createApp, stopProcess } from '../ui/server.mjs';
 
 const fixture = (name, file) => readFileSync(new URL(`../fixtures/${name}/${file}`, import.meta.url), 'utf8');
 const events = (text) => text.trim().split('\n').map((l) => { const e = JSON.parse(l); delete e.video; return e; });
@@ -155,10 +156,80 @@ test('a turn log with no events is listed without games', async () => {
 });
 
 test('both pages and the shared model are served', async () => {
-  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay']]) {
+  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api']]) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
     assert.match(r.headers.get('content-type'), new RegExp(type));
     assert.match(await r.text(), new RegExp(has));
   }
+});
+
+test('a video upload over the size limit is refused and leaves nothing behind', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-ui-cap-'));
+  const small = createApp({ sessionsDir: dir, maxUploadBytes: 1024 });
+  await new Promise((res) => small.listen(0, '127.0.0.1', res));
+  const url = `http://127.0.0.1:${small.address().port}/api/import/video-upload?name=big.mp4`;
+  try {
+    // Declared too large: refused before anything is written.
+    const declared = await fetch(url, { method: 'POST', body: Buffer.alloc(4096) });
+    assert.equal(declared.status, 413);
+    assert.match((await declared.json()).error, /larger than the limit/);
+    assert.deepEqual(readdirSync(dir), []);
+    // No declared length (a stream): stopped once it passes the limit, and the partial copy is removed.
+    let sent = 0;
+    const stream = new ReadableStream({ pull(c) { if (sent++ < 64) c.enqueue(new Uint8Array(1024)); else c.close(); } });
+    const streamed = await fetch(url, { method: 'POST', body: stream, duplex: 'half' }).then((r) => r.status, () => 'dropped');
+    assert.ok(streamed === 413 || streamed === 'dropped', `got ${streamed}`);
+    for (let i = 0; i < 50 && readdirSync(dir).length; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(readdirSync(dir), []);
+    // At the limit is fine as far as size goes (it then fails as a video, which is another matter).
+    const ok = await fetch(url, { method: 'POST', body: Buffer.alloc(1024) });
+    assert.equal(ok.status, 201);
+  } finally {
+    await small.stopJobs();
+    await new Promise((res) => small.close(res));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('the app keeps answering while the parser reads an imported OCR file', async () => {
+  const seen = new Set();
+  let done = false;
+  const importing = post('/api/import/file?name=busy.jsonl', fixture('floette-window2', 'ocr.jsonl')).then((r) => { done = true; return r; });
+  while (!done) {
+    for (const s of await (await fetch(`${base}/api/logs`)).json()) if (s.id === 'busy') seen.add(s.state);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const made = await importing;
+  assert.equal(made.status, 201);
+  const { id, state } = await made.json();
+  assert.equal(state, 'done');
+  assert.ok(seen.has('parsing'), `states seen while importing: ${[...seen]}`);
+  await fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
+});
+
+test('a blank line in an imported file does not shift the line number in the error', async () => {
+  const res = await post('/api/import/file?name=gap.jsonl', '{"type":"match","schema":1}\n\n\nnot json\n');
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /^Line 4 /);
+  assert.deepEqual(readdirSync(sessionsDir), []);
+});
+
+test('the list follows a turn log that changes on disk', async () => {
+  const made = await (await post('/api/import/file?name=grow.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
+  const before = (await (await fetch(`${base}/api/logs`)).json()).find((s) => s.id === made.id).games;
+  assert.deepEqual(before, made.games);
+  writeFileSync(join(sessionsDir, made.id, 'turn-log.jsonl'), fixture('floette-window2', 'turn-log.jsonl'));
+  const after = (await (await fetch(`${base}/api/logs`)).json()).find((s) => s.id === made.id).games;
+  assert.deepEqual(after.map((g) => g.turns), [3, 7, 6]);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+});
+
+test('a process that ignores the polite stop is killed', { skip: process.platform === 'win32' && 'taskkill /f is already a hard stop' }, async () => {
+  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('up'); setInterval(() => {}, 1000);"], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  await new Promise((res) => child.stdout.once('data', res));
+  const started = Date.now();
+  await stopProcess(child, { graceMs: 200 });
+  assert.equal(child.signalCode, 'SIGKILL');
+  assert.ok(Date.now() - started < 3000);
 });

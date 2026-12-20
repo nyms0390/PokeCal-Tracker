@@ -1,21 +1,6 @@
 // Import page: three sources in, a turn log out. Talks to ui/server.mjs.
-const $ = (sel) => document.querySelector(sel);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c != null));
-  return node;
-};
-const statusLine = $('[data-status]');
-const say = (text) => { statusLine.textContent = text ?? ''; statusLine.hidden = !text; };
+import { $, el, say, api, clock } from './shared.js';
 
-async function api(path, options) {
-  const res = await fetch(path, options);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `The tracker app answered ${res.status}.`);
-  return data;
-}
-
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.name ?? '');
 
@@ -28,8 +13,8 @@ function gamePills(games) {
 }
 
 function jobCard(s) {
-  const copying = s.state === 'copying';
-  const known = !copying && s.duration > 0;
+  const waiting = { copying: 'Copying the video', parsing: 'Reading the OCR file' }[s.state];
+  const known = !waiting && s.duration > 0;
   const pct = known ? Math.min(100, (s.read / s.duration) * 100) : 0;
   const bar = el('div', { className: `bar${known ? '' : ' unknown'}` }, el('div'));
   if (known) bar.firstChild.style.width = `${pct}%`;
@@ -40,7 +25,7 @@ function jobCard(s) {
   cancel.addEventListener('click', () => removeLog(s, false));
   return el('section', { className: 'card' },
     el('div', { className: 'job-head' },
-      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: copying ? 'Copying the video' : known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read` })),
+      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: waiting ?? (known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read`) })),
       cancel),
     bar);
 }
@@ -58,12 +43,13 @@ function logRow(s) {
     el('span', { className: 'actions' }, failed || !s.games?.length ? null : el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: 'Replay' }), remove));
 }
 
+const SHOW_JOB_AFTER_MS = 300; // an import answers only when it is done; show its job card meanwhile
 let timer;
 async function refresh() {
   clearTimeout(timer);
   let logs;
   try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
-  const busy = (s) => s.state === 'running' || s.state === 'copying';
+  const busy = (s) => ['running', 'copying', 'parsing'].includes(s.state);
   const running = logs.filter(busy);
   const rest = logs.filter((s) => !busy(s));
   $('[data-jobs]').replaceChildren(...running.map(jobCard));
@@ -80,6 +66,7 @@ async function removeLog(s, ask) {
 
 async function importFile(file) {
   say('');
+  setTimeout(refresh, SHOW_JOB_AFTER_MS);
   try {
     const made = await api(`/api/import/file?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
     location.href = `./replay.html?id=${encodeURIComponent(made.id)}`;
@@ -93,7 +80,13 @@ async function importVideoPath(path) {
 }
 
 async function importVideoFile(file) {
+  // Ask before sending: the server would cut an oversized upload off, and the browser then shows no reason.
+  try {
+    const { maxUploadBytes } = await api('/api/limits');
+    if (file.size > maxUploadBytes) { say(`${file.name}: larger than the limit for a dropped file (${+(maxUploadBytes / 1024 ** 3).toFixed(2)} GB). Paste its path instead: a video read by path is not copied.`); return; }
+  } catch (e) { say(e.message); return; }
   say(`Copying ${file.name} to the tracker…`);
+  setTimeout(refresh, SHOW_JOB_AFTER_MS);
   try { await api(`/api/import/video-upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file }); say(''); } catch (e) { say(`${file.name}: ${e.message}`); }
   refresh();
 }
