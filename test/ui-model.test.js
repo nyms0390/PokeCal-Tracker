@@ -13,7 +13,7 @@ test('a broadcast log splits into its games, each with its own turns', () => {
   assert.equal(games.length, 3);
   assert.deepEqual(games.map((g) => g.match.game), [1, 2, 3]);
   const replay = buildReplay(games[1].events, games[1].match);
-  assert.deepEqual(replay.turns.filter(Boolean), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(replay.turns.map((t) => t.n), [0, 1, 2, 3, 4, 5, 6, 7]);
   assert.equal(replay.steps.length, games[1].events.length);
 });
 
@@ -67,4 +67,82 @@ test('every fixture replays to the end without losing an event', () => {
     assert.equal(steps.length, events.filter((e) => e.type !== 'match').length, name);
     for (const s of steps) assert.equal(typeof s.text, 'string');
   }
+});
+
+// ----- cases the saved fixtures don't hold, built from the turn-log format -----
+const ev = (e) => ({ src: 'ocr', conf: 'sure', ...e });
+const turn = (n, you, opp) => ev({ type: 'turn', n, field: {}, active: {
+  you: { left: you[0] && { species: you[0], hp: you[2] ?? { pct: 100 } }, right: you[1] && { species: you[1], hp: { pct: 100 } } },
+  opp: { left: opp[0] && { species: opp[0], hp: { pct: 100 } }, right: opp[1] && { species: opp[1], hp: { pct: 100 } } },
+} });
+
+test('an event about a Pokémon the field does not show never changes another Pokémon', () => {
+  // The reader missed the switch Glimmora -> Whimsicott at opp.left.
+  const r = buildReplay([
+    turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']),
+    ev({ type: 'hp', side: 'opp', slot: 'left', species: 'Whimsicott', from: 100, to: 35, unit: 'pct', cause: 'move' }),
+    ev({ type: 'faint', side: 'opp', slot: 'left', species: 'Whimsicott' }),
+    ev({ type: 'hp', side: 'opp', slot: null, species: 'Sneasler', from: 100, to: 50, unit: 'pct', cause: 'move' }),
+  ], { type: 'match' });
+  const end = r.steps.at(-1).state;
+  assert.deepEqual([end.active.opp.left.species, end.active.opp.left.fainted, end.active.opp.left.hp], ['Whimsicott', true, { pct: 0 }]);
+  const glimmora = end.bench.opp.find((b) => b.species === 'Glimmora');
+  assert.deepEqual([glimmora.fainted, glimmora.hp], [false, { pct: 100 }]);
+  assert.deepEqual(end.active.opp.right.hp, { pct: 100 }, 'an event with no slot for an unseen Pokémon changes nothing');
+});
+
+test('a game that starts mid-recording shows nothing it has not read before the first choose screen', () => {
+  const r = buildReplay([
+    ev({ type: 'hp', side: 'opp', slot: 'right', species: 'Indeedee', from: 30, to: 0, unit: 'pct', cause: 'move' }),
+    ev({ type: 'faint', side: 'opp', slot: 'right', species: 'Indeedee' }),
+    ev({ type: 'switch', side: 'opp', slot: 'right', out: null, in: 'Whimsicott' }),
+    turn(4, ['Floette', 'Rillaboom'], ['Glimmora', 'Whimsicott']),
+  ], { type: 'match', partial: true });
+  const [hit, , sw, t4] = r.steps.map((s) => s.state);
+  assert.deepEqual(hit.active.you, { left: null, right: null }, 'the later line-up is not shown early');
+  assert.equal(hit.active.opp.left, null);
+  assert.deepEqual([sw.active.opp.right.species, sw.active.opp.right.fainted, sw.active.opp.right.hp], ['Whimsicott', false, null]);
+  assert.ok(sw.bench.opp.some((b) => b.species === 'Indeedee' && b.fainted));
+  assert.deepEqual(t4.active.opp.right.hp, { pct: 100 });
+});
+
+test('a Mega Evolved Pokémon keeps its Mega form on the following choose screens', () => {
+  for (const [name, n, form, side, slot] of [['ipad-ladder-1', 1, 'Golisopod-Mega', 'you', 'right'], ['floette-window2', 2, 'Floette-Mega', 'you', 'left']]) {
+    const g = game(name, n);
+    const megaAt = g.steps.findIndex((s) => s.event.type === 'mega' && s.event.form === form);
+    const later = g.steps.slice(megaAt).filter((s) => s.event.type === 'turn' && s.event.active[side][slot]?.mega);
+    assert.ok(later.length, `${name}: a choose screen after the Mega Evolution`);
+    for (const s of later) assert.equal(s.state.active[side][slot].species, form, `${name} turn ${s.event.n}`);
+  }
+});
+
+test('a turn number that repeats inside one game is two turns, each with its own steps', () => {
+  // Two matches the splitter merged: live-2 without its second match line and its end lines.
+  const merged = log('live-2').filter((e, i) => !(e.type === 'match' && i > 0) && e.type !== 'end');
+  const [g] = splitGames(merged);
+  const r = buildReplay(g.events, g.match);
+  assert.deepEqual(r.turns.map((t) => t.n), [0, 1, 1, 2, 3, 4]);
+  assert.deepEqual(r.turns.map((t) => t.index), [0, 1, 2, 3, 4, 5]);
+  const second = r.steps.filter((s) => s.turnIndex === 2);
+  assert.equal(second[0].event.type, 'turn');
+  assert.ok(second.every((s) => s.turn === 1 && s.event.t >= second[0].event.t));
+  assert.ok(r.steps.filter((s) => s.turnIndex === 1).every((s) => s.event.t < second[0].event.t));
+});
+
+test('status and max HP come back with a Pokémon that switched out', () => {
+  const r = buildReplay([
+    ev({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Incineroar', hp: { cur: 150, max: 202 }, status: 'brn' }, right: { species: 'Floette', hp: { cur: 149, max: 149 } } }, opp: { left: { species: 'Glimmora', hp: { pct: 100 } }, right: null } } }),
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Incineroar', in: 'Politoed' }),
+    ev({ type: 'hp', side: 'you', slot: 'left', species: 'Politoed', from: 197, to: 22, unit: 'hp', cause: 'move' }),
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Politoed', in: 'Incineroar' }),
+  ], { type: 'match' });
+  assert.deepEqual(r.steps[2].state.active.you.left.hp, { cur: 22, max: null });
+  const back = r.steps[3].state.active.you.left;
+  assert.deepEqual([back.species, back.status, back.hp], ['Incineroar', 'brn', { cur: 150, max: 202 }]);
+});
+
+test('a target the log spells wrongly is dropped from the highlight', () => {
+  const r = buildReplay([turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']),
+    ev({ type: 'move', side: 'you', slot: 'left', species: 'Floette', move: 'Moonblast', targets: ['opp.left', 'opp."]x', 'nowhere'] })], { type: 'match' });
+  assert.deepEqual(r.steps[1].focus.targets, ['opp.left']);
 });

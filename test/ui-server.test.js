@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../ui/server.mjs';
@@ -89,9 +89,43 @@ test('requests under another host name or from another site are refused', async 
   assert.deepEqual(readdirSync(sessionsDir), []);
 });
 
-test('unknown turn logs and paths outside the sessions folder give 404', async () => {
-  for (const id of ['nope', '..', '%2e%2e%2f%2e%2e', 'A_B']) assert.equal((await fetch(`${base}/api/logs/${id}`)).status, 404, id);
+test('unknown turn logs give 404, and an id cannot reach a folder outside the sessions folder', async () => {
+  for (const id of ['nope', 'A_B', '%E0%A4%A']) assert.equal((await fetch(`${base}/api/logs/${id}`)).status, 404, id);
   assert.equal((await fetch(`${base}/package.json`)).status, 404);
+  // A real session-shaped folder beside the sessions folder: neither read nor deleted through "../".
+  const victim = `${sessionsDir}-victim`;
+  mkdirSync(victim);
+  writeFileSync(join(victim, 'session.json'), JSON.stringify({ id: 'victim', title: 'victim' }));
+  writeFileSync(join(victim, 'turn-log.jsonl'), fixture('live-1', 'turn-log.jsonl'));
+  try {
+    const host = `127.0.0.1:${server.address().port}`;
+    const name = victim.split(/[\\/]/).at(-1);
+    for (const method of ['GET', 'DELETE']) assert.equal((await raw(method, `/api/logs/..%2f${name}`, { host })).status, 404, method);
+    assert.ok(existsSync(join(victim, 'session.json')));
+  } finally { rmSync(victim, { recursive: true, force: true }); }
+});
+
+test('an OCR file the parser rejects is refused with the parser\'s reason', async () => {
+  const r = await post('/api/import/file?name=ocr.jsonl', '{"profile":"nope"}\n{"t":1,"regions":{"msg":[]}}\n');
+  assert.equal(r.status, 400);
+  const { error } = await r.json();
+  assert.doesNotMatch(error, /Node\.js v/);
+  assert.match(error, /nope/);
+  assert.deepEqual(readdirSync(sessionsDir), []);
+});
+
+test('malformed requests are refused, not answered with a server error', async () => {
+  const host = `127.0.0.1:${server.address().port}`;
+  assert.equal((await post('/api/import/file?name=x.jsonl', 'null\n')).status, 400);
+  assert.equal((await post('/api/import/video', 'null')).status, 400);
+  assert.equal((await raw('POST', '/api/import/file', { host, origin: 'null' })).status, 403);
+  assert.deepEqual(readdirSync(sessionsDir), []);
+});
+
+test('a turn log with no events is listed without games', async () => {
+  const made = await (await post('/api/import/file?name=only-match.jsonl', '{"type":"match","schema":1}\n')).json();
+  assert.deepEqual(made.games, []);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
 });
 
 test('both pages and the shared model are served', async () => {

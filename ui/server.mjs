@@ -6,7 +6,7 @@
 //   <sessions>/<id>/{session.json, turn-log.jsonl, ocr.jsonl?, …}
 // No dependencies beyond Node's built-in modules.
 import { createServer as httpServer } from 'node:http';
-import { spawn, execFile, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFile, execFileSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
@@ -20,6 +20,8 @@ const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
 const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/replay-model.mjs': 'replay-model.mjs' };
 const MAX_BODY = 256 * 1024 * 1024;
+
+const decodeId = (raw) => { try { return decodeURIComponent(raw); } catch { throw new HttpError(404, 'No such turn log.'); } };
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -38,11 +40,14 @@ async function pokemonInfo(names) {
 }
 
 const parseLines = (text) => text.split('\n').filter((l) => l.trim()).map((l, i) => {
-  try { return JSON.parse(l); } catch { throw new HttpError(400, `Line ${i + 1} is not JSON, so this is not a turn log or an OCR file.`); }
+  let row;
+  try { row = JSON.parse(l); } catch { throw new HttpError(400, `Line ${i + 1} is not JSON, so this is not a turn log or an OCR file.`); }
+  if (!row || typeof row !== 'object' || Array.isArray(row)) throw new HttpError(400, `Line ${i + 1} is not a JSON object, so this is not a turn log or an OCR file.`);
+  return row;
 });
 
 function summarize(events) {
-  const games = splitGames(events).filter((g) => g.match || g.events.length);
+  const games = splitGames(events).filter((g) => g.events.length); // the same games the Replay page offers
   return games.map((g) => {
     const end = g.events.findLast((e) => e.type === 'end');
     return { turns: g.events.filter((e) => e.type === 'turn').length, partial: !!g.match?.partial, winner: end?.winner ?? null, forfeit: !!end?.forfeit, draw: !!end?.draw, ended: !!end };
@@ -129,7 +134,7 @@ export function createApp({ sessionsDir }) {
     } catch (e) {
       rmSync(dir, { recursive: true, force: true });
       if (e instanceof HttpError) throw e;
-      throw new HttpError(400, `The parser could not read this OCR file: ${String(e.stderr ?? e.message).trim().split('\n').at(-1)}`);
+      throw new HttpError(400, `The parser could not read this OCR file: ${readerError(String(e.stderr ?? '')) ?? e.message}`);
     }
     return status(m.id);
   }
@@ -137,7 +142,7 @@ export function createApp({ sessionsDir }) {
   // Reads a video into session `m` with the same script the command line uses (run-track.mjs).
   function startReading(m, file) {
     const dir = dirOf(m.id);
-    const child = spawn(process.execPath, [join(root, 'run-track.mjs'), file, dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [join(root, 'run-track.mjs'), file, dir], { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     const job = { child, state: 'running', message: null, duration: null };
     jobs.set(m.id, job);
     execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], (err, out) => { if (!err && +out > 0) job.duration = +out; });
@@ -179,13 +184,27 @@ export function createApp({ sessionsDir }) {
     return startReading(m, file);
   }
 
-  function remove(id) {
+  // Stops a reading job with everything it started (run-track.mjs -> track.mjs -> ffmpeg) and waits for it to end,
+  // so nothing keeps reading the video or holds a file in the session folder.
+  function stopJob(job) {
+    if (job.state !== 'running') return Promise.resolve();
+    job.state = 'cancelled';
+    const { child } = job;
+    const ended = new Promise((res) => { if (child.exitCode != null || child.signalCode != null) res(); else child.once('close', res); });
+    try {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+      else process.kill(-child.pid, 'SIGTERM'); // the job runs in its own process group
+    } catch { child.kill(); }
+    return Promise.race([ended, new Promise((res) => setTimeout(res, 3000).unref())]);
+  }
+
+  async function remove(id) {
     const dir = dirOf(id);
     if (!existsSync(join(dir, 'session.json'))) throw new HttpError(404, 'No such turn log.');
     const job = jobs.get(id);
-    if (job?.state === 'running') { job.state = 'cancelled'; job.child.kill(); }
+    if (job) await stopJob(job);
     jobs.delete(id);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
   const body = (req) => new Promise((res, rej) => {
@@ -201,7 +220,7 @@ export function createApp({ sessionsDir }) {
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
-      const id = decodeURIComponent(one[1]);
+      const id = decodeId(one[1]);
       if (!existsSync(join(dirOf(id), 'session.json'))) throw new HttpError(404, 'No such turn log.');
       const s = status(id);
       if (s.state !== 'done') return { json: s };
@@ -213,10 +232,11 @@ export function createApp({ sessionsDir }) {
       }
       return { json: { ...s, events, pokemon: await pokemonInfo(names) } };
     }
-    if (one && req.method === 'DELETE') { remove(decodeURIComponent(one[1])); return { json: { ok: true } }; }
+    if (one && req.method === 'DELETE') { await remove(decodeId(one[1])); return { json: { ok: true } }; }
     if (req.method === 'POST' && p === '/api/import/file') return { json: importFile(url.searchParams.get('name') ?? 'turn-log.jsonl', await body(req)), status: 201 };
     if (req.method === 'POST' && p === '/api/import/video') {
-      let data; try { data = JSON.parse(await body(req)); } catch { throw new HttpError(400, 'Expected JSON with a "path".'); }
+      let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
+      if (typeof data?.path !== 'string') throw new HttpError(400, 'Expected JSON with a "path".');
       return { json: importVideo(data.path), status: 201 };
     }
     if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', req), status: 201 };
@@ -231,7 +251,7 @@ export function createApp({ sessionsDir }) {
       const host = String(req.headers.host ?? '').replace(/:\d+$/, '');
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) throw new HttpError(403, 'This app only answers on this machine.');
       const origin = req.headers.origin;
-      if (req.method !== 'GET' && origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, 'Cross-site request refused.');
+      if (req.method !== 'GET' && origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new HttpError(403, 'Cross-site request refused.');
       const out = await route(req, new URL(req.url, 'http://127.0.0.1'));
       if (out.file) send(200, MIME[extname(out.file)] ?? 'application/octet-stream', readFileSync(out.file));
       else send(out.status ?? 200, 'application/json; charset=utf-8', JSON.stringify(out.json));
@@ -241,7 +261,8 @@ export function createApp({ sessionsDir }) {
       send(status, 'application/json; charset=utf-8', JSON.stringify({ error: e.status ? e.message : 'Something went wrong in the tracker app; the terminal has the details.' }));
     }
   });
-  server.on('close', () => { for (const j of jobs.values()) if (j.state === 'running') j.child.kill(); });
+  server.stopJobs = () => Promise.all([...jobs.values()].map(stopJob));
+  server.on('close', () => { server.stopJobs(); });
   return server;
 }
 
@@ -252,6 +273,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const server = createApp({ sessionsDir });
   server.listen(Number(opt('--port', 4173)), '127.0.0.1', () => {
     const url = `http://127.0.0.1:${server.address().port}/`;
+    // Reading jobs run in their own process group, so Ctrl-C has to stop them by hand.
+    for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { server.stopJobs().then(() => process.exit(0)); });
     console.log(`PokéCal Tracker: ${url}\nTurn logs are kept in ${sessionsDir}\nCtrl-C stops it.`);
     if (!args.includes('--no-open')) {
       const [cmd, a] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];

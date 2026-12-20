@@ -50,12 +50,14 @@ function monCard(mon, ref, focus) {
     mon.item ? el('span', { className: 'pill', textContent: mon.item }) : null,
     ...Object.entries(mon.stages ?? {}).filter(([, v]) => v).map(([k, v]) => el('span', { className: `pill ${v > 0 ? 'good' : 'warning'}`, textContent: `${STAGE[k] ?? k} ${v > 0 ? '+' : ''}${v}` })),
   ];
-  const bar = el('div', { className: `hp${mon.hpUnread ? ' unread' : pct != null && pct <= 20 ? ' low' : pct != null && pct <= 50 ? ' mid' : ''}` }, el('div'));
-  bar.firstChild.style.width = `${Math.max(0, Math.min(100, pct ?? 0))}%`;
+  // No percentage (HP never read, or read in points with the maximum unknown): a full striped bar, not an empty one.
+  const unknown = pct == null && !mon.fainted;
+  const bar = el('div', { className: `hp${mon.hpUnread || unknown ? ' unread' : pct != null && pct <= 20 ? ' low' : pct != null && pct <= 50 ? ' mid' : ''}` }, el('div'));
+  bar.firstChild.style.width = `${unknown ? 100 : Math.max(0, Math.min(100, pct ?? 0))}%`;
   const card = el('article', { className: `mon${mon.fainted ? ' fainted' : ''}${focus.actor === ref ? ' actor' : ''}${focus.targets.includes(ref) && focus.actor !== ref ? ' target' : ''}` },
     el('div', { className: 'mon-top' }, sprite(mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: mon.species }), el('div', { className: 'mon-tags' }, ...tags))),
     bar,
-    el('div', { className: 'hp-text', textContent: mon.hpUnread ? `${hpText(mon.hp)} → not read` : hpText(mon.hp) }));
+    el('div', { className: 'hp-text', textContent: mon.hpUnread ? `${hpText(mon.hp)} → not read` : mon.hp == null ? 'HP not read' : mon.hp.pct == null && mon.hp.max == null ? `${mon.hp.cur} HP` : hpText(mon.hp) }));
   card.dataset.ref = ref;
   card.setAttribute('aria-label', `${mon.species}, ${mon.fainted ? 'fainted' : `HP ${hpText(mon.hp)}${mon.hpUnread ? ', new value not read' : ''}`}`);
   return card;
@@ -113,7 +115,7 @@ function render() {
   const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species}${b.fainted ? ' · fainted' : ''}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
 
-  const inTurn = replay.steps.filter((s) => s.turn === step.turn);
+  const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
   $('[data-steps-title]').textContent = step.turn ? `Turn ${step.turn}` : 'Before turn 1';
   $('[data-steps-count]').textContent = `${inTurn.indexOf(step) + 1} / ${inTurn.length}`;
   $('[data-steps]').replaceChildren(...inTurn.map((s) => {
@@ -124,11 +126,11 @@ function render() {
   }));
   $('[data-steps] [aria-current]')?.scrollIntoView({ block: 'nearest' });
 
-  $('[data-turns]').replaceChildren(...replay.turns.map((n) => {
-    const b = el('button', { type: 'button', className: `turn-tick${n < step.turn ? ' done' : ''}`, textContent: n ? `T${n}` : 'Start' });
-    b.setAttribute('aria-label', n ? `Turn ${n}` : 'Before turn 1');
-    if (n === step.turn) b.setAttribute('aria-current', 'true');
-    b.addEventListener('click', () => go(replay.steps.findIndex((s) => s.turn === n)));
+  $('[data-turns]').replaceChildren(...replay.turns.map(({ index, n }) => {
+    const b = el('button', { type: 'button', className: `turn-tick${index < step.turnIndex ? ' done' : ''}`, textContent: index ? `T${n}` : 'Start' });
+    b.setAttribute('aria-label', index ? `Turn ${n}` : 'Before turn 1');
+    if (index === step.turnIndex) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => go(replay.steps.findIndex((s) => s.turnIndex === index)));
     return b;
   }));
   const play = $('[data-act="play"]');

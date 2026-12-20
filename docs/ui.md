@@ -21,7 +21,7 @@ Each import is kept as a folder in `sessions/` (out of git): `session.json` (tit
 
 | Source | How |
 | --- | --- |
-| Video file | Drop it, or paste its path. Progress is the time read so far against the video's length. |
+| Video file | Drop it, or paste its path. Progress is the time of the last line read against the video's length, so it stands still through stretches with no battle text. Cancel stops the reader and ffmpeg and removes the folder. |
 | Turn log or OCR file | Drop it or browse. An OCR file goes through `parse.mjs`. Anything else is refused with the reason. |
 | Live capture | Not built. The card says so and points to `npm run live`. |
 
@@ -41,7 +41,10 @@ What the log does not hold is shown as unknown, not guessed:
 
 - An HP change the reader could not see mid-turn keeps the last known value, striped, with "not read", until the next reading.
 - A Pokémon's HP on entering is 100% only on its first appearance in a game seen from the start; in a game that starts mid-recording it stays unknown until read.
-- Events before the first choose screen (leads, Intimidate) are shown on the turn 1 line-up.
+- Events before the first choose screen (leads, Intimidate) are shown on the turn 1 line-up. A game that starts mid-recording shows only the Pokémon its events name until its first choose screen.
+- The log wins over the model: an event that names a slot holding another Pokémon (a switch the reader missed) puts the named Pokémon there; an event with no slot for a Pokémon not on the field changes nothing.
+- Turns are counted by their choose screens, so if two matches were merged into one game and a turn number repeats, they stay separate turns.
+- Own HP read in points before its maximum is known shows the number with a striped bar.
 
 ## Not built yet
 
@@ -52,8 +55,8 @@ What the log does not hold is shown as unknown, not guessed:
 
 ## Tests
 
-- `test/ui-model.test.js`: the model on the saved fixtures (games split, HP step by step including an unread value, switch and bench, reveal kept across turns, faint, Mega Evolution, HP in points, every fixture replays without losing an event).
-- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind, foreign host and cross-site requests refused, ids outside the sessions folder, pages served).
+- `test/ui-model.test.js`: the model on the saved fixtures (games split, HP step by step including an unread value, switch and bench, reveal kept across turns, faint, Mega Evolution and its form on later turns, HP in points, every fixture replays without losing an event) and on built cases (a missed switch, a game starting mid-recording, a repeated turn number, status and max HP after switching out and back).
+- `test/ui-server.test.js`: the server over HTTP on a free port (import a turn log, import an OCR file and compare with the saved turn log, refusals that leave nothing behind and carry the parser's reason, foreign host and cross-site requests refused, an id that points outside the sessions folder, malformed requests, pages served). Cancelling a video job is not in the automatic tests because it needs ffmpeg and the OCR model; it was checked by hand on Linux (reader and ffmpeg gone within a second of Cancel, and of Ctrl-C). The Windows path (`taskkill`) has not been run.
 - The pages were driven in a browser (Playwright, by hand): import through the file input, stepping, keyboard, play and pause, game and turn switches, a phone-width layout, bad files. Reading a real match video through the app needs the Mac, where the videos are; here it was run on a synthetic test video only (the reader ran and found no battle).
 
 ## Clean room
