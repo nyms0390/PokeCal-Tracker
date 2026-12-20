@@ -21,14 +21,14 @@
     <h1 class="visually-hidden" data-title>Replay</h1>
     <p class="status-line" role="status" data-status hidden></p>
     <section class="card empty-state" data-picker hidden></section>
-    <div data-replay hidden style="display: flex; flex-direction: column; gap: 16px">
+    <div class="stack" data-replay hidden>
       <div class="replay-main">
         <section class="card stage" aria-label="Field" data-stage>
           <div class="stage-head"><h2 data-turn></h2><span data-field class="stage-head"></span></div>
           <div class="side-block opp"><span class="side-label">Their side</span><div class="side-row opp" data-side="opp"></div></div>
           <div class="divider"></div>
           <div class="side-block"><span class="side-label">Your side</span><div class="side-row" data-side="you"></div></div>
-          <svg class="arrow" aria-hidden="true" data-arrow></svg>
+          <svg class="arrow" aria-hidden="true" data-arrow><marker id="arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z"></path></marker></svg>
           <div class="move-label" data-move-label hidden></div>
           <div class="stage-foot">
             <div class="message" data-message aria-live="polite"></div>
@@ -44,9 +44,9 @@
         <div class="buttons">
           <button type="button" class="icon" data-act="start" aria-label="Back to the start">⏮</button>
           <button type="button" class="icon" data-act="prev" aria-label="Step back">◀</button>
-          <button type="button" class="primary" data-act="play" style="min-width: 76px">Play</button>
+          <button type="button" class="primary play" data-act="play">Play</button>
           <button type="button" class="icon" data-act="next" aria-label="Step forward">▶</button>
-          <button type="button" data-act="speed" aria-label="Playback speed" style="min-width: 52px">1×</button>
+          <button type="button" class="speed" data-act="speed" aria-label="Playback speed">1×</button>
         </div>
         <div class="turns" data-turns role="group" aria-label="Turns"></div>
       </section>

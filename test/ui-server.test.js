@@ -156,7 +156,7 @@ test('a turn log with no events is listed without games', async () => {
 });
 
 test('both pages and the shared model are served', async () => {
-  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api']]) {
+  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api'], ['/replay-text.mjs', 'text/javascript', 'export function stepText']]) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
     assert.match(r.headers.get('content-type'), new RegExp(type));

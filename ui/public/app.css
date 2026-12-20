@@ -140,3 +140,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   .arrow, .move-label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .bar.unknown > div { animation: none; width: 100%; opacity: 0.4; } }
+
+/* Layout helpers, so no page carries inline styles. */
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack.tight { gap: 12px; }
+.picker-list { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 12px; }
+button.play { min-width: 76px; }
+button.speed { min-width: 52px; }

@@ -5,11 +5,12 @@
 //   buildReplay(events) -> { match, steps, turns: [{ index, n }], result } for ONE game's events
 //
 // A step is one turn-log event plus the state of the field after it:
-//   { index, turn, turnIndex, event, text, focus, state }      turnIndex counts `turn` events (0 = before the first), so a
+//   { index, turn, turnIndex, event, focus, state }            turnIndex counts `turn` events (0 = before the first), so a
 //                                                             turn number that repeats in one game stays two turns
 //   state.active[side][slot] = { species, hp, hpUnread, status, fainted, mega, stages, item, ability } or null
 //   state.bench[side]        = [{ species, fainted, hp, hpUnread }]   Pokémon seen on that side that are not on the field
 //   focus = { actor: 'opp.right' | null, targets: ['you.left', …], move, effect, crit }   what to highlight
+// The model holds no wording: ui/replay-text.mjs turns a step into words.
 //
 // What the log does not hold stays unknown instead of being guessed: an `hp` event whose `to` is null leaves
 // the last known value in place and sets hpUnread until the next reading (usually the next choose screen).
@@ -36,39 +37,6 @@ const REF = /^(you|opp)\.(left|right)$/;
 // Pokémon cannot be shown twice and what is known about it (HP, unread flag, status, item, ability, Mega
 // form) stays with it while it is off the field.
 const newRecord = (species) => ({ species, hp: null, hpUnread: false, status: null, fainted: false, mega: /-Mega/.test(species), stages: {}, item: null, ability: null, seen: false });
-
-const hpText = (hp) => (hp == null ? '—' : hp.pct != null ? `${hp.pct}%` : hp.max != null ? `${hp.cur} / ${hp.max}` : `${hp.cur}`);
-const owner = (e) => (e.side === 'opp' ? 'Opposing ' : '');
-const STAT_LABEL = { atk: 'Atk', def: 'Def', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed', accuracy: 'accuracy', evasion: 'evasion' };
-const STATUS_NAME = { slp: 'sleep', brn: 'burn', par: 'paralysis', frz: 'freeze', psn: 'poison', tox: 'bad poison' };
-const CAUSE = { weather: 'weather', terrain: 'terrain', item: 'item', ability: 'ability', status: 'status', hazard: 'hazard', recoil: 'recoil', heal: 'healing', confusion: 'confusion', 'leech-seed': 'Leech Seed', bound: 'binding', curse: 'curse' };
-
-function describe(e, state) {
-  const name = (ref) => { const [side, slot] = ref.split('.'); return state.active[side]?.[slot]?.species ?? ref; };
-  switch (e.type) {
-    case 'turn': return `Turn ${e.n}`;
-    case 'move': {
-      const targets = (Array.isArray(e.targets) ? e.targets : []).filter((t) => typeof t === 'string' && REF.test(t));
-      return `${owner(e)}${e.species} used ${e.move}${targets.length ? ` → ${targets.map(name).join(', ')}` : ''}`;
-    }
-    case 'hp': {
-      const unit = e.unit === 'pct' ? '%' : '';
-      const val = (v) => (v == null ? 'not read' : `${v}${unit}`);
-      const named = e.cause === 'status' ? STATUS_NAME[e.status] : typeof e[e.cause] === 'string' ? e[e.cause] : null;
-      const why = e.cause && e.cause !== 'move' ? ` (${named ?? CAUSE[e.cause] ?? e.cause})` : '';
-      const fx = e.effect === 'super' ? ', super effective' : e.effect === 'resisted' ? ', resisted' : e.effect === 'immune' ? ', no effect' : '';
-      const change = e.from == null && e.to == null ? 'HP changed, not read' : `${val(e.from)} → ${val(e.to)}`;
-      return `${owner(e)}${e.species} ${change}${why}${fx}${e.crit ? ', critical hit' : ''}`;
-    }
-    case 'faint': return `${owner(e)}${e.species} fainted`;
-    case 'switch': return `${owner(e)}${e.out ? `${e.out} → ` : 'sent out '}${e.in}`;
-    case 'mega': return `${owner(e)}${e.species} Mega Evolved into ${e.form}`;
-    case 'reveal': return `${owner(e)}${e.species}: ${e.item ?? e.ability} revealed`;
-    case 'stat': return `${owner(e)}${e.species} ${Object.entries(e.stages ?? {}).map(([k, v]) => `${STAT_LABEL[k] ?? k} ${v > 0 ? '+' : ''}${v}`).join(', ')}`;
-    case 'end': return e.draw ? 'Draw' : e.winner === 'you' ? 'You won' : e.winner === 'opp' ? 'You lost' : e.forfeit ? 'A side forfeited' : 'Game over';
-    default: return e.type;
-  }
-}
 
 export function buildReplay(events, match = null) {
   const fresh = !match?.partial; // in a game seen from its start, a Pokémon's first appearance is at full HP
@@ -220,13 +188,11 @@ export function buildReplay(events, match = null) {
       result = { winner: e.winner ?? null, forfeit: !!e.forfeit, draw: !!e.draw };
     }
     const state = snapshot();
-    steps.push({ index: steps.length, turn, turnIndex: turns.length - 1, event: e, text: describe(e, state), focus, state });
+    steps.push({ index: steps.length, turn, turnIndex: turns.length - 1, event: e, focus, state });
   }
   // The stretch before the first choose screen only counts as a turn when something happened in it.
   const used = new Set(steps.map((s) => s.turnIndex));
   return { match, steps, turns: turns.filter((t) => used.has(t.index)), result };
 }
 
-// The HP line of a Pokémon on the field or on the bench. A change that was not read keeps the last value and says so.
-const hpLabel = (mon) => (mon.hpUnread ? `${hpText(mon.hp)} → not read` : mon.hp == null ? 'HP not read' : mon.hp.pct == null && mon.hp.max == null ? `${mon.hp.cur} HP` : hpText(mon.hp));
-export { hpText, hpLabel, baseOf };
+export { baseOf };
