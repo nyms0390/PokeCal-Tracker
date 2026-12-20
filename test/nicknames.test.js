@@ -91,6 +91,34 @@ test("one opponent's nickname is not carried to another opponent's game", () => 
   assert.ok(!log.slice(second).some((e) => /^Salamence/.test(e.species ?? '')));
 });
 
+test('a nickname is not carried between games against two different named opponents', () => {
+  // Game 3 is now against Noah, whose Sparkle never says what it is.
+  const rename = opposing('Floette', 'Sparkle');
+  const log = parseEdited('floette-window2', (text, region, t) => {
+    const out = rename(text, region);
+    return t >= 966 ? out.replaceAll('Liam', 'Noah').replace(/ into Mega Floette!?/, '!').replace(/^Mega Floette!$/, '') : out;
+  });
+  const matches = log.filter((e) => e.type === 'match');
+  assert.deepEqual(matches.map((m) => m.players.opp), [null, 'Liam', 'Noah']);
+  assert.deepEqual(matches.map((m) => m.nicknames), [undefined, { opp: { Sparkle: 'Floette' } }, undefined]);
+  // Game 3's Sparkle stays as read (its send-out line, which this test leaves alone, still says Floette).
+  assert.ok(log.slice(log.indexOf(matches[2])).some((e) => e.side === 'opp' && e.species === 'Sparkle'));
+});
+
+test('a team paste that names a form logs the same species and Mega form as the text alone', () => {
+  // The broadcast's own Floette, shown as Flo, with the paste calling it by its catalog form.
+  const own = (text, region) => (region === 'msg' ? text.replace(/^(Go! )?Flo(?:e)?tte(?! has Mega Evolved into)/, '$1Flo').replace(/^Flo(?:e)?tte has/, 'Flo has')
+    : ['you_left', 'you_right'].includes(region) && /^Flo(?:e)?tte$/.test(text.trim()) ? 'Flo' : text);
+  const log = parseEdited('floette-window2', own, ['--team', { file: 'Flo (Floette-Eternal) @ Floettite\nAbility: Flower Veil\n- Protect\n' }]);
+  assert.ok(log.some((m) => m.nicknames?.you?.Flo === 'Floette'));
+  assert.ok(!log.some((e) => /Eternal/.test(`${e.species} ${e.form} ${e.in} ${e.out}`)));
+});
+
+test('run-track.mjs refuses a --team with no file before reading the video', () => {
+  assert.throws(() => execFileSync(process.execPath, ['run-track.mjs', 'no-such-video.mp4', join(tmpdir(), 'pokecal-none'), '--team'], { cwd: trackerDir, stdio: 'pipe' }),
+    (err) => /--team needs a team paste file/.test(String(err.stderr)));
+});
+
 // The same fixture with the player's Politoed (蚊香蛙皇) nicknamed. It never Mega Evolves: only the team says who it is.
 const politoedAs = (nick) => (text, region) => (SHOWN.includes(region) ? text.replaceAll('蚊香蛙皇', nick) : text);
 const TEAM = '呱呱 (Politoed) (M) @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';

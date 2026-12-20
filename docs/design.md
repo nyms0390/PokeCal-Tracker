@@ -53,7 +53,7 @@ The 查看狀態 status screen shows every HP, move, PP, ability and item in one
 
 The turn log is the contract between the reader and the review: the reader can change without changing the review. It is JSON Lines, one event per line, in the order the game shows them.
 
-Every event has `type`, and, when it came from a frame, `t` (seconds into the video), `src` (`ocr`, `vision` or `manual`), `conf` (`sure`, `likely` or `unsure`) and `raw` (the text as read, before matching). Sides are `you` and `opp`; slots are `left` and `right`. Species, moves, items and abilities use English catalog names after matching. A Pokémon shown under a nickname is logged under its species once the reader knows it (the Mega Evolution line names the form), and the game's `match` line lists the nickname; a nickname nothing identifies stays in `species` as read, with `conf: unsure`.
+Every event has `type`, and, when it came from a frame, `t` (seconds into the video), `src` (`ocr`, `vision` or `manual`), `conf` (`sure`, `likely` or `unsure`) and `raw` (the text as read, before matching). Sides are `you` and `opp`; slots are `left` and `right`. Species, moves, items and abilities use English catalog names after matching. A Pokémon shown under a nickname is logged under its species once the reader knows it (the Mega Evolution line names the form; `--team` gives your own from the paste header `Nickname (Species) @ Item`), and the game's `match` line lists the nickname; a nickname nothing identifies stays in `species` as read, with `conf: unsure`.
 
 | `type` | Fields | Notes |
 | --- | --- | --- |

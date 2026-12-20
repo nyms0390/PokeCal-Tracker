@@ -1,5 +1,6 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
-// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>]
+// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>] [--team <Showdown paste>]
+// --team: a header "Nickname (Species) @ Item" names one of the player's own Pokémon (see "nicknames" below).
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
@@ -75,7 +76,10 @@ function teamNicknames(paste) {
     const header = block.trim().split('\n')[0].replace(/@.*$/, '').replace(/\((?:M|F)\)\s*$/, '').trim();
     const named = /^(.+)\(([^()]+)\)\s*$/.exec(header);
     const sp = named && match(lex.pokemon, named[2].trim());
-    if (sp?.dist === 0 && named[1].trim() && match(lex.pokemon, named[1].trim())?.dist !== 0) found[named[1].trim()] = sp.name;
+    if (sp?.dist !== 0 || !named[1].trim() || match(lex.pokemon, named[1].trim())?.dist === 0) continue;
+    // The log names a Pokémon as the game's text does, by its base species (Floette for a paste's Floette-Eternal).
+    const base = match(lex.pokemon, lex.allPokemon.find((q) => q.name === sp.name)?.baseSpecies ?? '');
+    found[named[1].trim()] = base?.dist === 0 ? base.name : sp.name;
   }
   return found;
 }
@@ -1230,30 +1234,32 @@ function splitGames(frames) {
 }
 const games = splitGames(allFrames);
 const numbered = games.length > 1 || games[0]?.partial;
-// A nickname learned in one game holds for the other games with the same team: the player's own side through the
-// recording, the opponent's side in the games against the same opponent (a best-of-three; a ladder session meets a
-// new opponent each game). Not where two such games give the same name to different species. The team paste
-// (--team) names the player's own first.
+// Each game is read with what its own Mega lines and the team paste (--team, the player's own side) say. A
+// nickname learned in one game is then used in the other games where that side's player is known to be the
+// same (a best-of-three; a ladder session keeps the player and meets a new opponent each game), unless two such
+// games give the name to different species. Who the players are comes out of the parse, so games that gain a
+// nickname this way are read a second time.
 const teamPath = opt('--team', null);
 const fromTeam = teamPath ? teamNicknames(readFileSync(teamPath, 'utf8')) : {};
-const perGame = games.map((g) => megaNicknames(parseGame(g.frames, 0, { sentencesOnly: true }).sentences));
+const perGame = games.map((g) => {
+  const found = megaNicknames(parseGame(g.frames, 0, { sentencesOnly: true }).sentences);
+  return { you: { ...fromTeam, ...found.you }, opp: found.opp };
+});
 const parseAll = (nicknamesFor) => games.map((g, i) => parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null, { nicknames: nicknamesFor(i) }));
-const sharedOver = (side, group) => {
+let results = parseAll((i) => perGame[i]);
+const player = (side) => results.map((r) => r.events[0].players[side]);
+const names = { you: player('you'), opp: player('opp') };
+const shared = (side, i) => {
   const seen = new Map();
-  for (const i of group) for (const [nick, sp] of Object.entries(perGame[i][side])) seen.set(nick, (seen.get(nick) ?? new Set()).add(sp));
+  for (const j of games.keys()) {
+    if (j !== i && !(names[side][i] && names[side][j] === names[side][i])) continue;
+    for (const [nick, sp] of Object.entries(perGame[j][side])) seen.set(nick, (seen.get(nick) ?? new Set()).add(sp));
+  }
   return Object.fromEntries([...seen].filter(([, sps]) => sps.size === 1).map(([nick, sps]) => [nick, [...sps][0]]));
 };
-const own = sharedOver('you', games.map((_, i) => i));
-const first = (i) => ({ you: { ...own, ...perGame[i].you, ...fromTeam }, opp: perGame[i].opp });
-let results = parseAll(first);
-// Who the opponent is comes out of the parse (send-out and Mega lines), so their games are read a second time
-// when another game against them knows a nickname this one does not.
-const oppName = results.map((r) => r.events[0].players.opp);
-const second = (i) => {
-  const group = oppName[i] ? games.map((_, j) => j).filter((j) => oppName[j] === oppName[i]) : [i];
-  return { you: first(i).you, opp: { ...sharedOver('opp', group), ...perGame[i].opp } };
-};
-if (games.some((_, i) => Object.keys(second(i).opp).length > Object.keys(perGame[i].opp).length)) results = parseAll(second);
+const withShared = games.map((_, i) => ({ you: { ...shared('you', i), ...perGame[i].you }, opp: { ...shared('opp', i), ...perGame[i].opp } }));
+const gained = (i) => ['you', 'opp'].some((side) => Object.keys(withShared[i][side]).length > Object.keys(perGame[i][side]).length);
+if (games.some((_, i) => gained(i))) results = parseAll((i) => withShared[i]);
 const events = results.flatMap((r) => r.events);
 writeFileSync(outPath, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
 writeFileSync(outPath.replace(/\.jsonl$/, '.sentences.txt'), results.map((r, i) => (results.length > 1 ? `# game ${i + 1}\n` : '')
