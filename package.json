@@ -6,6 +6,7 @@
   "description": "Reads Pokémon Champions battle recordings or a live capture into a turn log and reviews it with PokéCal's engine. Windows, Linux and macOS (ffmpeg + an open OCR model).",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "start": "node ui/server.mjs",
     "track": "node run-track.mjs",
     "live": "node live.mjs track",
     "list-devices": "node track.mjs --list-devices",

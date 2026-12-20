@@ -1,5 +1,6 @@
 # Run outputs, recordings, frame dumps and compiled binaries stay out of the repo.
 out*/
+sessions/
 frames/
 *.mov
 *.mp4

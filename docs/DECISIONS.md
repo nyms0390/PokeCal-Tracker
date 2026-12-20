@@ -34,6 +34,13 @@ The owner asked for automatic checks on pull requests. `.github/workflows/ci.yml
 
 The owner had Muse audit the message templates against main-series battle text and seven Champions videos (workhub M-20261217-03: 135 English rows, about 200 Chinese rows, 6 bugs in the existing templates) after the Las Vegas final showed unrecognised lines (M-20261217-02). The owner chose to fix everything in the audit, not only the top ten. Lines that only Showdown or the main series show (not yet seen in Champions) are added with wide patterns and kept even if unseen. Where a line fits a field the turn log already has (`turn.field.tailwind`, `turn.field.screens`, `turn.active.status`, `hp` causes, item and ability `reveal`s) the parser fills it; other recognised lines log no event yet. The one addition to the format is `draw: true` on `end`.
 
-## A UI for every function, design first (2026-12-18)
+## Tracker app: two pages, Import and Replay (2026-12-20)
 
-After PR 8's known gap (an iPad session whose result lines were missed merges its matches; a double-protect turn 1 leaves no full-HP signal), the owner asked for a UI where they can see the games in a recording and split or join them by hand, and chose to get the design first and build later. The same day the owner widened it: "Not review UI only. I need a UI system for every functionality, not just cmd." The proposal is in [ui.md](ui.md): one local app that runs the existing scripts underneath (read a video, live, check the turn log and fix splits, review, checks, setup). Nothing is built until the owner approves it. The owner also had the `--split`/`--join` command-line options removed from PR 8, so splitting and joining by hand exist only in the UI.
+After PR 8's known gap (an iPad session whose result lines were missed merges its matches), the owner asked on 2026-12-18 for a UI to see and fix game splits, then widened it ("I need a UI system for every functionality, not just cmd") and had the `--split`/`--join` command-line options removed from PR 8. A first design with six screens (sessions, read, live, session, review, checks) was sketched and rejected on 2026-12-20 ("none of these are needed"). The owner's shape instead:
+
+- **Page 1, Import**: any kind of source in, a turn log out.
+- **Page 2, Replay**: the record rebuilt visually, with play, pause and stepping back, and an Edit button for corrections. Splitting and joining games by hand live here.
+- **Live mode**: assist information (Speed order, spread guessing, damage) drawn on top of the video source. Live capture starts from Import; the assist shows on the Replay page.
+- **Style**: aligned with PokéCal's design.
+
+The owner approved the sketches ("Seems reasonable. Let's build that."). A browser page served by a local Node script comes first; a desktop window around the same page was discussed and left open. Design and build state: [ui.md](ui.md).

@@ -1,0 +1,116 @@
+// Import page: three sources in, a turn log out. Talks to ui/server.mjs.
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c != null));
+  return node;
+};
+const statusLine = $('[data-status]');
+const say = (text) => { statusLine.textContent = text ?? ''; statusLine.hidden = !text; };
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `The tracker app answered ${res.status}.`);
+  return data;
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.name ?? '');
+
+function gamePills(games) {
+  return games.map((g, i) => {
+    const label = `G${i + 1}`;
+    const result = g.draw ? 'draw' : g.winner === 'you' ? 'won' : g.winner === 'opp' ? 'lost' : g.forfeit ? 'forfeit' : g.ended ? 'ended' : 'no result';
+    return el('span', { className: `pill${g.winner === 'you' ? ' good' : ''}`, textContent: `${label} · ${g.turns} turn${g.turns === 1 ? '' : 's'} · ${g.partial ? 'partial, ' : ''}${result}` });
+  });
+}
+
+function jobCard(s) {
+  const known = s.duration > 0;
+  const pct = known ? Math.min(100, (s.read / s.duration) * 100) : 0;
+  const bar = el('div', { className: `bar${known ? '' : ' unknown'}` }, el('div'));
+  if (known) bar.firstChild.style.width = `${pct}%`;
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-label', `Reading ${s.title}`);
+  if (known) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+  cancel.addEventListener('click', () => removeLog(s, false));
+  return el('section', { className: 'card' },
+    el('div', { className: 'job-head' },
+      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read` })),
+      cancel),
+    bar);
+}
+
+function logRow(s) {
+  const failed = s.state === 'failed';
+  const remove = el('button', { type: 'button', className: 'danger-text', textContent: 'Delete' });
+  remove.setAttribute('aria-label', `Delete ${s.title}`);
+  remove.addEventListener('click', () => removeLog(s, true));
+  return el('div', { className: 'log-row' },
+    el('span', { className: 'title', textContent: s.title }),
+    el('span', { className: 'muted', textContent: sourceText(s.source) }),
+    failed ? el('span', { className: 'status-line', textContent: s.message ?? 'Reading failed.' }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games)) : el('span', { className: 'muted', textContent: 'No battle found' }),
+    el('span', { className: 'muted', textContent: s.created ? day(s.created) : '' }),
+    el('span', { className: 'actions' }, failed || !s.games?.length ? null : el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: 'Replay' }), remove));
+}
+
+let timer;
+async function refresh() {
+  clearTimeout(timer);
+  let logs;
+  try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
+  const running = logs.filter((s) => s.state === 'running');
+  const rest = logs.filter((s) => s.state !== 'running');
+  $('[data-jobs]').replaceChildren(...running.map(jobCard));
+  $('[data-count]').textContent = rest.length ? String(rest.length) : '';
+  $('[data-logs]').replaceChildren(...(rest.length ? rest.map(logRow) : [el('p', { className: 'empty-state', textContent: 'No turn logs yet.' })]));
+  if (running.length) timer = setTimeout(refresh, 1000);
+}
+
+async function removeLog(s, ask) {
+  if (ask && !confirm(`Delete "${s.title}" and its turn log?`)) return;
+  try { await api(`/api/logs/${encodeURIComponent(s.id)}`, { method: 'DELETE' }); say(''); } catch (e) { say(e.message); }
+  refresh();
+}
+
+async function importFile(file) {
+  say('');
+  try {
+    const made = await api(`/api/import/file?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    location.href = `./replay.html?id=${encodeURIComponent(made.id)}`;
+  } catch (e) { say(`${file.name}: ${e.message}`); }
+}
+
+async function importVideoPath(path) {
+  say('');
+  try { await api('/api/import/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) }); } catch (e) { say(e.message); }
+  refresh();
+}
+
+async function importVideoFile(file) {
+  say(`Copying ${file.name} to the tracker…`);
+  try { await api(`/api/import/video-upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file }); say(''); } catch (e) { say(`${file.name}: ${e.message}`); }
+  refresh();
+}
+
+for (const zone of document.querySelectorAll('[data-drop]')) {
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (zone.dataset.drop === 'video') importVideoFile(file); else importFile(file);
+  });
+}
+$('[data-file-input]').addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; });
+$('[data-video-form]').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const path = new FormData(e.target).get('path').trim();
+  if (path) importVideoPath(path); else say('Type the path of a video file first.');
+});
+refresh();

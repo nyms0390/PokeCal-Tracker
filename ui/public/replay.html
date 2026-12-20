@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replay · PokéCal Tracker</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app">
+  <header class="app-header">
+    <a class="brand" href="./" translate="no">Poké<span>Cal</span><small>Tracker</small></a>
+    <nav class="page-nav" aria-label="Tracker pages">
+      <a href="./">Import</a>
+      <a class="active" href="./replay.html" aria-current="page">Replay</a>
+    </nav>
+    <div class="header-tools"><div class="segmented" data-games role="group" aria-label="Game" hidden></div></div>
+  </header>
+  <main id="main">
+    <h1 class="visually-hidden" data-title>Replay</h1>
+    <p class="status-line" role="status" data-status hidden></p>
+    <section class="card empty-state" data-picker hidden></section>
+    <div data-replay hidden style="display: flex; flex-direction: column; gap: 16px">
+      <div class="replay-main">
+        <section class="card stage" aria-label="Field" data-stage>
+          <div class="stage-head"><h2 data-turn></h2><span data-field class="stage-head"></span></div>
+          <div class="side-block opp"><span class="side-label">Their side</span><div class="side-row opp" data-side="opp"></div></div>
+          <div class="divider"></div>
+          <div class="side-block"><span class="side-label">Your side</span><div class="side-row" data-side="you"></div></div>
+          <svg class="arrow" aria-hidden="true" data-arrow></svg>
+          <div class="move-label" data-move-label hidden></div>
+          <div class="stage-foot">
+            <div class="message" data-message aria-live="polite"></div>
+            <div class="bench" data-bench></div>
+          </div>
+        </section>
+        <section class="card steps" aria-labelledby="steps-title">
+          <div class="steps-head"><h3 id="steps-title" data-steps-title></h3><span class="meta" data-steps-count></span></div>
+          <ol data-steps></ol>
+        </section>
+      </div>
+      <section class="card controls" aria-label="Playback">
+        <div class="buttons">
+          <button type="button" class="icon" data-act="start" aria-label="Back to the start">⏮</button>
+          <button type="button" class="icon" data-act="prev" aria-label="Step back">◀</button>
+          <button type="button" class="primary" data-act="play" style="min-width: 76px">Play</button>
+          <button type="button" class="icon" data-act="next" aria-label="Step forward">▶</button>
+          <button type="button" data-act="speed" aria-label="Playback speed" style="min-width: 52px">1×</button>
+        </div>
+        <div class="turns" data-turns role="group" aria-label="Turns"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="./replay.js"></script>
+</body>
+</html>

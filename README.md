@@ -16,6 +16,14 @@ PokéCal is pinned to one commit, so its weekly data updates don't change review
 
 Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR; a private repository on GitHub's free plan can't make a check required, so it doesn't block a merge.
 
+## App (Import and Replay)
+
+```sh
+npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
+```
+
+Two pages, on this machine only: **Import** takes a video, a saved turn log or a saved OCR file and gives a turn log; **Replay** plays the battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
+
 ## Portable reader (Windows, Linux, macOS)
 
 Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.
