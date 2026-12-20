@@ -1,8 +1,7 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
 // Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>]
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
-// It sets the message language (zh-TW or en templates), how own HP reads (hp or pct) and whether the
-// video is split into games (one match event per game).
+// It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm } from './lexicon.mjs';
@@ -175,7 +174,7 @@ function parseGame(frames, game, { sentencesOnly = false } = {}) {
     const sendOut = sentences.find((s) => /派出了/.test(s.text) || TEMPLATES.some((tp) => ['leads', 'sendout-you', 'sendout-opp'].includes(tp.kind) && tp.re.test(s.text)));
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
-      if (!profile.splitGames && sendOut && f.t < sendOut.t) continue;
+      if (!game?.partial && sendOut && f.t < sendOut.t) continue;
       const msgsBetween = sentences.filter((s) => s.t > lastChoose && s.t < f.t && TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves));
       if (!turns.length || msgsBetween.length) turns.push({ n: turns.length + 1, t: f.t, frames: [] });
       turns.at(-1).frames.push(f);
@@ -1096,56 +1095,74 @@ function fixForms(events) {
 }
 
 // ---------- games ----------
-// A broadcast holds several games with desk segments between them. A game starts at a lead send-out
-// ("X sent out A and B!" / "派出了A和B") with no choose screen in the 60 s before it.
-function gameStarts(frames) {
-  if (!profile.splitGames) {
-    // A play session (iPad) holds matches back to back: each win/lose line ends one, and the next starts after it.
-    const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
-    const ends = sentences.filter((s) => TEMPLATES.some((tp) => ['win', 'lose', 'lost'].includes(tp.kind) && tp.re.test(s.text))).map((s) => s.t);
-    const starts = [frames[0].t];
-    for (const t of ends) if (t + 1 - starts.at(-1) > 60) starts.push(t + 1);
-    return starts;
-  }
+// One splitter for every source: an iPad play session, a live capture, a broadcast with desk segments, an
+// edited broadcast that cuts from one game straight to the next. A game starts at a leads line ("X sent out
+// A and B!" / "派出了A和B"), and a leads line starts a new game only when the game before it is over:
+//  - it ended: a result line (win, lose, "X lost!") or a forfeit;
+//  - it ran out: one side has had TEAM_SIZE Pokémon faint (a cut can drop the result line);
+//  - it went quiet: no battle message or choose screen for IDLE s (desk segment, menus);
+//  - turns were played and both sides now send out leads within PAIR s with no choose screen between. Mid-game
+//    that only happens when both sides replace two fainted Pokémon at once, so not when each side has lost
+//    exactly two, both in the last turn.
+// Anything else, such as one side naming two replacements in one line, stays in its game (R-20261218-02).
+// A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
+// after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
+// line comes before the result line) or, with no end line, just after its last battle message. Frames before
+// the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
+const TEAM_SIZE = 4, IDLE = 60, PAIR = 15;
+function splitGames(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
+  const kind = (x) => TEMPLATES.find((tp) => tp.re.test(x.text));
+  for (const x of sentences) x.tp = kind(x);
+  const is = (x, ...kinds) => kinds.includes(x.tp?.kind);
   const chooseTs = frames.filter((f) => f.choose).map((f) => f.t);
-  const starts = [];
-  // An edited broadcast can cut from a game's last turn straight to the next game's leads, with no result
-  // line and no desk segment (2027 Las Vegas final, M-20261217-02). So a side sending out its leads a second
-  // time, after choose screens, also starts a game.
-  let seen = new Map(); // side key -> time of its leads line in the current game
-  const sideKey = (s) => {
-    const m = TEMPLATES.find((tp) => tp.kind === 'leads' && tp.re.test(s.text)).re.exec(s.text);
-    return m.groups?.player !== undefined ? `opp:${m.groups.player.trim().toLowerCase()}` : 'you';
-  };
-  for (const s of sentences) {
-    if (!TEMPLATES.some((tp) => tp.kind === 'leads' && tp.re.test(s.text))) continue;
-    const key = sideKey(s);
-    const again = [...seen].some(([k, t]) => (k === key || (k.startsWith('opp:') && key.startsWith('opp:') && levenshtein(k, key) <= 2))
-      && chooseTs.some((c) => c > t && c < s.t));
-    if (!again && chooseTs.some((t) => t < s.t && s.t - t < 60)) continue;
-    if (!again && starts.length && s.t - starts.at(-1) < 60) { seen.set(key, s.t); continue; }
-    if (again || !starts.length || s.t - starts.at(-1) >= 60) {
-      starts.push(s.t);
-      seen = new Map();
+  const chooseIn = (a, b) => chooseTs.some((c) => c > a && c < b);
+  const leadSide = (x) => (x.tp.re.exec(x.text).groups?.player !== undefined ? 'opp' : 'you');
+  const faintSide = (x) => (/^(?:[Tt]he opposing |對手的)/.test(x.tp.re.exec(x.text).groups?.who ?? '') ? 'opp' : 'you');
+  const leads = sentences.filter((x) => is(x, 'leads'));
+  const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit');
+  const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
+  const from = (prev, s) => (prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5);
+
+  const games = []; // { t: leads line, from: first frame time, end: end line or null }
+  for (const s of leads) {
+    const cur = games.at(-1);
+    if (cur) {
+      const since = sentences.filter((x) => x.t > cur.t && x.t < s.t);
+      const end = lastEnd(cur.t, s.t);
+      const faints = { you: [], opp: [] };
+      for (const x of since) if (is(x, 'faint')) faints[faintSide(x)].push(x.t);
+      const ranOut = faints.you.length >= TEAM_SIZE || faints.opp.length >= TEAM_SIZE;
+      const last = Math.max(cur.t, ...since.map((x) => x.last), ...chooseTs.filter((c) => c > cur.t && c < s.t));
+      const lastChoose = Math.max(-Infinity, ...chooseTs.filter((c) => c < s.t));
+      const doubleOut = (side) => faints[side].length === 2 && faints[side].every((t) => t > lastChoose);
+      const paired = leads.some((o) => o !== s && leadSide(o) !== leadSide(s) && Math.abs(o.t - s.t) <= PAIR && !chooseIn(Math.min(o.t, s.t), Math.max(o.t, s.t)));
+      const fresh = chooseIn(cur.t, s.t) && paired && !(doubleOut('you') && doubleOut('opp'));
+      if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
+      cur.end = end;
     }
-    seen.set(key, s.t);
+    games.push({ t: s.t, from: from(cur, s), end: null });
   }
-  return starts;
+  if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
+  // No leads line at all: one game, partial if the recording starts mid-battle.
+  if (!games.length) return [{ frames, partial: sentences.some((x) => x.tp?.resolves) }];
+
+  const out = [];
+  const head = frames.filter((f) => f.t < games[0].from);
+  const battle = sentences.some((x) => x.t < games[0].from && x.tp?.resolves);
+  if (battle && head.some((f) => f.choose)) out.push({ frames: head, partial: true });
+  else games[0].from = -Infinity;
+  games.forEach((g, i) => {
+    // No end line: stop just after the game's last battle message (what follows is menus or a cut).
+    const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
+    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
+    const fs = frames.filter((f) => f.t >= g.from && f.t < to);
+    if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
+  });
+  return out;
 }
-const starts = gameStarts(allFrames);
-// Frames before the first start are the tail of a game already in progress: kept as a partial game if they hold choose screens.
-const bounds = profile.splitGames ? [-Infinity, ...starts.map((t) => t - 5), Infinity] : [-Infinity, ...starts.slice(1), Infinity];
-const games = [];
-for (let i = 0; i + 1 < bounds.length; i++) {
-  const fs = allFrames.filter((f) => f.t >= bounds[i] && f.t < bounds[i + 1]);
-  // After a session's last match, the result and menu screens hold no battle: no game unless a choose screen shows.
-  // A later match in a session must send out Pokémon too (the result screen can look like a choose screen).
-  const sentOut = (f) => /派出了|上吧|就決定是你了|sent out|^Go!/.test(text(f, 'msg'));
-  const keep = profile.splitGames ? fs.some((f) => f.choose) : i === 0 || (fs.some((f) => f.choose) && fs.some(sentOut));
-  if (fs.length && keep) games.push({ frames: fs, partial: profile.splitGames && i === 0 });
-}
-const numbered = profile.splitGames || games.length > 1;
+const games = splitGames(allFrames);
+const numbered = games.length > 1 || games[0]?.partial;
 const results = games.map((g, i) => parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null));
 const events = results.flatMap((r) => r.events);
 writeFileSync(outPath, events.map((e) => JSON.stringify(e)).join('\n') + '\n');

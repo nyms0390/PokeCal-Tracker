@@ -26,6 +26,5 @@
     "you_left": [170, 1445, 330, 75], "you_right": [654, 1445, 330, 75]
   },
   "singleLine": ["opp_left", "opp_right", "you_left", "you_right", "opp_left_hp", "opp_right_hp", "you_left_hp", "you_right_hp"],
-  "ownHp": "hp",
-  "splitGames": false
+  "ownHp": "hp"
 }
