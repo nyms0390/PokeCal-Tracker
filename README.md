@@ -43,6 +43,8 @@ How it reads (all in `reader/`):
 - `rec.mjs`: PP-OCRv6 small on ONNX Runtime (`onnxruntime-node`, CPU), greedy CTC decode. Lines under 0.7 confidence are dropped (noise on the scene); the broadcast profile stretches lines 1.5× sideways (`"reader": {"widen": 1.5}`), which keeps the thin letters of its small, soft text.
 - `track.mjs` writes the same `ocr.jsonl` as fasttrack, so `parse.mjs`, `live.mjs` and `review.mjs` are unchanged.
 
+Pokémon icons (`reader/icons.mjs`): the game draws each Pokémon's icon on its HP plate and on the team select screen, whatever its nickname. `npm run icons` downloads the game's sprites (normal and shiny, about 14 MB, into the user cache folder; `POKECAL_ICONS=<dir>` overrides) and `node tools/icon-check.mjs <frame.png> …` prints what the matcher reads from still frames of the 16:9 player view. On ten 1280×720 screenshots it read 51 of 56 icon places, none wrong. The reader does not call it yet.
+
 Checks against the Apple Vision runs (`tools/`): `reread.mjs` re-reads exactly the samples Vision read (reader alone), `gate-parity.mjs` compares the frame picking, `reread-crops.mjs` reads the saved iPad frames, `conf-hist.mjs` and `lines-debug.mjs` help tune, `log-diff.mjs` compares two turn logs where there is no truth.
 
 ### Results (2026-12-16, MacBook Pro M2, CPU only)

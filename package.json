@@ -11,6 +11,7 @@
     "live": "node live.mjs track",
     "list-devices": "node track.mjs --list-devices",
     "models": "node reader/models.mjs",
+    "icons": "node reader/icons.mjs fetch",
     "update-pokecal": "npm install pokecal@git+https://github.com/nyms0390/Poke-Cal.git#main"
   },
   "dependencies": {

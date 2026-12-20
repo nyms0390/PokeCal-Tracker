@@ -52,3 +52,13 @@ The owner approved the sketches ("Seems reasonable. Let's build that."). A brows
 ## Corrections are saved in the turn log (2026-12-20)
 
 The owner asked for step 2 of the tracker app ("Move on to step2 with the mentioned pre-rework"): the rework from review M-20261220-01 first, then corrections on Replay as sketched. A correction rewrites the session's `turn-log.jsonl` and marks the changed or added step `src: "manual"`, `conf: "sure"`; the format already allows both, so it does not change. The log from before the first correction is kept as `turn-log.original.jsonl` and "Undo all corrections" brings it back. Splitting and joining games by hand ("Start a new game here", "Join with previous game") is done the same way, by adding or removing a `match` line. The owner also had bench HP added to Replay on the same day ("Yes, show the bench HP."). Details: [ui.md](ui.md).
+
+## Pokémon are identified by their icon, matched against the game's own sprites (2026-12-21)
+
+Nicknames hide the species in every text the game shows (review M-20261220-03). The owner: "I think we might need some kind of sprite recognition, not just OCR", then "Can you find the exact same set of icons for recognition?" and, once one was found, "Yeah build the matcher".
+
+- The game draws one icon per Pokémon on each HP plate and on the team select screen (own six beside their nicknames, the opponent's six with no text). The icons are the game's own art; public HOME renders differ in pose.
+- The sprite set is `KevinToodlepoot/pokemon-champions-sprites` (a public collection that says it is sourced from Bulbapedia): 120×120, normal and shiny, Megas included, named by Showdown name. 379 of the 390 names in PokéCal's Champions catalog have a sprite under their own name; the other 11 are forms the set names differently or lacks. It is read at one fixed commit, downloaded into the user cache folder by `npm run icons`, and never committed.
+- `reader/icons.mjs` compares a frame with every sprite at the place and size the screen draws the icon, and reports a match only when it is close and clearly ahead of the next species. On the owner's ten 1280×720 screenshots: 51 of 56 icon places read, none wrong; the five left unread were two plates under a caption and three that were fading in. About 50 ms per icon on one CPU core.
+- Built so far: the matcher, the download, the 16:9 player-view layout, and `tools/icon-check.mjs` for still frames. Not built: calling it from `track.mjs`, writing icons into `ocr.jsonl`, and using them in `parse.mjs` (both formats need the owner's OK). The player view has no reader profile yet (M-20261217-02) and the iPad screen's icon places are not measured.
+
