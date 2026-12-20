@@ -97,8 +97,10 @@ export function createApp({ sessionsDir }) {
     const job = jobs.get(id);
     const m = meta(id);
     const ready = existsSync(join(dirOf(id), 'turn-log.jsonl'));
-    const state = job?.state === 'running' ? 'running' : ready ? 'done' : 'failed';
-    const base = { ...m, state, message: job?.message ?? m.error ?? null };
+    const state = job?.state === 'running' || job?.state === 'copying' ? job.state : ready ? 'done' : 'failed';
+    // No job and no turn log: the app was stopped (or the reader killed) before this one finished.
+    const base = { ...m, state, message: state === 'failed' ? job?.message ?? m.error ?? 'Stopped before it finished.' : null };
+    if (state === 'copying') return base;
     if (state === 'running') return { ...base, read: lastOcrTime(id), duration: job.duration ?? null };
     if (state === 'done') return { ...base, games: summarize(readLog(id)) };
     return base;
@@ -174,12 +176,16 @@ export function createApp({ sessionsDir }) {
     const clean = basename(String(name)).replace(/[^\w.\- ()]/g, '_') || 'video';
     const m = newSession(basename(clean, extname(clean)), { kind: 'video', name: clean, uploaded: true });
     const file = join(dirOf(m.id), `source${extname(clean).toLowerCase() || '.mp4'}`);
+    const job = { state: 'copying', message: null, req };
+    jobs.set(m.id, job);
     try {
       await pipeline(req, createWriteStream(file));
+      if (job.state !== 'copying') throw new HttpError(400, 'Cancelled.');
       if (!statSync(file).size) throw new HttpError(400, 'The file is empty.');
     } catch (e) {
+      jobs.delete(m.id);
       rmSync(dirOf(m.id), { recursive: true, force: true });
-      throw e instanceof HttpError ? e : new HttpError(400, `The upload stopped: ${e.message}`);
+      throw e instanceof HttpError ? e : new HttpError(400, job.state === 'copying' ? `The upload stopped: ${e.message}` : 'Cancelled.');
     }
     return startReading(m, file);
   }
@@ -187,6 +193,7 @@ export function createApp({ sessionsDir }) {
   // Stops a reading job with everything it started (run-track.mjs -> track.mjs -> ffmpeg) and waits for it to end,
   // so nothing keeps reading the video or holds a file in the session folder.
   function stopJob(job) {
+    if (job.state === 'copying') { job.state = 'cancelled'; job.req.destroy(); return Promise.resolve(); }
     if (job.state !== 'running') return Promise.resolve();
     job.state = 'cancelled';
     const { child } = job;

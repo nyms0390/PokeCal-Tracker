@@ -81,6 +81,18 @@ test('an empty video upload is refused and leaves nothing behind', async () => {
   assert.deepEqual(readdirSync(sessionsDir), []);
 });
 
+test('a video that is still being copied is listed as copying, and an aborted copy leaves nothing behind', async () => {
+  const req = request(`${base}/api/import/video-upload?name=clip.mp4`, { method: 'POST', headers: { 'content-type': 'video/mp4', 'transfer-encoding': 'chunked' } });
+  req.on('error', () => {});
+  req.write(Buffer.alloc(4096));
+  let listed;
+  for (let i = 0; i < 50 && !listed?.length; i++) { await new Promise((r) => setTimeout(r, 20)); listed = await (await fetch(`${base}/api/logs`)).json(); }
+  assert.deepEqual(listed.map((s) => [s.id, s.state]), [['clip', 'copying']]);
+  req.destroy();
+  for (let i = 0; i < 50 && readdirSync(sessionsDir).length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(readdirSync(sessionsDir), []);
+});
+
 test('requests under another host name or from another site are refused', async () => {
   const host = server.address().port;
   assert.equal((await raw('GET', '/api/logs', { host: `evil.example:${host}` })).status, 403);

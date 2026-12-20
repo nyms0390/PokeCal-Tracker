@@ -146,3 +146,60 @@ test('a target the log spells wrongly is dropped from the highlight', () => {
     ev({ type: 'move', side: 'you', slot: 'left', species: 'Floette', move: 'Moonblast', targets: ['opp.left', 'opp."]x', 'nowhere'] })], { type: 'match' });
   assert.deepEqual(r.steps[1].focus.targets, ['opp.left']);
 });
+
+// ----- one Pokémon, one record -----
+const baseName = (s) => s.replace(/-Mega(-[XY])?$/, '');
+function assertOnce(replay, label) {
+  for (const s of replay.steps) for (const side of ['you', 'opp']) {
+    const names = [...Object.values(s.state.active[side]).filter(Boolean), ...s.state.bench[side]].map((m) => baseName(m.species));
+    assert.equal(new Set(names).size, names.length, `${label} step ${s.index} ${side}: ${names.join(', ')}`);
+  }
+}
+
+test('no Pokémon is ever on the field twice or on the field and the bench at once', () => {
+  for (const name of ['floette-window2', 'ipad-ladder-1', 'live-1', 'live-2']) splitGames(log(name)).forEach((g, i) => assertOnce(buildReplay(g.events, g.match), `${name} game ${i + 1}`));
+  const cases = {
+    'slots swapped on the next choose screen': [turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), turn(2, ['Incineroar', 'Floette'], ['Glimmora', 'Indeedee'])],
+    'one stays, one new': [turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), turn(2, ['Incineroar', 'Rillaboom'], ['Glimmora', 'Indeedee'])],
+    'switch names a Pokémon already on the field': [turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), ev({ type: 'switch', side: 'opp', slot: 'left', out: null, in: 'Indeedee' })],
+    'same, with no slot after a faint': [turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), ev({ type: 'faint', side: 'opp', slot: 'left', species: 'Glimmora' }), ev({ type: 'switch', side: 'opp', slot: null, out: null, in: 'Indeedee' })],
+    'an event names the other slot\'s Pokémon': [turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), ev({ type: 'hp', side: 'opp', slot: 'left', species: 'Indeedee', from: 100, to: 40, unit: 'pct', cause: 'move' })],
+  };
+  for (const [label, events] of Object.entries(cases)) assertOnce(buildReplay(events, { type: 'match' }), label);
+});
+
+test('a Pokémon that changes slot between choose screens keeps its stat stages and leaves no copy behind', () => {
+  const r = buildReplay([
+    turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']),
+    ev({ type: 'stat', side: 'you', slot: 'left', species: 'Floette', stages: { spa: 2 } }),
+    turn(2, ['Incineroar', 'Floette'], ['Glimmora', 'Indeedee']),
+  ], { type: 'match' });
+  const end = r.steps.at(-1).state;
+  assert.deepEqual([end.active.you.left.species, end.active.you.right.species, end.active.you.right.stages], ['Incineroar', 'Floette', { spa: 2 }]);
+  assert.deepEqual(end.bench.you, []);
+});
+
+test('an unread HP change stays unread when the Pokémon switches out and back', () => {
+  const r = buildReplay([
+    ev({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Incineroar', hp: { cur: 150, max: 150 } }, right: null }, opp: { left: { species: 'Glimmora', hp: { pct: 100 } }, right: null } } }),
+    ev({ type: 'hp', side: 'you', slot: 'left', species: 'Incineroar', from: 150, to: null, unit: 'hp', cause: 'move' }),
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Incineroar', in: 'Politoed' }),
+    ev({ type: 'switch', side: 'you', slot: 'left', out: 'Politoed', in: 'Incineroar' }),
+  ], { type: 'match' });
+  const back = r.steps.at(-1).state.active.you.left;
+  assert.deepEqual([back.species, back.hp, back.hpUnread], ['Incineroar', { cur: 150, max: 150 }, true]);
+});
+
+test('a Pokémon the model had as fainted that the log sends out again is not shown at 0%', () => {
+  // floette-window2 game 3 ends in a highlight replay the reader did not skip: a fainted Glimmora is sent out.
+  const g3 = game('floette-window2', 3);
+  const s = g3.steps.find((x) => x.event.type === 'switch' && x.event.in === 'Glimmora' && x.event.t === 1507.75);
+  const slot = s.focus.targets[0].split('.')[1];
+  const glimmora = s.state.active.opp[slot];
+  assert.deepEqual([glimmora.species, glimmora.fainted, glimmora.hp], ['Glimmora', false, null]);
+});
+
+test('a move with a malformed target list still replays', () => {
+  const r = buildReplay([turn(1, ['Floette', 'Incineroar'], ['Glimmora', 'Indeedee']), ev({ type: 'move', side: 'you', slot: 'left', species: 'Floette', move: 'Moonblast', targets: 'opp.left' })], { type: 'match' });
+  assert.deepEqual(r.steps[1].focus.targets, []);
+});

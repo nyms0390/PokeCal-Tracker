@@ -28,7 +28,8 @@ function gamePills(games) {
 }
 
 function jobCard(s) {
-  const known = s.duration > 0;
+  const copying = s.state === 'copying';
+  const known = !copying && s.duration > 0;
   const pct = known ? Math.min(100, (s.read / s.duration) * 100) : 0;
   const bar = el('div', { className: `bar${known ? '' : ' unknown'}` }, el('div'));
   if (known) bar.firstChild.style.width = `${pct}%`;
@@ -39,7 +40,7 @@ function jobCard(s) {
   cancel.addEventListener('click', () => removeLog(s, false));
   return el('section', { className: 'card' },
     el('div', { className: 'job-head' },
-      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read` })),
+      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: copying ? 'Copying the video' : known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read` })),
       cancel),
     bar);
 }
@@ -62,8 +63,9 @@ async function refresh() {
   clearTimeout(timer);
   let logs;
   try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
-  const running = logs.filter((s) => s.state === 'running');
-  const rest = logs.filter((s) => s.state !== 'running');
+  const busy = (s) => s.state === 'running' || s.state === 'copying';
+  const running = logs.filter(busy);
+  const rest = logs.filter((s) => !busy(s));
   $('[data-jobs]').replaceChildren(...running.map(jobCard));
   $('[data-count]').textContent = rest.length ? String(rest.length) : '';
   $('[data-logs]').replaceChildren(...(rest.length ? rest.map(logRow) : [el('p', { className: 'empty-state', textContent: 'No turn logs yet.' })]));
