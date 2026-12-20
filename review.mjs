@@ -99,15 +99,21 @@ function resolvesItem(ctx, name) {
   return name !== 'none' && ctx.itemLookup.has(normalizeId(name));
 }
 
+// A paste block's first line: "Species @ Item", or "Nickname (Species) (M) @ Item".
+function pasteHeader(ctx, block) {
+  const header = block.trim().split('\n')[0];
+  if (!header) return null;
+  const name = header.replace(/@.*$/, '').replace(/\((?:M|F)\)\s*$/, '').trim();
+  const named = /^(.*)\(([^()]+)\)\s*$/.exec(name);
+  const entry = entryOf(ctx, named ? named[2] : name);
+  return entry ? { entry, nickname: named ? named[1].trim() : '' } : null;
+}
+
 // Splits a team paste into sets keyed by species id (base species too, for Megas).
 export function parseTeamPaste(ctx, text) {
   const sets = new Map();
   for (const block of String(text ?? '').split(/\n\s*\n/)) {
-    const header = block.trim().split('\n')[0];
-    if (!header) continue;
-    const name = header.replace(/@.*$/, '').replace(/\((?:M|F)\)\s*$/, '').trim();
-    const nick = /\(([^()]+)\)\s*$/.exec(name);
-    const entry = entryOf(ctx, nick ? nick[1] : name);
+    const entry = pasteHeader(ctx, block)?.entry;
     if (!entry) continue;
     sets.set(entry.id, block.trim());
     // Logs name forms like Rotom-Wash or Indeedee-F by their base species.
@@ -115,6 +121,31 @@ export function parseTeamPaste(ctx, text) {
     if (base && !sets.has(base.id)) sets.set(base.id, block.trim());
   }
   return sets;
+}
+
+// The nicknames a team paste gives: nickname -> species name.
+export function teamNicknames(ctx, text) {
+  const names = new Map();
+  for (const block of String(text ?? '').split(/\n\s*\n/)) {
+    const h = pasteHeader(ctx, block);
+    if (h?.nickname && !entryOf(ctx, h.nickname)) names.set(h.nickname, h.entry.name);
+  }
+  return names;
+}
+
+// The log with one side's nicknames replaced by their species, wherever an event names a Pokémon.
+function withSpecies(events, side, names) {
+  if (!names.size) return events;
+  const to = (n) => names.get(typeof n === 'string' ? n.trim() : n) ?? n;
+  return events.map((e) => {
+    if (e.type === 'turn' && e.active?.[side]) {
+      return { ...e, active: { ...e.active, [side]: Object.fromEntries(Object.entries(e.active[side]).map(([slot, a]) => [slot, a?.species ? { ...a, species: to(a.species) } : a])) } };
+    }
+    if (e.side !== side) return e;
+    const out = { ...e };
+    for (const f of ['species', 'in', 'out']) if (typeof out[f] === 'string') out[f] = to(out[f]);
+    return out;
+  });
 }
 
 function maxHp(state) {
@@ -150,7 +181,9 @@ function ownState(ctx, species, { paste, observedMaxHp, item }) {
 
 const key = (side, slot) => `${side}.${slot}`;
 
-export function reviewLog(ctx, events, { teamPaste = '' } = {}) {
+export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
+  // A nickname the reader could not place is still text in the log: the paste says whose it is.
+  const events = withSpecies(log, 'you', teamNicknames(ctx, teamPaste));
   const match = events.find((e) => e.type === 'match') ?? {};
   const pasteSets = parseTeamPaste(ctx, teamPaste);
   const previewItems = new Map();
@@ -450,7 +483,15 @@ export function reviewLog(ctx, events, { teamPaste = '' } = {}) {
   }
 
   for (const o of own.values()) if (o.note) notes.push(`Your ${o.species}: ${o.note}.`);
-  return { match, own: [...own.values()], verdicts, turnNotes, notes };
+  // Names the catalog does not have (a nickname nothing identified, a misread): their moves and hits were not
+  // checked above, so say which.
+  const unknown = new Map();
+  for (const e of events) {
+    if (!['move', 'hp'].includes(e.type) || !e.side || typeof e.species !== 'string' || !e.species.trim() || entryOf(ctx, e.species)) continue;
+    const id = `${e.side}:${e.species}`;
+    unknown.set(id, { side: e.side, name: e.species, readings: (unknown.get(id)?.readings ?? 0) + 1 });
+  }
+  return { match, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()] };
 }
 
 function fmtRange([lo, hi], f) {
@@ -465,6 +506,13 @@ export function formatReview(review) {
   const { match } = review;
   lines.push(`# Match review${match.players?.opp ? ` vs ${match.players.opp}` : ''}`, '');
   if (match.video) lines.push(`Source: ${match.video}.`, '');
+  if (review.unidentified?.length) {
+    lines.push('## Not identified', '', 'These names are not Pokémon names in the catalog, so their Speed and damage were not checked:', '');
+    for (const u of review.unidentified) lines.push(`- ${u.side === 'you' ? 'your ' : "the opponent's "}${u.name} (${u.readings} ${u.readings === 1 ? 'reading' : 'readings'})`);
+    const mine = review.unidentified.find((u) => u.side === 'you');
+    if (mine) lines.push('', `If one of yours is a nickname, give it in the team paste header as \`${mine.name} (Species) @ Item\` and pass \`--team\`.`);
+    lines.push('');
+  }
   lines.push('## Opponent sets', '');
   if (!review.verdicts.length) lines.push('No Speed or damage readings to check.', '');
   for (const v of review.verdicts) {

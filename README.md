@@ -98,7 +98,7 @@ node review.mjs fixtures/live-1/turn-log.jsonl review.md --team fixtures/live-1/
 - **Damage it dealt**: your HP before and after, with your exact set, stat stages from the log (kept through Mega Evolution), weather, terrain and spread targets; a logged crit uses crit damage, otherwise a crit is allowed and noted.
 - **Damage it took**: the % drop, ±1.5% for rounding.
 
-The review lists the sets that fit everything, the most used sets that were ruled out, and a turn-by-turn list of the readings. `--team` is your team as a Showdown paste; without it each of your Pokémon gets a listed spread that matches the HP the game showed, and readings that depend on it are shown but not counted. HP that changes in the middle of a turn without a message (`to: null` in the log) can't be checked yet.
+The review lists the sets that fit everything, the most used sets that were ruled out, and a turn-by-turn list of the readings. `--team` is your team as a Showdown paste; without it each of your Pokémon gets a listed spread that matches the HP the game showed, and readings that depend on it are shown but not counted. HP that changes in the middle of a turn without a message (`to: null` in the log) can't be checked yet. A header `Nickname (Species) @ Item` in the paste tells the review which of your Pokémon a nickname in the log is; names it cannot find in the catalog are listed under "Not identified" with the number of readings left unchecked.
 
 Takes a recorded Pokémon Champions match (zh-TW UI) and writes a JSON Lines turn log in the format from `docs/design.md` "Turn log format". It uses system `swift` (Apple Vision), Homebrew `ffmpeg` and `node`, and reads names from PokéCal's catalogs (`public/web/{pokemon,moves,items,abilities}.json`).
 

@@ -52,3 +52,13 @@ The owner approved the sketches ("Seems reasonable. Let's build that."). A brows
 ## Corrections are saved in the turn log (2026-12-20)
 
 The owner asked for step 2 of the tracker app ("Move on to step2 with the mentioned pre-rework"): the rework from review M-20261220-01 first, then corrections on Replay as sketched. A correction rewrites the session's `turn-log.jsonl` and marks the changed or added step `src: "manual"`, `conf: "sure"`; the format already allows both, so it does not change. The log from before the first correction is kept as `turn-log.original.jsonl` and "Undo all corrections" brings it back. Splitting and joining games by hand ("Start a new game here", "Join with previous game") is done the same way, by adding or removing a `match` line. The owner also had bench HP added to Replay on the same day ("Yes, show the bench HP."). Details: [ui.md](ui.md).
+
+## Nicknames: species in the events, the nickname on the game line (2026-12-20)
+
+Review M-20261220-03 found nicknames in 22 of 45 named events of a real zh-TW log. The game shows the nickname in battle text and on the HP plates, and neither says the species. The owner: "We need to somehow deal with nicknames", then "we might need some kind of sprite recognition, not just OCR".
+
+- The reader takes the species from the one message that states it, the Mega Evolution line ("X超級進化成了超級<form>！", "X has Mega Evolved into Mega <form>!"). From then on, and for the lines before it, that name is logged under the species, and the game's `match` line gets `nicknames: { side: { nickname: species } }`. This is the only addition to the turn-log format.
+- A nickname learned in one game holds for the other games of the recording, unless two games give it to different species on the same side.
+- `review.mjs` reads a team paste header `Nickname (Species) @ Item` as the nickname of that Pokémon on your side, and lists under "Not identified" every name it could not find in the catalog, with how many readings were left unchecked.
+- A nickname that nothing in the text identifies is still logged as read. Reading the Pokémon's picture on the HP plate and the team preview is the planned way to settle those (not built: it needs frames from real recordings), with naming by hand in Replay as the fallback (not built: needs a sketch first).
+

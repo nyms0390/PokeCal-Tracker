@@ -53,11 +53,11 @@ The 查看狀態 status screen shows every HP, move, PP, ability and item in one
 
 The turn log is the contract between the reader and the review: the reader can change without changing the review. It is JSON Lines, one event per line, in the order the game shows them.
 
-Every event has `type`, and, when it came from a frame, `t` (seconds into the video), `src` (`ocr`, `vision` or `manual`), `conf` (`sure`, `likely` or `unsure`) and `raw` (the text as read, before matching). Sides are `you` and `opp`; slots are `left` and `right`. Species, moves, items and abilities use English catalog names after matching.
+Every event has `type`, and, when it came from a frame, `t` (seconds into the video), `src` (`ocr`, `vision` or `manual`), `conf` (`sure`, `likely` or `unsure`) and `raw` (the text as read, before matching). Sides are `you` and `opp`; slots are `left` and `right`. Species, moves, items and abilities use English catalog names after matching. A Pokémon shown under a nickname is logged under its species once the reader knows it (the Mega Evolution line names the form), and the game's `match` line lists the nickname; a nickname nothing identifies stays in `species` as read, with `conf: unsure`.
 
 | `type` | Fields | Notes |
 | --- | --- | --- |
-| `match` | `schema`, `source`, `language`, `video`, `players`, `yourTeam` (Showdown paste), `oppPreview` (species), `oppSheet` (paste, when open sheets are shown) | First line |
+| `match` | `schema`, `source`, `language`, `video`, `players`, `yourTeam` (Showdown paste), `oppPreview` (species), `oppSheet` (paste, when open sheets are shown), `nicknames` (per side, nickname as shown → species, only the ones this game used) | First line |
 | `turn` | `n`, `field` (`weather`, `weatherTurns`, `terrain`, `trickRoom`, `trickRoomTurns`, `tailwind`, `screens`), `active` (per side and slot: `species`, `mega`, `hp`, `status`) | From the choose screen; `hp` is `{cur, max}` for you and `{pct}` for the opponent. `tailwind` is `{you: true}` / `{opp: true}` and `screens` is `{you: ["Reflect", …], opp: ["Aurora Veil"]}`, both from their start and end messages; `status` (`slp`, `brn`, `par`, `frz`, `psn`, `tox`) from status messages |
 | `move` | `side`, `slot`, `species`, `move`, `targets` | In resolution order; failed and protected moves included |
 | `hp` | `side`, `slot`, `species`, `from`, `to`, `unit` (`hp` or `pct`), `cause` (`move`, `weather`, `terrain`, `item`, `ability`, `status`, `hazard`, `recoil`, `heal`, `confusion`, `leech-seed`, `bound`, `curse`, …), `crit`, `effect` (`super`, `resisted`, `immune`), and with some causes `item`, `status`, `weather` or `hazard` | Damage and healing |

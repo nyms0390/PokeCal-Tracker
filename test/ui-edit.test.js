@@ -108,6 +108,15 @@ test('"Start a new game here" cuts one game in two and numbers the games again',
   refuses(() => applyEdit(events, { op: 'split', index: events.indexOf(games[1].events[0]) }), /already starts/);
 });
 
+test('a game started by hand keeps the nicknames the cut game had learned', () => {
+  const events = gdansk();
+  const games = splitGames(events);
+  games[1].match.nicknames = { opp: { Flo: 'Floette-Eternal' } };
+  const index = events.indexOf(games[1].events.find((e) => e.type === 'turn' && e.n === 4));
+  const { events: out } = applyEdit(events, { op: 'split', index });
+  assert.deepEqual(splitGames(out)[2].match.nicknames, { opp: { Flo: 'Floette-Eternal' } });
+});
+
 test('"Join with previous game" removes the cut, and undoes a split exactly', () => {
   const events = gdansk();
   const third = events.findIndex((e) => e.type === 'match' && e.game === 3);
