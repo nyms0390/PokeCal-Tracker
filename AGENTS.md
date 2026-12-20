@@ -20,7 +20,7 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
 | Live driver | `live.mjs` | Node; spawns `track.mjs --live` (`npm run live`) |
 | Review | `review.mjs` | portable Node, keep as is |
-| App | `ui/server.mjs` (local server and routes, `npm start`), `ui/sessions.mjs` (the sessions folder), `ui/jobs.mjs` (copying, parsing and reading in progress), `ui/replay-model.mjs` (turn log to replay steps, no wording), `ui/replay-text.mjs` (the words for a step and for HP), `ui/public/` (Import and Replay pages) | step 1 of [docs/ui.md](docs/ui.md); follows PokéCal's `DESIGN.md` |
+| App | `ui/server.mjs` (local server and routes, `npm start`), `ui/sessions.mjs` (the sessions folder), `ui/jobs.mjs` (copying, parsing and reading in progress), `ui/replay-model.mjs` (turn log to replay steps, no wording), `ui/replay-text.mjs` (the words for a step and for HP), `ui/log-edit.mjs` (corrections to a turn log), `ui/public/` (Import and Replay pages) | steps 1 and 2 of [docs/ui.md](docs/ui.md); follows PokéCal's `DESIGN.md` |
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
 | Fixtures | `fixtures/*/ocr.jsonl` (from the old Swift + Apple Vision reader, removed 2026-12-16) + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
 

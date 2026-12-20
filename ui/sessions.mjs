@@ -1,8 +1,11 @@
 // The sessions folder: one folder per import.
-//   <sessions>/<id>/{session.json, turn-log.jsonl, ocr.jsonl?, source.<ext>?, …}
+//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, ocr.jsonl?, source.<ext>?, …}
+// turn-log.original.jsonl is the turn log as it was before the first correction; it is there only while the
+// log differs from what was imported or read.
 // session.json holds { id, title, source, created, error? }. Nothing here knows about running work (ui/jobs.mjs).
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 
@@ -62,6 +65,25 @@ export function createSessions(sessionsDir) {
       const stamp = `${mtimeMs}:${size}`;
       if (summaries.get(id)?.stamp !== stamp) summaries.set(id, { stamp, games: summarize(this.readLog(id)) });
       return summaries.get(id).games;
+    },
+
+    edited: (id) => existsSync(file(id, 'turn-log.original.jsonl')),
+    // Names the turn log's exact content, so a page can say which version it is correcting.
+    rev: (id) => createHash('sha256').update(readFileSync(file(id, 'turn-log.jsonl'))).digest('hex').slice(0, 16),
+
+    // Saves a corrected turn log. The first correction keeps the log as it was, so it can be brought back.
+    saveLog(id, events) {
+      const log = file(id, 'turn-log.jsonl'), kept = file(id, 'turn-log.original.jsonl'), next = file(id, 'turn-log.next.jsonl');
+      if (!existsSync(kept)) copyFileSync(log, kept);
+      // Written beside the log and moved over it, so a failed write cannot leave half a log.
+      writeFileSync(next, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+      renameSync(next, log);
+    },
+
+    // Brings back the turn log from before the first correction.
+    revertLog(id) {
+      if (!this.edited(id)) throw new HttpError(400, 'This turn log has no corrections to undo.');
+      renameSync(file(id, 'turn-log.original.jsonl'), file(id, 'turn-log.jsonl'));
     },
 
     remove(id) {

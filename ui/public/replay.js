@@ -1,6 +1,7 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { buildReplay, splitGames } from './replay-model.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
+import { editor } from './edit.js';
 
 import { $, el, say, api, clock } from './shared.js';
 
@@ -14,7 +15,7 @@ const LABEL_EDGE_PX = 90; // keeps the move label inside the field
 const SVG = 'http://www.w3.org/2000/svg';
 
 const params = new URLSearchParams(location.search);
-let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer;
+let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer, editing = false;
 
 // One picture element per side and species for the whole log: each step's cards take the same element, so
 // stepping never asks for the picture again. Per side, because both sides can field the same species, and
@@ -130,18 +131,25 @@ function render() {
       return b;
     }));
   }
-  if (shown.replay !== replay || shown.turnIndex !== step.turnIndex) {
+  // While correcting, the editor stands in place of the current step, so the list follows every step.
+  if (shown.replay !== replay || shown.turnIndex !== step.turnIndex || editing || shown.editing) {
     $('[data-steps]').replaceChildren(...inTurn.map((s) => {
-      const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), el('span', { textContent: stepText(s) }));
+      if (editing && s.index === at) return el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false) }));
+      const words = el('span', { textContent: stepText(s) });
+      // A step a person changed or added says so.
+      if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: 'edited' }));
+      const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), words);
       b.dataset.index = s.index;
       b.addEventListener('click', () => { b.blur(); go(s.index); });
       return el('li', {}, b);
     }));
   }
-  shown = { replay, turnIndex: step.turnIndex };
+  shown = { replay, turnIndex: step.turnIndex, editing };
+  $('[data-edit]').setAttribute('aria-pressed', String(editing));
+  $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
-  $('[data-steps] [aria-current]')?.scrollIntoView({ block: 'nearest' });
+  $('[data-steps] [aria-current], [data-steps] .editor')?.scrollIntoView({ block: 'nearest' });
 
   const play = $('[data-act="play"]');
   play.textContent = playing ? 'Pause' : at >= replay.steps.length - 1 ? 'Replay' : 'Play';
@@ -167,6 +175,7 @@ const actions = {
   next: () => go(at + 1),
   play: () => {
     if (playing) { stop(); render(); return; }
+    editing = false; // playing and correcting don't go together
     if (at >= replay.steps.length - 1) at = 0;
     playing = true; render(); schedule();
   },
@@ -182,11 +191,52 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at].focus); });
 
-function showGame(index) {
+// Corrections. The server applies one (ui/log-edit.mjs) and answers with the whole log again.
+function setEditing(on) {
+  editing = on;
+  if (on) {
+    stop();
+    // Names to suggest while typing a Pokémon, asked for once.
+    const names = $('#pokemon-names');
+    if (!names.childElementCount) api('/api/pokemon-names').then((all) => names.replaceChildren(...all.map((n) => el('option', { value: n }))), () => {});
+  }
+  render();
+}
+function useLog(next, line) {
+  log = next;
+  games = splitGames(log.events).filter((g) => g.events.length);
+  if (nothingToReplay()) return;
+  // Show the step at `line` of the log: the game that holds it, or the nearest one.
+  let g = games.findLastIndex((x) => x.first <= line);
+  if (g < 0) g = 0;
+  showGame(g, Math.max(0, Math.min(games[g].events.length - 1, line - games[g].first)));
+  const u = new URL(location.href); u.searchParams.set('game', String(g + 1)); history.replaceState(null, '', u);
+}
+async function sendEdit(edit) {
+  const next = await api(`/api/logs/${encodeURIComponent(log.id)}/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rev: log.rev, ...edit }) });
+  useLog(next, next.at);
+}
+$('[data-edit]').addEventListener('click', () => setEditing(!editing));
+// A log with nothing left to replay (every step deleted) still offers the way back.
+function nothingToReplay() {
+  const none = !games.length;
+  if (none) { $('[data-replay]').hidden = true; say('This turn log has no events to replay.'); }
+  $('[data-revert="empty"]').hidden = !(none && log.edited);
+  return none;
+}
+for (const b of document.querySelectorAll('[data-revert]')) {
+  b.addEventListener('click', async () => {
+    if (!confirm('Undo every correction and bring back the turn log as it was first read?')) return;
+    const line = games.length ? games[gameIndex].first + at : 0;
+    try { useLog(await api(`/api/logs/${encodeURIComponent(log.id)}/revert`, { method: 'POST' }), line); } catch (e) { say(e.message); }
+  });
+}
+
+function showGame(index, stepIndex = 0) {
   stop();
   gameIndex = index;
   replay = buildReplay(games[index].events, games[index].match);
-  at = 0;
+  at = Math.max(0, Math.min(replay.steps.length - 1, stepIndex));
   const label = (g, i) => `Game ${g.match?.game ?? i + 1}`;
   const picker = $('[data-games]');
   picker.hidden = games.length < 2;
@@ -219,7 +269,7 @@ async function start() {
     log = await api(`/api/logs/${encodeURIComponent(id)}`);
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);
-    if (!games.length) { say('This turn log has no events to replay.'); return; }
+    if (nothingToReplay()) return;
     showGame(Math.max(0, Math.min(games.length - 1, Number(params.get('game') ?? 1) - 1)));
   } catch (e) { say(e.message); }
 }

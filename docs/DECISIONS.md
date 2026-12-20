@@ -48,3 +48,7 @@ After PR 8's known gap (an iPad session whose result lines were missed merges it
 - **Style**: aligned with PokéCal's design.
 
 The owner approved the sketches ("Seems reasonable. Let's build that."). A browser page served by a local Node script comes first; a desktop window around the same page was discussed and left open. Design and build state: [ui.md](ui.md).
+
+## Corrections are saved in the turn log (2026-12-20)
+
+The owner asked for step 2 of the tracker app ("Move on to step2 with the mentioned pre-rework"): the rework from review M-20261220-01 first, then corrections on Replay as sketched. A correction rewrites the session's `turn-log.jsonl` and marks the changed or added step `src: "manual"`, `conf: "sure"`; the format already allows both, so it does not change. The log from before the first correction is kept as `turn-log.original.jsonl` and "Undo all corrections" brings it back. Splitting and joining games by hand ("Start a new game here", "Join with previous game") is done the same way, by adding or removing a `match` line. The owner also had bench HP added to Replay on the same day ("Yes, show the bench HP."). Details: [ui.md](ui.md).
