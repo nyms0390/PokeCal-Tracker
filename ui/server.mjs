@@ -22,7 +22,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
 

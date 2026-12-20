@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildReplay, splitGames } from '../ui/replay-model.mjs';
+import { stepText, hpLabel } from '../ui/replay-text.mjs';
 
 const log = (name) => readFileSync(new URL(`../fixtures/${name}/turn-log.jsonl`, import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const game = (name, n) => { const g = splitGames(log(name))[n - 1]; return buildReplay(g.events, g.match); };
@@ -37,7 +38,7 @@ test('a switch replaces the slot, benches the one that left and shows a revealed
   const sw = stepAt(g1, 'Go! Rillaboom!', 104);
   assert.equal(sw.state.active.you.right.species, 'Rillaboom');
   assert.ok(sw.state.bench.you.some((b) => b.species === 'Incineroar' && !b.fainted));
-  assert.equal(sw.text, 'Incineroar → Rillaboom');
+  assert.equal(stepText(sw), 'Incineroar → Rillaboom');
   const reveal = stepAt(g1, "Rillaboom's / Grassy Surge", 112.75);
   assert.equal(reveal.state.active.you.right.ability, 'Grassy Surge');
   // The next choose screen keeps what was revealed.
@@ -65,7 +66,7 @@ test('every fixture replays to the end without losing an event', () => {
     const games = splitGames(events);
     const steps = games.flatMap((g) => buildReplay(g.events, g.match).steps);
     assert.equal(steps.length, events.filter((e) => e.type !== 'match').length, name);
-    for (const s of steps) assert.equal(typeof s.text, 'string');
+    for (const s of steps) assert.equal(typeof stepText(s), 'string');
   }
 });
 
@@ -271,7 +272,6 @@ test('in a game seen from its start, events before the first choose screen show 
 });
 
 test('a benched Pokémon keeps the HP it left with, and says when its last change was not read', async () => {
-  const { hpLabel } = await import('../ui/replay-model.mjs');
   const r = buildReplay([
     { type: 'match', schema: 1 },
     { type: 'turn', n: 1, t: 1, active: { you: { left: { species: 'Incineroar', hp: { cur: 202, max: 202 } }, right: { species: 'Floette', hp: { cur: 149, max: 149 } } }, opp: { left: { species: 'Glimmora', hp: { pct: 100 } }, right: { species: 'Whimsicott', hp: { pct: 100 } } } } },

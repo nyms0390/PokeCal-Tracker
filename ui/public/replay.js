@@ -1,5 +1,6 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
-import { buildReplay, splitGames, hpText, hpLabel } from './replay-model.mjs';
+import { buildReplay, splitGames } from './replay-model.mjs';
+import { stepText, hpText, hpLabel } from './replay-text.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
 
@@ -15,9 +16,16 @@ const SVG = 'http://www.w3.org/2000/svg';
 const params = new URLSearchParams(location.search);
 let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer;
 
-function sprite(species) {
+// One picture element per side and species for the whole log: each step's cards take the same element, so
+// stepping never asks for the picture again. Per side, because both sides can field the same species, and
+// an element can only stand in one card.
+const sprites = new Map();
+function sprite(side, species) {
+  const key = `${side}.${species}`;
+  if (sprites.has(key)) return sprites.get(key);
   // The initial shows until the sprite has loaded, and stays if it can't be fetched.
   const box = el('span', { className: 'sprite', textContent: species.slice(0, 1) });
+  sprites.set(key, box);
   const id = log.pokemon[species]?.spriteId;
   if (!id) return box;
   const img = el('img', { alt: '' });
@@ -43,7 +51,7 @@ function monCard(mon, ref, focus) {
   const bar = el('div', { className: `hp${mon.hpUnread || unknown ? ' unread' : pct != null && pct <= 20 ? ' low' : pct != null && pct <= 50 ? ' mid' : ''}` }, el('div'));
   bar.firstChild.style.width = `${unknown ? 100 : Math.max(0, Math.min(100, pct ?? 0))}%`;
   const card = el('article', { className: `mon${mon.fainted ? ' fainted' : ''}${focus.actor === ref ? ' actor' : ''}${focus.targets.includes(ref) && focus.actor !== ref ? ' target' : ''}` },
-    el('div', { className: 'mon-top' }, sprite(mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: mon.species }), el('div', { className: 'mon-tags' }, ...tags))),
+    el('div', { className: 'mon-top' }, sprite(ref.split('.')[0], mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: mon.species }), el('div', { className: 'mon-tags' }, ...tags))),
     bar,
     el('div', { className: 'hp-text', textContent: hpLabel(mon) }));
   card.dataset.ref = ref;
@@ -53,12 +61,7 @@ function monCard(mon, ref, focus) {
 
 function drawArrow(focus) {
   const svg = $('[data-arrow]'), label = $('[data-move-label]'), stage = $('[data-stage]');
-  const head = document.createElementNS(SVG, 'marker');
-  for (const [k, v] of [['id', 'arrow-head'], ['viewBox', '0 0 10 10'], ['refX', '8'], ['refY', '5'], ['markerWidth', '5'], ['markerHeight', '5'], ['orient', 'auto']]) head.setAttribute(k, v);
-  const tip = document.createElementNS(SVG, 'path');
-  tip.setAttribute('d', 'M0 0 L10 5 L0 10 z');
-  head.append(tip);
-  svg.replaceChildren(head);
+  for (const line of svg.querySelectorAll('line')) line.remove(); // the arrowhead marker in replay.html stays
   label.hidden = true;
   if (!focus.move) return;
   const box = stage.getBoundingClientRect();
@@ -87,6 +90,16 @@ function drawArrow(focus) {
   label.hidden = false;
 }
 
+// Marks a row of buttons against the current position: those before it are done, the one at it is current.
+function mark(selector, current, ariaCurrent) {
+  for (const b of document.querySelectorAll(selector)) {
+    const i = Number(b.dataset.index);
+    b.classList.toggle('done', i < current);
+    if (i === current) b.setAttribute('aria-current', ariaCurrent); else b.removeAttribute('aria-current');
+  }
+}
+
+let shown = {}; // what the step list and the turn ticks were last built for
 function render() {
   const step = replay.steps[at];
   const state = step.state;
@@ -99,28 +112,37 @@ function render() {
     ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: `${x}: ${s === 'you' ? 'yours' : 'theirs'}` }))),
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
-  $('[data-message]').textContent = step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || step.text;
+  $('[data-message]').textContent = step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || stepText(step);
   const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
 
   const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
   $('[data-steps-title]').textContent = step.turn ? `Turn ${step.turn}` : 'Before turn 1';
   $('[data-steps-count]').textContent = `${inTurn.indexOf(step) + 1} / ${inTurn.length}`;
-  $('[data-steps]').replaceChildren(...inTurn.map((s) => {
-    const b = el('button', { type: 'button', className: `step${s.index < at ? ' done' : ''}` }, el('span', { className: 'time', textContent: clock(s.event.t) }), el('span', { textContent: s.text }));
-    if (s.index === at) b.setAttribute('aria-current', 'step');
-    b.addEventListener('click', () => go(s.index));
-    return el('li', {}, b);
-  }));
+  // The step list is built once per turn and the turn ticks once per game; a step only moves the marks.
+  // A clicked step or tick gives up focus, so Space goes on playing and pausing afterwards.
+  if (shown.replay !== replay) {
+    $('[data-turns]').replaceChildren(...replay.turns.map(({ index, n }) => {
+      const b = el('button', { type: 'button', className: 'turn-tick', textContent: index ? `T${n}` : 'Start' });
+      b.setAttribute('aria-label', index ? `Turn ${n}` : 'Before turn 1');
+      b.dataset.index = index;
+      b.addEventListener('click', () => { b.blur(); go(replay.steps.findIndex((s) => s.turnIndex === index)); });
+      return b;
+    }));
+  }
+  if (shown.replay !== replay || shown.turnIndex !== step.turnIndex) {
+    $('[data-steps]').replaceChildren(...inTurn.map((s) => {
+      const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), el('span', { textContent: stepText(s) }));
+      b.dataset.index = s.index;
+      b.addEventListener('click', () => { b.blur(); go(s.index); });
+      return el('li', {}, b);
+    }));
+  }
+  shown = { replay, turnIndex: step.turnIndex };
+  mark('[data-steps] button', at, 'step');
+  mark('[data-turns] button', step.turnIndex, 'true');
   $('[data-steps] [aria-current]')?.scrollIntoView({ block: 'nearest' });
 
-  $('[data-turns]').replaceChildren(...replay.turns.map(({ index, n }) => {
-    const b = el('button', { type: 'button', className: `turn-tick${index < step.turnIndex ? ' done' : ''}`, textContent: index ? `T${n}` : 'Start' });
-    b.setAttribute('aria-label', index ? `Turn ${n}` : 'Before turn 1');
-    if (index === step.turnIndex) b.setAttribute('aria-current', 'true');
-    b.addEventListener('click', () => go(replay.steps.findIndex((s) => s.turnIndex === index)));
-    return b;
-  }));
   const play = $('[data-act="play"]');
   play.textContent = playing ? 'Pause' : at >= replay.steps.length - 1 ? 'Replay' : 'Play';
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
@@ -190,7 +212,7 @@ async function start() {
       const picker = $('[data-picker]');
       picker.hidden = false;
       picker.replaceChildren(...(logs.length
-        ? [el('h2', { textContent: 'Pick a turn log' }), el('div', { style: 'display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 12px' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.title })))]
+        ? [el('h2', { textContent: 'Pick a turn log' }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.title })))]
         : [el('p', { textContent: 'No turn logs yet.' }), el('a', { className: 'button', href: './', textContent: 'Import one' })]));
       return;
     }
