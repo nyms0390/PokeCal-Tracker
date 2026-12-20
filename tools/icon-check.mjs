@@ -30,7 +30,7 @@ for (const file of files) {
   for (const r of read) {
     if (!args.includes('--all') && r.slot.startsWith('preview') !== isPreview) continue;
     total++; sure += r.confident;
-    console.log(`  ${r.slot.padEnd(14)} ${r.confident ? `${r.species}${r.shiny ? ' (shiny)' : ''}` : `? (closest ${r.species})`}  score ${r.score}, ahead by ${r.margin}`);
+    console.log(`  ${r.slot.padEnd(14)} ${r.confident ? `${[r.species, ...r.alike].join(' or ')}${r.shiny ? ' (shiny)' : r.shiny == null ? ' (shiny or not)' : ''}` : `? (closest ${r.species})`}  score ${r.score}, ahead by ${r.margin}`);
   }
 }
 console.log(`${sure} of ${total} places read with confidence`);

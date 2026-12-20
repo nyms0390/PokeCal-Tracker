@@ -41,8 +41,10 @@ export function decodePNG(buf) {
   if (!width || !idat.length) throw new Error('not a PNG file');
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels, rows = new Uint8Array(stride * height);
+  if (raw.length < (stride + 1) * height) throw new Error('not a PNG file: the picture data is cut short');
   for (let y = 0; y < height; y++) {
     const ft = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
+    if (ft > 4) throw new Error('not a PNG file: unknown row filter');
     for (let x = 0; x < stride; x++) {
       const a = x >= channels ? rows[dst + x - channels] : 0, b = y ? rows[dst + x - stride] : 0, c = x >= channels && y ? rows[dst + x - stride - channels] : 0;
       let pred = 0;
@@ -69,7 +71,12 @@ const SEARCH = 16 / 72;
 // of a commentary video (2026-12-21, 56 icon places): 51 matches inside these limits, all right, scoring 9–24 and
 // 17 or more ahead of the next species. Outside them: three plates that were fading in (the right sprite at 27–29
 // on two, 40 on one) and two plates under a caption. A match counts when it is this close and this far ahead.
+// The same screenshots scaled: 52 at 854×480 and 1366×768, 51 at 1920×1080, 45 at 640×360 (too blurred for these
+// limits), none wrong at any size.
 const MAX_SCORE = 26, MIN_MARGIN = 6;
+// Two sprites closer than this to each other are one picture (some forms share their icon), and the normal and
+// shiny scores of a match must differ by this much for the colouring to be called.
+const SAME = 2;
 
 // Area average of an RGBA picture down to size×size: opaque pixels' colours and where they are.
 function shrink(s, size) {
@@ -88,10 +95,27 @@ function shrink(s, size) {
   return { idx: Uint16Array.from(idx), rgb: Uint8Array.from(rgb.map(Math.round)) };
 }
 
-// sprites: [{ species, shiny, width, height, data (RGBA) }]
+// Whether two shrunk sprites are the same picture: the same opaque pixels, and colours within SAME on average.
+function samePicture(a, b) {
+  if (a.idx.length !== b.idx.length || a.idx.some((v, i) => v !== b.idx[i])) return false;
+  let d = 0;
+  for (let i = 0; i < a.rgb.length; i++) d += Math.abs(a.rgb[i] - b.rgb[i]);
+  return d / a.rgb.length < SAME;
+}
+
+// sprites: [{ species, shiny, width, height, data (RGBA) }]. Each entry lists under `alike` the other species
+// whose sprite is the same picture: an icon can say no more than "one of these".
 export function buildLibrary(sprites) {
-  return sprites.map((s) => ({ species: s.species, shiny: Boolean(s.shiny), fine: shrink(s, FINE), coarse: shrink(s, COARSE) }))
+  const library = sprites.map((s) => ({ species: s.species, shiny: Boolean(s.shiny), fine: shrink(s, FINE), coarse: shrink(s, COARSE), alike: [] }))
     .filter((e) => e.fine.idx.length >= 40);
+  const bySize = new Map();
+  for (const e of library) bySize.set(e.fine.idx.length, [...(bySize.get(e.fine.idx.length) ?? []), e]);
+  for (const group of bySize.values()) {
+    for (const a of group) for (const b of group) {
+      if (a !== b && a.species !== b.species && !a.alike.includes(b.species) && samePicture(a.fine, b.fine)) a.alike.push(b.species);
+    }
+  }
+  return library;
 }
 
 // The library from the downloaded sprites. names: catalog names to look for (default: every file in the folder).
@@ -113,19 +137,24 @@ export function loadLibrary({ dir = iconsDir(), names } = {}) {
 }
 
 // ---------- matching ----------
-// The frame's square [x0, y0, side] (frame pixels, may reach past the edge) as an out×out RGB picture, area averaged.
+// The frame's square [x0, y0, side] (frame pixels, may reach past the edge, where the edge pixel repeats) as an
+// out×out RGB picture. Each output pixel is the area average of the frame pixels it covers, part pixels by their share.
 function sample(f, x0, y0, side, out) {
   const px = new Float32Array(out * out * 3), step = side / out;
-  const clampX = (x) => Math.max(0, Math.min(f.width - 1, x)), clampY = (y) => Math.max(0, Math.min(f.height - 1, y));
+  // For one axis: per output cell, the frame pixels it covers and how much of each.
+  const spans = (start, limit) => Array.from({ length: out }, (_, i) => {
+    const a = start + i * step, b = a + step, cells = [];
+    for (let u = Math.floor(a); u < b; u++) cells.push([Math.max(0, Math.min(limit - 1, u)), Math.min(b, u + 1) - Math.max(a, u)]);
+    return cells;
+  });
+  const xs = spans(x0, f.width), ys = spans(y0, f.height);
   for (let y = 0; y < out; y++) for (let x = 0; x < out; x++) {
-    const u0 = Math.floor(x0 + x * step), u1 = Math.max(u0 + 1, Math.floor(x0 + (x + 1) * step));
-    const v0 = Math.floor(y0 + y * step), v1 = Math.max(v0 + 1, Math.floor(y0 + (y + 1) * step));
-    let r = 0, g = 0, b = 0;
-    for (let v = v0; v < v1; v++) for (let u = u0; u < u1; u++) {
-      const p = (clampY(v) * f.width + clampX(u)) * 3;
-      r += f.data[p]; g += f.data[p + 1]; b += f.data[p + 2];
+    let r = 0, g = 0, b = 0, n = 0;
+    for (const [v, wy] of ys[y]) for (const [u, wx] of xs[x]) {
+      const p = (v * f.width + u) * 3, w = wx * wy;
+      r += f.data[p] * w; g += f.data[p + 1] * w; b += f.data[p + 2] * w; n += w;
     }
-    const n = (u1 - u0) * (v1 - v0), q = (y * out + x) * 3;
+    const q = (y * out + x) * 3;
     px[q] = r / n; px[q + 1] = g / n; px[q + 2] = b / n;
   }
   return px;
@@ -148,20 +177,22 @@ function fit(sprite, size, win, winSize) {
 }
 
 // f: { data (packed RGB), width, height }. box: [x, y, drawn], the icon's square as the screen draws it.
-// -> { species, shiny, score, margin, confident }: the best sprite, how close it is, and how far ahead of the best
-// sprite of another species.
+// -> { species, alike, shiny, score, margin, confident }: the best sprite, how close it is, and how far ahead of the
+// best sprite that is another picture. `alike` names the other species that share this picture (some forms do).
+// `shiny` is null when the normal and shiny sprites fit about equally.
 export function matchIcon(library, f, [x, y, drawn]) {
   const r = Math.round(drawn * SEARCH), side = drawn + 2 * r;
-  const pass = (key, size, entries) => {
-    const winSize = Math.round(size * side / drawn);
-    const win = sample(f, x - r, y - r, side, winSize);
-    return entries.map((e) => ({ e, score: fit(e[key], size, win, winSize) })).sort((a, b) => a.score - b.score);
-  };
-  const ranked = pass('fine', FINE, pass('coarse', COARSE, library).slice(0, KEEP).map((c) => c.e));
+  const window = (size) => { const winSize = Math.round(size * side / drawn); return { win: sample(f, x - r, y - r, side, winSize), winSize }; };
+  const coarse = window(COARSE), fine = window(FINE);
+  const fineScore = (e) => fit(e.fine, FINE, fine.win, fine.winSize);
+  const kept = library.map((e) => ({ e, score: fit(e.coarse, COARSE, coarse.win, coarse.winSize) })).sort((a, b) => a.score - b.score).slice(0, KEEP);
+  const ranked = kept.map(({ e }) => ({ e, score: fineScore(e) })).sort((a, b) => a.score - b.score);
   const top = ranked[0];
-  const other = ranked.find((c) => c.e.species !== top.e.species);
+  const other = ranked.find((c) => c.e.species !== top.e.species && !top.e.alike.includes(c.e.species));
   const margin = other ? other.score - top.score : MAX_SCORE;
-  return { species: top.e.species, shiny: top.e.shiny, score: +top.score.toFixed(1), margin: +margin.toFixed(1),
+  const twin = library.find((e) => e.species === top.e.species && e.shiny !== top.e.shiny);
+  const shiny = !twin || fineScore(twin) - top.score >= SAME ? top.e.shiny : null;
+  return { species: top.e.species, alike: top.e.alike, shiny, score: +top.score.toFixed(1), margin: +margin.toFixed(1),
     confident: top.score <= MAX_SCORE && margin >= MIN_MARGIN };
 }
 

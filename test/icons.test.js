@@ -98,6 +98,87 @@ test('an icon at the very edge of the frame is still read', () => {
   assert.equal(matchIcon(library, f, [0, 648, 72]).species, 'Mon2');
 });
 
+// The same sprite with every colour moved by `by`.
+const tinted = (s, by) => ({ ...s, data: s.data.map((v, i) => (i % 4 === 3 ? v : Math.max(0, Math.min(255, v + by)))) });
+
+test('layout places are the measured 720-line positions, scaled by the frame height', () => {
+  const at720 = slotBoxes(LAYOUTS['player-16x9'], 1280, 720), at1080 = slotBoxes(LAYOUTS['player-16x9'], 1920, 1080);
+  assert.deepEqual([at720.opp_left, at720.you_right, at720.preview_own_1, at720.preview_opp_6], [[728, 30, 72], [296, 618, 72], [331, 97, 72], [1079, 517, 72]]);
+  assert.deepEqual([at1080.opp_left, at1080.you_right, at1080.preview_opp_6], [[1092, 45, 108], [444, 927, 108], [1619, 776, 108]]);
+});
+
+test('an icon in the frame corner, partly past the edge, is still read with confidence', () => {
+  const f = frame(1280, 720, 9);
+  const s = sprite(100 + 2);
+  // The canvas starts 10 pixels left of the frame: only what is on screen gets drawn.
+  for (let y = 0; y < 72; y++) for (let x = 10; x < 72; x++) {
+    const sp = (Math.floor(y * 120 / 72) * 120 + Math.floor(x * 120 / 72)) * 4;
+    if (s.data[sp + 3] >= 128) f.data.set(s.data.subarray(sp, sp + 3), (y * 1280 + x - 10) * 3);
+  }
+  const m = matchIcon(library, f, [0, 0, 72]);
+  assert.deepEqual([m.species, m.confident], ['Mon2', true]);
+});
+
+test('with nothing to compare against, a poor fit alone is not a match', () => {
+  const alone = buildLibrary([{ species: 'Solo', shiny: false, ...sprite(500) }]);
+  assert.equal(matchIcon(alone, frame(1280, 720, 5), [728, 30, 72]).confident, false);
+  const f = frame(1280, 720, 5);
+  draw(f, sprite(500), 728, 30, 72);
+  assert.equal(matchIcon(alone, f, [728, 30, 72]).confident, true);
+});
+
+test('two species whose sprites differ only a little are not told apart', () => {
+  const close = buildLibrary([{ species: 'A', shiny: false, ...sprite(600) }, { species: 'B', shiny: false, ...tinted(sprite(600), 6) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
+  const f = frame(1280, 720, 11);
+  draw(f, sprite(600), 728, 30, 72);
+  const m = matchIcon(close, f, [728, 30, 72]);
+  assert.ok(['A', 'B'].includes(m.species));
+  assert.ok(m.score < 15 && m.margin < 6, `score ${m.score}, margin ${m.margin}`);
+  assert.equal(m.confident, false);
+});
+
+test('species that share one picture are read as "one of these"', () => {
+  const twins = buildLibrary([{ species: 'Curly', shiny: false, ...sprite(700) }, { species: 'Droopy', shiny: false, ...sprite(700) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
+  const f = frame(1280, 720, 12);
+  draw(f, sprite(700), 296, 618, 72);
+  const m = matchIcon(twins, f, [296, 618, 72]);
+  assert.deepEqual([[m.species, ...m.alike].sort(), m.confident], [['Curly', 'Droopy'], true]);
+});
+
+test('two near-equal sprites of one species do not make it uncertain, but the colouring is left open', () => {
+  const forms = buildLibrary([{ species: 'Twice', shiny: false, ...sprite(800) }, { species: 'Twice', shiny: true, ...tinted(sprite(800), 2) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
+  const f = frame(1280, 720, 13);
+  draw(f, sprite(800), 296, 618, 72);
+  const m = matchIcon(forms, f, [296, 618, 72]);
+  assert.deepEqual([m.species, m.confident, m.shiny], ['Twice', true, null]);
+});
+
+// Two sprites with the same outline, each a mosaic of fine pixels: every 2×2 block (one coarse pixel) holds two red
+// and two blue in an order of its own. Averaged to the coarse size they are the same picture, so only the fine pass
+// can tell them apart.
+function mosaic(seed) {
+  const r = rng(seed), size = 120, data = new Uint8Array(size * size * 4), order = new Map();
+  const red = (fx, fy) => {
+    const block = `${fx >> 1},${fy >> 1}`;
+    if (!order.has(block)) order.set(block, [[1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [0, 1, 1, 0], [0, 1, 0, 1], [0, 0, 1, 1]][Math.floor(r() * 6)]);
+    return order.get(block)[(fy & 1) * 2 + (fx & 1)];
+  };
+  for (let y = 20; y < 100; y++) for (let x = 20; x < 100; x++) {
+    data.set(red(Math.floor(x * 36 / size), Math.floor(y * 36 / size)) ? [230, 60, 40, 255] : [40, 90, 230, 255], (y * size + x) * 4);
+  }
+  return { width: size, height: size, data };
+}
+
+test('sprites that look the same at the coarse size are settled by the fine pass', () => {
+  const lib = buildLibrary([{ species: 'MosaicA', shiny: false, ...mosaic(1) }, { species: 'MosaicB', shiny: false, ...mosaic(2) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
+  for (const [seed, want] of [[1, 'MosaicA'], [2, 'MosaicB']]) {
+    const f = frame(1280, 720, 14);
+    draw(f, mosaic(seed), 720, 22, 72); // 8 pixels off the expected place: a whole number of coarse pixels
+    const m = matchIcon(lib, f, [728, 30, 72]);
+    assert.deepEqual([m.species, m.confident], [want, true]);
+  }
+});
+
 test('sprite file names follow the Showdown form of the catalog name', () => {
   assert.deepEqual(['Pikachu', 'Raichu-Alola', 'Charizard-Mega-X', 'Mr. Rime', "Farfetch'd", 'Tapu Koko'].map(spriteId),
     ['pikachu', 'raichu-alola', 'charizard-mega-x', 'mr-rime', 'farfetchd', 'tapu-koko']);
@@ -138,4 +219,7 @@ test('a sprite PNG decodes to the same pixels, whatever row filters it was saved
     assert.ok(Buffer.from(got.data).equals(Buffer.from(s.data)));
   }
   assert.throws(() => decodePNG(Buffer.from('not a png at all')), /not a PNG/);
+  // A header that promises more pixels than the data holds.
+  assert.throws(() => decodePNG(png(120, 2, s.data.subarray(0, 120 * 2 * 4), () => 0).fill(0, 16, 24).fill(120, 19, 20).fill(120, 23, 24)), /cut short|not a PNG/);
+  assert.throws(() => decodePNG(png(4, 1, s.data.subarray(0, 16), () => 7)), /unknown row filter/);
 });
