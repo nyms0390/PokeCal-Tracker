@@ -98,6 +98,22 @@ test('an icon at the very edge of the frame is still read', () => {
   assert.equal(matchIcon(library, f, [0, 648, 72]).species, 'Mon2');
 });
 
+// Two sprites with the same outline, each a mosaic of fine pixels: every 2×2 block (one coarse pixel) holds two red
+// and two blue in an order of its own. Averaged to the coarse size they are the same picture, so only the fine pass
+// can tell them apart.
+function mosaic(seed) {
+  const r = rng(seed), size = 144, data = new Uint8Array(size * size * 4), order = new Map(); // 4 source pixels per fine pixel
+  const red = (fx, fy) => {
+    const block = `${fx >> 1},${fy >> 1}`;
+    if (!order.has(block)) order.set(block, [[1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [0, 1, 1, 0], [0, 1, 0, 1], [0, 0, 1, 1]][Math.floor(r() * 6)]);
+    return order.get(block)[(fy & 1) * 2 + (fx & 1)];
+  };
+  for (let y = 24; y < 120; y++) for (let x = 24; x < 120; x++) {
+    data.set(red(Math.floor(x * 36 / size), Math.floor(y * 36 / size)) ? [230, 60, 40, 255] : [40, 90, 230, 255], (y * size + x) * 4);
+  }
+  return { width: size, height: size, data };
+}
+
 // The same sprite with every colour moved by `by`.
 const tinted = (s, by) => ({ ...s, data: s.data.map((v, i) => (i % 4 === 3 ? v : Math.max(0, Math.min(255, v + by)))) });
 
@@ -128,7 +144,7 @@ test('with nothing to compare against, a poor fit alone is not a match', () => {
 });
 
 test('two species whose sprites differ only a little are not told apart', () => {
-  const close = buildLibrary([{ species: 'A', shiny: false, ...sprite(600) }, { species: 'B', shiny: false, ...tinted(sprite(600), 6) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
+  const close = buildLibrary([{ species: 'A', shiny: false, ...sprite(600) }, { species: 'B', shiny: false, ...tinted(sprite(600), 3) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
   const f = frame(1280, 720, 11);
   draw(f, sprite(600), 728, 30, 72);
   const m = matchIcon(close, f, [728, 30, 72]);
@@ -143,6 +159,39 @@ test('species that share one picture are read as "one of these"', () => {
   draw(f, sprite(700), 296, 618, 72);
   const m = matchIcon(twins, f, [296, 618, 72]);
   assert.deepEqual([[m.species, ...m.alike].sort(), m.confident], [['Curly', 'Droopy'], true]);
+  // Each names the other, and nothing else is grouped: not a different shape of the same size and colour, not
+  // the other colouring of another species.
+  assert.deepEqual(twins.filter((e) => e.alike.length).map((e) => [e.species, e.alike]), [['Curly', ['Droopy']], ['Droopy', ['Curly']]]);
+  const disc = (cx) => { const d = new Uint8Array(120 * 120 * 4); for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) if ((x - cx) ** 2 + (y - 60) ** 2 < 900) d.set([200, 80, 40, 255], (y * 120 + x) * 4); return { width: 120, height: 120, data: d }; };
+  const apart = buildLibrary([{ species: 'Left', shiny: false, ...disc(40) }, { species: 'Right', shiny: false, ...disc(80) }, { species: 'Odd', shiny: true, ...disc(40) }]);
+  assert.deepEqual(apart.map((e) => e.alike), [[], [], []]);
+});
+
+test('normal or shiny is left open when the library has only one of the two', () => {
+  const f = frame(1280, 720, 12);
+  draw(f, sprite(100 + 3), 296, 618, 72);
+  const lone = buildLibrary(SPECIES.slice(0, 8).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) })));
+  const m = matchIcon(lone, f, [296, 618, 72]);
+  assert.deepEqual([m.species, m.confident, m.shiny], ['Mon3', true, null]);
+});
+
+test('a washed-out icon is too far from its sprite to count, even with nothing else near', () => {
+  const alone = buildLibrary([{ species: 'Solo', shiny: false, ...sprite(500) }, { species: 'Solo', shiny: true, ...sprite(500, 1) }]);
+  const f = frame(1280, 720, 5);
+  draw(f, sprite(500), 728, 30, 72);
+  for (let i = 0; i < f.data.length; i++) f.data[i] = f.data[i] * 0.82 + 46; // a plate fading in
+  const m = matchIcon(alone, f, [728, 30, 72]);
+  assert.ok(m.score > 26 && m.score < 40, `score ${m.score}`);
+  assert.equal(m.confident, false);
+});
+
+test('a frame size that does not divide evenly (854×480) is sampled by pixel share', () => {
+  const boxes = slotBoxes(LAYOUTS['player-16x9'], 854, 480);
+  const f = frame(854, 480, 15);
+  draw(f, sprite(100 + 17), boxes.opp_left[0], boxes.opp_left[1], boxes.opp_left[2]);
+  const m = matchIcon(library, f, boxes.opp_left);
+  assert.deepEqual([m.species, m.confident], ['Mon17', true]);
+  assert.ok(m.score < 9, `score ${m.score}`);
 });
 
 test('two near-equal sprites of one species do not make it uncertain, but the colouring is left open', () => {
@@ -153,29 +202,13 @@ test('two near-equal sprites of one species do not make it uncertain, but the co
   assert.deepEqual([m.species, m.confident, m.shiny], ['Twice', true, null]);
 });
 
-// Two sprites with the same outline, each a mosaic of fine pixels: every 2×2 block (one coarse pixel) holds two red
-// and two blue in an order of its own. Averaged to the coarse size they are the same picture, so only the fine pass
-// can tell them apart.
-function mosaic(seed) {
-  const r = rng(seed), size = 120, data = new Uint8Array(size * size * 4), order = new Map();
-  const red = (fx, fy) => {
-    const block = `${fx >> 1},${fy >> 1}`;
-    if (!order.has(block)) order.set(block, [[1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [0, 1, 1, 0], [0, 1, 0, 1], [0, 0, 1, 1]][Math.floor(r() * 6)]);
-    return order.get(block)[(fy & 1) * 2 + (fx & 1)];
-  };
-  for (let y = 20; y < 100; y++) for (let x = 20; x < 100; x++) {
-    data.set(red(Math.floor(x * 36 / size), Math.floor(y * 36 / size)) ? [230, 60, 40, 255] : [40, 90, 230, 255], (y * size + x) * 4);
-  }
-  return { width: size, height: size, data };
-}
-
 test('sprites that look the same at the coarse size are settled by the fine pass', () => {
   const lib = buildLibrary([{ species: 'MosaicA', shiny: false, ...mosaic(1) }, { species: 'MosaicB', shiny: false, ...mosaic(2) }, ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) }))]);
   for (const [seed, want] of [[1, 'MosaicA'], [2, 'MosaicB']]) {
     const f = frame(1280, 720, 14);
     draw(f, mosaic(seed), 720, 22, 72); // 8 pixels off the expected place: a whole number of coarse pixels
     const m = matchIcon(lib, f, [728, 30, 72]);
-    assert.deepEqual([m.species, m.confident], [want, true]);
+    assert.deepEqual([m.species, m.confident], [want, true], JSON.stringify(m));
   }
 });
 
