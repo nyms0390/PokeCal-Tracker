@@ -20,6 +20,7 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
 | Live driver | `live.mjs` | Node; spawns `track.mjs --live` (`npm run live`) |
 | Review | `review.mjs` | portable Node, keep as is |
+| App | `ui/server.mjs` (local server, `npm start`), `ui/replay-model.mjs` (turn log to replay steps), `ui/public/` (Import and Replay pages) | step 1 of [docs/ui.md](docs/ui.md); follows PokéCal's `DESIGN.md` |
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
 | Fixtures | `fixtures/*/ocr.jsonl` (from the old Swift + Apple Vision reader, removed 2026-12-16) + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
 
@@ -47,7 +48,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 ## Rules
 
 - Work on a branch (no `claude/` in the name) and open a draft PR. The owner merges. Never push to `main`.
-- Recordings, frame dumps, `out*/` folders and downloaded model files stay out of git (`.gitignore`).
+- Recordings, frame dumps, `out*/` and `sessions/` folders and downloaded model files stay out of git (`.gitignore`).
 - Keep the parser, the turn-log format and `review.mjs` as they are unless the owner asks. Accuracy must not drop: score any reader change against the truth files (`npm run track -- <video> --truth …`) and, where there is no truth, against the Apple Vision results in `fixtures/` (`tools/reread.mjs`, `tools/log-diff.mjs`).
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.

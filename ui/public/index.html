@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import · PokéCal Tracker</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app">
+  <header class="app-header">
+    <a class="brand" href="./" translate="no">Poké<span>Cal</span><small>Tracker</small></a>
+    <nav class="page-nav" aria-label="Tracker pages">
+      <a class="active" href="./" aria-current="page">Import</a>
+      <a href="./replay.html">Replay</a>
+    </nav>
+  </header>
+  <main id="main">
+    <div style="display: flex; flex-direction: column; gap: 16px">
+      <div>
+        <h1>Import</h1>
+        <p class="intro">Any source in, a turn log out.</p>
+      </div>
+      <div class="sources">
+        <section class="card source" aria-labelledby="src-video">
+          <h2 id="src-video">Video file</h2>
+          <div class="drop" data-drop="video">Drop a recording or broadcast</div>
+          <form data-video-form style="display: flex; flex-direction: column; gap: 12px">
+            <label class="field">Or its path on this computer
+              <input type="text" name="path" placeholder="~/Videos/match.mp4" autocomplete="off" spellcheck="false">
+            </label>
+            <button type="submit">Read video</button>
+          </form>
+        </section>
+        <section class="card source" aria-labelledby="src-live">
+          <h2 id="src-live">Live capture</h2>
+          <p class="supporting">Not built yet. Use <code>npm run live</code>, then import its turn log.</p>
+          <button type="button" disabled>Start live</button>
+        </section>
+        <section class="card source" aria-labelledby="src-file">
+          <h2 id="src-file">Turn log or OCR file</h2>
+          <div class="drop" data-drop="file">Drop a saved file</div>
+          <input type="file" data-file-input accept=".jsonl,.json,.txt" class="visually-hidden" id="file-input">
+          <label class="button" for="file-input">Browse…</label>
+        </section>
+      </div>
+      <p class="status-line" role="status" data-status hidden></p>
+      <div data-jobs style="display: flex; flex-direction: column; gap: 16px"></div>
+      <section class="card" aria-labelledby="logs-title">
+        <div class="logs-head"><h2 id="logs-title">Turn logs</h2><span class="meta" data-count></span></div>
+        <div data-logs></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="./import.js"></script>
+</body>
+</html>

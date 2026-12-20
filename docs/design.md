@@ -85,5 +85,5 @@ Golisopod's HP, the weather turns and the timestamps are illustrative; the switc
 
 ## Open questions
 
-- How the tracker shows its results during play: a PokéCal page reading the capture through `getUserMedia`, or a native Mac window. A browser page needs OCR without adding a dependency to the app.
+- How the tracker shows its results during play (the tracker app with its Replay page is in [ui.md](ui.md); live assist over the video is planned there): a PokéCal page reading the capture through `getUserMedia`, or a native Mac window. A browser page needs OCR without adding a dependency to the app.
 - Sprite matching for the opponent's team preview: which sprite set and size match the game's art.

@@ -37,3 +37,14 @@ The owner had Muse audit the message templates against main-series battle text a
 ## One game splitter for every source (2026-12-18)
 
 After the fix for review finding R-20261218-02 (a one-sided double replacement split a game), the owner asked for the game split to be more general and redesigned. The profile flag `splitGames` is gone: iPad sessions, live captures and broadcasts use the same rule in `parse.mjs`. A leads line starts a new game only once the game before it is over: a result or forfeit line, a side with 4 fainted Pokémon, 60 s with no battle message or choose screen, or both sides sending out leads within 15 s after turns were played (unless each side has lost exactly two, both in the last turn: a double replacement on both sides). A game's frames run from 5 s before its leads (from just after the previous game's end when the source shows a team preview) to just after its last end line. All saved turn logs are unchanged. A game with no end line stops just after its last battle message, so result and menu screens don't add a turn. A fifth signal (all four HP plates full at the first choose screen after a leads line) was tried and removed at the owner's request: after a double-protect turn 1, all four can still be at full HP mid-game. Command-line `--split`/`--join` options were also tried and removed at the owner's request; fixing a split by hand is left to a review UI, planned separately. Known gap: an iPad session with its result lines missing merges its matches, because the iPad view shows only the opponent's leads line.
+
+## Tracker app: two pages, Import and Replay (2026-12-20)
+
+After PR 8's known gap (an iPad session whose result lines were missed merges its matches), the owner asked on 2026-12-18 for a UI to see and fix game splits, then widened it ("I need a UI system for every functionality, not just cmd") and had the `--split`/`--join` command-line options removed from PR 8. A first design with six screens (sessions, read, live, session, review, checks) was sketched and rejected on 2026-12-20 ("none of these are needed"). The owner's shape instead:
+
+- **Page 1, Import**: any kind of source in, a turn log out.
+- **Page 2, Replay**: the record rebuilt visually, with play, pause and stepping back, and an Edit button for corrections. Splitting and joining games by hand live here.
+- **Live mode**: assist information (Speed order, spread guessing, damage) drawn on top of the video source. Live capture starts from Import; the assist shows on the Replay page.
+- **Style**: aligned with PokéCal's design.
+
+The owner approved the sketches ("Seems reasonable. Let's build that."). A browser page served by a local Node script comes first; a desktop window around the same page was discussed and left open. Design and build state: [ui.md](ui.md).
