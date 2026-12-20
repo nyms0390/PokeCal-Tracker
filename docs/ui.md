@@ -31,7 +31,7 @@ Below the sources: videos being read (with Cancel) and the list of turn logs, ea
 
 `ui/replay-model.mjs` turns one game's events into steps, each holding the field after that event. The page and the tests import the same file. It keeps one record per Pokémon per side for the whole game; the field is two slots pointing at records and the bench is every record that has been on the field and is not in a slot, so a Pokémon cannot appear twice and what is known about it (HP, the not-read mark, status, item, ability, Mega form) stays with it while it is off the field.
 
-- The field shows both sides' active Pokémon with sprite, types, HP, status, stat stages and revealed item and ability, the field conditions, and the bench (Pokémon seen that are not on the field).
+- The field shows both sides' active Pokémon with sprite, types, HP, status, stat stages and revealed item and ability, the field conditions, and the bench (Pokémon seen that are not on the field, each with the HP it left with, or "fainted").
 - Each step highlights who acted and who was hit, draws the move between them with its effectiveness, and shows the message the game printed.
 - The turn's steps are listed beside the field; any step can be clicked.
 - Controls: back to start, step back, play or pause, step forward, speed (0.5× to 4×), and a bar of turns. Left and Right step, Space plays or pauses. A switch at the top picks the game.

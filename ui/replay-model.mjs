@@ -8,7 +8,7 @@
 //   { index, turn, turnIndex, event, text, focus, state }      turnIndex counts `turn` events (0 = before the first), so a
 //                                                             turn number that repeats in one game stays two turns
 //   state.active[side][slot] = { species, hp, hpUnread, status, fainted, mega, stages, item, ability } or null
-//   state.bench[side]        = [{ species, fainted }]   Pokémon seen on that side that are not on the field
+//   state.bench[side]        = [{ species, fainted, hp, hpUnread }]   Pokémon seen on that side that are not on the field
 //   focus = { actor: 'opp.right' | null, targets: ['you.left', …], move, effect, crit }   what to highlight
 //
 // What the log does not hold stays unknown instead of being guessed: an `hp` event whose `to` is null leaves
@@ -154,7 +154,7 @@ export function buildReplay(events, match = null) {
     active: Object.fromEntries(SIDES.map((side) => [side, Object.fromEntries(SLOTS.map((slot) => [slot, at(side, slot) ? view(at(side, slot)) : null]))])),
     bench: Object.fromEntries(SIDES.map((side) => [side, [...roster[side].entries()]
       .filter(([key, r]) => r.seen && !SLOTS.some((x) => slots[side][x] === key))
-      .map(([, r]) => ({ species: r.species, fainted: r.fainted, hp: clone(r.hp) }))])),
+      .map(([, r]) => ({ species: r.species, fainted: r.fainted, hp: clone(r.hp), hpUnread: r.hpUnread }))])),
   });
 
   // Events before the first choose screen (leads, Intimidate) need someone on the field. In a game seen from
@@ -227,4 +227,6 @@ export function buildReplay(events, match = null) {
   return { match, steps, turns: turns.filter((t) => used.has(t.index)), result };
 }
 
-export { hpText, baseOf };
+// The HP line of a Pokémon on the field or on the bench. A change that was not read keeps the last value and says so.
+const hpLabel = (mon) => (mon.hpUnread ? `${hpText(mon.hp)} → not read` : mon.hp == null ? 'HP not read' : mon.hp.pct == null && mon.hp.max == null ? `${mon.hp.cur} HP` : hpText(mon.hp));
+export { hpText, hpLabel, baseOf };

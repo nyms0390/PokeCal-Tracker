@@ -1,5 +1,5 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
-import { buildReplay, splitGames, hpText } from './replay-model.mjs';
+import { buildReplay, splitGames, hpText, hpLabel } from './replay-model.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
 
@@ -45,7 +45,7 @@ function monCard(mon, ref, focus) {
   const card = el('article', { className: `mon${mon.fainted ? ' fainted' : ''}${focus.actor === ref ? ' actor' : ''}${focus.targets.includes(ref) && focus.actor !== ref ? ' target' : ''}` },
     el('div', { className: 'mon-top' }, sprite(mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: mon.species }), el('div', { className: 'mon-tags' }, ...tags))),
     bar,
-    el('div', { className: 'hp-text', textContent: mon.hpUnread ? `${hpText(mon.hp)} → not read` : mon.hp == null ? 'HP not read' : mon.hp.pct == null && mon.hp.max == null ? `${mon.hp.cur} HP` : hpText(mon.hp) }));
+    el('div', { className: 'hp-text', textContent: hpLabel(mon) }));
   card.dataset.ref = ref;
   card.setAttribute('aria-label', `${mon.species}, ${mon.fainted ? 'fainted' : `HP ${hpText(mon.hp)}${mon.hpUnread ? ', new value not read' : ''}`}`);
   return card;
@@ -100,7 +100,7 @@ function render() {
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
   $('[data-message]').textContent = step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || step.text;
-  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species}${b.fainted ? ' · fainted' : ''}` })));
+  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
 
   const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);

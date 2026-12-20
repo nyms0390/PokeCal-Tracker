@@ -269,3 +269,27 @@ test('in a game seen from its start, events before the first choose screen show 
   assert.deepEqual([before.you.left.species, before.opp.left.species, before.opp.right.stages], ['Floette', 'Glimmora', { atk: -1 }]);
   assert.deepEqual(r.steps[1].state.active.opp.right.stages, { atk: -1 }, 'and the stage carries into turn 1');
 });
+
+test('a benched Pokémon keeps the HP it left with, and says when its last change was not read', async () => {
+  const { hpLabel } = await import('../ui/replay-model.mjs');
+  const r = buildReplay([
+    { type: 'match', schema: 1 },
+    { type: 'turn', n: 1, t: 1, active: { you: { left: { species: 'Incineroar', hp: { cur: 202, max: 202 } }, right: { species: 'Floette', hp: { cur: 149, max: 149 } } }, opp: { left: { species: 'Glimmora', hp: { pct: 100 } }, right: { species: 'Whimsicott', hp: { pct: 100 } } } } },
+    { type: 'hp', t: 2, side: 'you', slot: 'left', species: 'Incineroar', from: 202, to: 120, unit: 'hp' },
+    { type: 'hp', t: 3, side: 'opp', slot: 'left', species: 'Glimmora', from: 100, to: null, unit: 'pct' },
+    { type: 'switch', t: 4, side: 'you', slot: 'left', out: 'Incineroar', in: 'Sneasler' },
+    { type: 'switch', t: 5, side: 'opp', slot: 'left', out: 'Glimmora', in: 'Garchomp' },
+    { type: 'faint', t: 6, side: 'you', slot: 'right', species: 'Floette' },
+    { type: 'switch', t: 7, side: 'you', slot: 'right', out: 'Floette', in: 'Kingambit' },
+  ]);
+  const end = r.steps.at(-1).state.bench;
+  const [inc, flo] = ['Incineroar', 'Floette'].map((n) => end.you.find((b) => b.species === n));
+  const glim = end.opp.find((b) => b.species === 'Glimmora');
+  assert.deepEqual([inc.hp, inc.hpUnread], [{ cur: 120, max: 202 }, false]);
+  assert.equal(hpLabel(inc), '120 / 202');
+  assert.equal(glim.hpUnread, true);
+  assert.equal(hpLabel(glim), '100% → not read');
+  assert.equal(flo.fainted, true);
+  assert.equal(hpLabel({ hp: null, hpUnread: false }), 'HP not read');
+  assert.equal(hpLabel({ hp: { cur: 57, max: null }, hpUnread: false }), '57 HP');
+});
