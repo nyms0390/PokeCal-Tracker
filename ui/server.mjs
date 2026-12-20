@@ -7,7 +7,7 @@
 // No dependencies beyond Node's built-in modules.
 import { createServer as httpServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
@@ -26,6 +26,20 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/edit.js': 'public/edit.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
+
+// The screens the reader knows (profiles/<name>.json): which game screen and language a video shows.
+const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
+  const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
+  // Named by its file, which is what the reader's --profile looks up.
+  return { name: f.replace(/\.json$/, ''), language: p.language ?? null, aspect: p.aspect ?? null };
+});
+// The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
+function askedProfile(value) {
+  if (value == null || value === '' || value === 'auto') return null;
+  const names = profiles().map((p) => p.name);
+  if (!names.includes(value)) throw new HttpError(400, `There is no screen called "${String(value).slice(0, 40)}". The reader knows: ${names.join(', ')}.`);
+  return value;
+}
 
 const decodeId = (raw) => { try { return decodeURIComponent(raw); } catch { throw new HttpError(404, 'No such turn log.'); } };
 
@@ -72,9 +86,20 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     const m = sessions.meta(id);
     const job = jobs.view(id);
     if (job) return { ...m, message: null, ...job };
-    if (sessions.hasLog(id)) return { ...m, state: 'done', message: null, games: sessions.games(id), edited: sessions.edited(id) };
+    if (sessions.hasLog(id)) {
+      const games = sessions.games(id);
+      return { ...m, state: 'done', message: null, games, edited: sessions.edited(id), ...(m.source?.kind === 'video' && !games.length ? { hint: emptyHint(id, m) } : {}) };
+    }
     // No job and no turn log: the reader failed, or the app was stopped before this one finished.
     return { ...m, state: 'failed', message: m.error ?? 'Stopped before it finished.' };
+  }
+
+  // Why a video that was read to the end shows no battle: most often it was read as the wrong screen.
+  function emptyHint(id, m) {
+    const readAs = sessions.readAs(id);
+    if (!readAs) return 'No battle text was read.';
+    const others = profiles().map((p) => p.name).filter((n) => n !== readAs);
+    return `No battle text was read. It was read as ${readAs}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the video shows another screen or language, read it again as ${others.join(' or ')}.` : ''}`;
   }
 
   const list = () => sessions.ids()
@@ -105,25 +130,27 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     return status(m.id);
   }
 
-  function importVideo(path) {
+  function importVideo(path, profileName) {
+    const profile = askedProfile(profileName);
     const file = resolve(String(path ?? '').replace(/^~(?=$|[\\/])/, homedir()));
     if (!path || !existsSync(file) || !statSync(file).isFile()) throw new HttpError(400, `No file at ${file}.`);
-    const m = sessions.create(basename(file, extname(file)), { kind: 'video', name: basename(file), path: file });
-    jobs.read(m, file);
+    const m = sessions.create(basename(file, extname(file)), { kind: 'video', name: basename(file), path: file, ...(profile ? { profile } : {}) });
+    jobs.read(m, file, profile);
     return status(m.id);
   }
 
   // A video dropped on the page: the browser can't tell the server where the file is, so it sends the bytes
   // and the copy is kept in the session folder (out of git, like every session).
-  async function importVideoUpload(name, req) {
+  async function importVideoUpload(name, profileName, req) {
+    const profile = askedProfile(profileName);
     const clean = basename(String(name)).replace(/[^\w.\- ()]/g, '_') || 'video';
-    const m = sessions.create(basename(clean, extname(clean)), { kind: 'video', name: clean, uploaded: true });
+    const m = sessions.create(basename(clean, extname(clean)), { kind: 'video', name: clean, uploaded: true, ...(profile ? { profile } : {}) });
     const file = sessions.file(m.id, `source${extname(clean).toLowerCase() || '.mp4'}`);
     try { await jobs.copy(m.id, req, file); } catch (e) {
       sessions.remove(m.id);
       throw e;
     }
-    jobs.read(m, file);
+    jobs.read(m, file, profile);
     return status(m.id);
   }
 
@@ -167,6 +194,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     if (req.method === 'GET' && STATIC[p]) return { file: join(here, STATIC[p]) };
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
     if (req.method === 'GET' && p === '/api/limits') return { json: { maxUploadBytes } };
+    if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
     if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
@@ -187,9 +215,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     if (req.method === 'POST' && p === '/api/import/video') {
       let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
       if (typeof data?.path !== 'string') throw new HttpError(400, 'Expected JSON with a "path".');
-      return { json: importVideo(data.path), status: 201 };
+      return { json: importVideo(data.path, data.profile), status: 201 };
     }
-    if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', req), status: 201 };
+    if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('profile'), req), status: 201 };
     throw new HttpError(404, 'Not found.');
   }
 
