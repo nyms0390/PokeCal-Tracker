@@ -11,7 +11,7 @@
 //       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
 //       choose.labelRegex; the template is the mean feature of the choose samples, the threshold halfway between.
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
-// (ONNX Runtime threads, default 2), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // A profile with "sheet": true also reads open team sheets (reader/sheet.mjs) into a line's `sheet` field.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -23,6 +23,7 @@ import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
+import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
 import { spawnSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
@@ -108,6 +109,29 @@ const widen = +opt('--widen', P.reader?.widen ?? 1);
 rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
 log(`track: profile ${P.name}, model ${files.model.split(/[\\/]/).pop()}, widen ${widen}`);
 
+// ---------- Pokémon icons ----------
+// A profile that says where the game draws its Pokémon icons (`icons`: a layout of reader/icons.mjs) gets them
+// matched on the samples that read the plates or the team select list. The sprites are downloaded on first use,
+// like the models; without them (offline, --no-icons) the reader works as before and writes no icons.
+let iconLibrary = null;
+const iconLayout = P.icons ? LAYOUTS[P.icons] : null;
+if (P.icons && !iconLayout) { log(`track: profile ${P.name} names an unknown icon layout "${P.icons}"`); process.exit(1); }
+if (iconLayout && !noOcr && !has('--no-icons') && !opt('--learn-choose-video')) {
+  try {
+    const { loadLexicon } = await import('./lexicon.mjs');
+    const names = loadLexicon().allPokemon.map((p) => p.name);
+    // A download that was cut off leaves part of the library: finish it before matching against it.
+    if (!iconsComplete(names)) {
+      log(`track: downloading the Pokémon icons to ${iconsDir()} (first use, or the catalog or sprite set changed)`);
+      await fetchIcons(names, { log });
+    }
+    iconLibrary = loadLibrary({ names });
+    log(`track: ${iconLibrary.length} Pokémon icons from ${iconsDir()}`);
+  } catch (e) {
+    log(`track: reading without Pokémon icons (${e.message})`);
+  }
+}
+
 if (opt('--learn-choose-video')) {
   const prof = JSON.parse(readFileSync(P.path, 'utf8'));
   const rx = prof.choose?.labelRegex ? new RegExp(prof.choose.labelRegex, 'i') : null;
@@ -154,7 +178,7 @@ function sortKeys(o) {
 }
 out(live ? { profile: P.name, live: true, liveStart, window: liveWindow, reader: 'track.mjs' } : { profile: P.name });
 
-const stats = { samples: 0, choose: 0, reads: 0, lines: 0, ocrMs: 0, gateMs: 0, maxPending: 0, regions: {} };
+const stats = { samples: 0, choose: 0, reads: 0, lines: 0, ocrMs: 0, gateMs: 0, icons: 0, iconMs: 0, maxPending: 0, regions: {} };
 let pending = []; // in sample order: { line, done: Promise }
 const MAX_PENDING = +opt('--queue', 8);
 
@@ -238,6 +262,15 @@ try {
         if (!jobs.length && !s.choose) { pending.push({ line, ready: true, done: Promise.resolve(), jobs: 0 }); }
       }
     }
+    // Matching takes longer than a live sample's time slot, so a live run looks at the icons once per choose
+    // screen (its first plate read) and on team select reads; a file run looks on every plate read.
+    const iconTurn = !live || sampler.runReads <= 1;
+    if (iconLibrary && jobs.length && iconTurn) {
+      const g1 = performance.now();
+      const icons = readIcons(iconLibrary, iconLayout, f, jobs.map((j) => j[0]));
+      stats.iconMs += performance.now() - g1;
+      if (Object.keys(icons).length) { line.icons = icons; stats.icons += Object.keys(icons).length; }
+    }
     if (jobs.length) {
       // The preview name is read first so later preview_own reads can carry it and know a preview is up.
       const pn = jobs.find((j) => j[0] === 'preview_name');
@@ -270,7 +303,7 @@ const total = (performance.now() - loopStart) / 1000;
 const cpu = process.cpuUsage();
 const cpuS = (cpu.user + cpu.system) / 1e6;
 log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).toFixed(1)} per s), ${stats.choose} choose; ${stats.reads} reads, ${stats.lines} lines; `
-  + `gates ${(stats.gateMs / 1000).toFixed(1)} s, OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
+  + `gates ${(stats.gateMs / 1000).toFixed(1)} s, ${iconLibrary ? `${stats.icons} icons in ${(stats.iconMs / 1000).toFixed(1)} s, ` : ''}OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
 await rec?.release();

@@ -15,10 +15,10 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Part | Files | Status |
 | --- | --- | --- |
 | Portable reader | `track.mjs`, `reader/` (ffmpeg source, gates ported from fasttrack, line splitting, PP-OCRv6 recogniser on ONNX Runtime, model download) | Windows, Linux, macOS |
-| Icon matcher | `reader/icons.mjs` (which Pokémon a plate or team select icon shows; sprites downloaded by `npm run icons`), `tools/icon-check.mjs` (what it reads from still frames) | measured on stills; not yet called by `track.mjs` |
+| Icon matcher | `reader/icons.mjs` (which Pokémon a plate or team select icon shows; sprites downloaded by `npm run icons`), `tools/icon-check.mjs` (what it reads from still frames) | called by `track.mjs` for a profile with `"icons"` (only `player-zh`); measured on stills; two videos read by the reviewer (M-20261221-03) |
 | Team sheets | `reader/sheet.mjs` (finds and reads a broadcast's open team sheet), `team-sheet.mjs` (catalog names, pastes, which sheet is whose), `tools/sheet-check.mjs` (what it reads from still frames) | measured on 8 broadcast stills |
 | Reader checks | `tools/` (reread, gate-parity, reread-crops, conf-hist, lines-debug, log-diff) | compare against the Apple Vision runs |
-| Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`), `choose-signature.json` | portable data |
+| Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`, `player-zh`), `choose-signature.json` | portable data; `player-zh` comes from ten screenshots; its message boxes are scaled from the iPad's and were tried on two videos by the reviewer |
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
 | Live driver | `live.mjs` | Node; spawns `track.mjs --live` (`npm run live`) |
 | Review | `review.mjs` | portable Node, keep as is |
@@ -26,7 +26,7 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
 | Fixtures | `fixtures/*/ocr.jsonl` (from the old Swift + Apple Vision reader, removed 2026-12-16) + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
 
-The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t", "frame", "i", "choose", "regions": {"msg": [{"text", "conf", "x", "y"}], ...}}`, first line `{"profile": ...}`; a line may also carry `sheet` (a broadcast team sheet as read, see `reader/sheet.mjs`). The parser uses `text`, `x` and `y`; it ignores the numeric `conf`. The contract between parser and review is the turn log in docs/design.md. Neither format changes without the owner's OK.
+The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t", "frame", "i", "choose", "regions": {"msg": [{"text", "conf", "x", "y"}], ...}}`, first line `{"profile": ...}`. A line may also carry `"icons": {"opp_left": {"species", "shiny", "score", "margin", "alike"?}, ...}` (`alike`: the other species the picture could be; the parser does not use such an icon), the Pokémon the matcher read from the plate and team select icons (profiles with an icon layout only). A line may also carry `sheet` (a broadcast team sheet as read, see `reader/sheet.mjs`). The parser uses `text`, `x` and `y`; it ignores the numeric `conf`. The contract between parser and review is the turn log in docs/design.md. Neither format changes without the owner's OK.
 
 ## Commands
 

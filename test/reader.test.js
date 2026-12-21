@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { splitLines } from '../reader/lines.mjs';
-import { loadProfile, rect, Sampler } from '../reader/gates.mjs';
+import { loadProfile, pickProfile, rect, Sampler } from '../reader/gates.mjs';
 
 const profiles = fileURLToPath(new URL('../profiles/', import.meta.url));
 
@@ -33,7 +33,7 @@ test('splitLines returns nothing for an empty box', () => {
 });
 
 test('profiles load with their choose templates; boxes scale with the frame', () => {
-  for (const name of ['ipad-zh', 'broadcast-en']) {
+  for (const name of ['ipad-zh', 'broadcast-en', 'player-zh']) {
     const P = loadProfile(`${profiles}${name}.json`);
     assert.ok(P.signature.mean.length > 0 && P.signature.threshold > 0, name);
     assert.deepEqual(rect(P, { width: P.refW, height: P.refH }, P.msg), P.msg);
@@ -61,4 +61,12 @@ test('a message on screen is read once, after it appears', () => {
   msg.data.forEach((v, i) => { if (v === 30) msg.data[i] = 20; });
   const reads = [blank, msg, msg, msg, msg].map((f, i) => s.next(f, i / 4).jobs.map((j) => j[0]));
   assert.equal(reads.flat().filter((r) => r === 'msg').length, 1);
+});
+
+test('a 16:9 picture is still read as a broadcast unless the player view is asked for', () => {
+  assert.equal(pickProfile(profiles, 'auto', 16 / 9).name, 'broadcast-en');
+  assert.equal(pickProfile(profiles, undefined, 1.44).name, 'ipad-zh');
+  const P = pickProfile(profiles, 'player-zh', 16 / 9);
+  assert.deepEqual([P.name, P.icons, P.language], ['player-zh', 'player-16x9', 'zh-TW']);
+  assert.equal(loadProfile(`${profiles}broadcast-en.json`).icons, null);
 });

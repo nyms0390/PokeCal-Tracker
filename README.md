@@ -45,7 +45,7 @@ How it reads (all in `reader/`):
 
 Open team sheets (`reader/sheet.mjs`, `team-sheet.mjs`): on a broadcast, the reader reads the official team sheet panel whenever it is up and the parser turns it into a Showdown paste per player (species, item, ability, nature, moves; the sheet shows no stat points). The pastes go into each game's `match` line (`oppSheet`, and `yourTeam` for broadcasts), placed by the species each side used, and the review takes item, ability and nature from them. `node tools/sheet-check.mjs <frame.png> …` prints what it reads from still frames: on eight 1280×720 sheets from four events, 384 of 384 fields right, about 0.8 s per sheet.
 
-Pokémon icons (`reader/icons.mjs`): the game draws each Pokémon's icon on its HP plate and on the team select screen, whatever its nickname. `npm run icons` downloads the game's sprites (normal and shiny, about 14 MB, into the user cache folder; `POKECAL_ICONS=<dir>` overrides) and `node tools/icon-check.mjs <frame.png> …` prints what the matcher reads from still frames of the 16:9 player view. On ten 1280×720 screenshots it read 52 of 56 icon places, none wrong. The reader does not call it yet.
+Pokémon icons (`reader/icons.mjs`): the game draws each Pokémon's icon on its HP plate and on the team select screen, whatever its nickname. `npm run icons` downloads the game's sprites (normal and shiny, about 14 MB, into the user cache folder; `POKECAL_ICONS=<dir>` overrides) and `node tools/icon-check.mjs <frame.png> …` prints what the matcher reads from still frames of the 16:9 player view. On ten 1280×720 screenshots it read 52 of 56 icon places, none wrong. A profile with an icon layout (`"icons"`, so far only `player-zh`) has `track.mjs` write the icons it sees on the plates and the team select screen into `ocr.jsonl` (`icons` on a line; `--no-icons` turns it off; the sprites are downloaded on first use), and `parse.mjs` uses them to log a nicknamed Pokémon under its species and to fill `oppPreview` (first game of a recording only). `player-zh` (the Switch player view, zh-TW, 16:9; ask for it by name, a 16:9 picture is otherwise read as `broadcast-en`) was measured on ten screenshots; its message boxes are the iPad boxes scaled. The reviewer read two real player-view videos with it (M-20261221-03): 41 events from a 340 s span of one, with its four nicknames named by their icons, and 38 events from the other.
 
 Checks against the Apple Vision runs (`tools/`): `reread.mjs` re-reads exactly the samples Vision read (reader alone), `gate-parity.mjs` compares the frame picking, `reread-crops.mjs` reads the saved iPad frames, `conf-hist.mjs` and `lines-debug.mjs` help tune, `log-diff.mjs` compares two turn logs where there is no truth.
 
@@ -162,7 +162,7 @@ Turns 4–5 and the end (`成功戰勝了DeeObaweea！` → `winner: you`) are a
 
 ## Not done
 
-- Opponent team preview (sprite / type-icon matching): skipped, so `oppPreview` is `[]`.
+- Opponent team preview: `oppPreview` is `[]` for this iPad run; it is filled from the team select icons only for a profile with an icon layout (`player-zh`).
 - `oppSheet`, status conditions, Trick Room, Tailwind and screens: no messages for them in this video, so there are no templates.
 - `yourTeam` lists species + items only. Moves and abilities could be filled from the choose-screen move lists and the status screen (f0336), but that isn't done.
 
