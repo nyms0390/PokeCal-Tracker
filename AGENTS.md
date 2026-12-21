@@ -40,7 +40,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 
 ## Data
 
-- Trial data lives on the owner's Mac in `~/Documents/poke-cal-review-trial` (also the private repo `nyms0390/poke-cal-review-trial`, without videos). Videos exist only on the Mac, so anything that needs a video runs there (Remote Control).
+- Trial data lives on the owner's Mac in `~/Documents/poke-cal-review-trial` (also the private repo `nyms0390/poke-cal-review-trial`, without videos). Videos exist only on the Mac.
 - Broadcast: `floette/window2.ts` (2027 Gdańsk Regional Masters Top 8, 29 min, 720p60) holds the end of game 1 and all of games 2 and 3; this repo's `truth/floette-g2.json` and `floette-g3.json` are the hand-checked truth for games 2 and 3. `logger-trial/game2.mp4` and `game3.mp4` are cuts of the same games. The other files in `logger-trial/` are output of the proprietary logger app: don't read or use them.
 - iPad: the recording `1030_2005.mov` (8 min, 2360×1640, zh-TW), scored by the truth built into `compare.mjs` (turns 1–3).
 - `fixtures/live-1` and `live-2` were captured live: there is no video, only the OCR output.
