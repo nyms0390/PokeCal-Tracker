@@ -165,7 +165,8 @@ if (opt('--learn-choose-video')) {
 // Open team sheets (profiles with "sheet": true): read as text, a few times per showing (reader/sheet.mjs).
 const sheetGate = P.sheet ? new SheetGate() : null;
 // Your own team sheet ("teamScreen": true): each of its two tabs read the same way, a few times while it is open.
-const teamGate = P.teamScreen ? new SheetGate() : null;
+// While a tab stays open it is read again every 20 s, so the parser sees one visit to the menu (own-team.mjs).
+const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
 
 const sampler = new Sampler(P, {
   fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),

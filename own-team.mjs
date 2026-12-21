@@ -128,7 +128,9 @@ function setOf(lex, a, s) {
     if (top.length === 1 && best >= 5) nature = top[0];
     else if (!top.includes(arrows)) nature = null;
   }
+  if (s?.clash?.nature) nature = null;
   if (s && !nature) unsure.push('nature');
+  if (s?.clash?.sp && nature) unsure.push('sp');
   let sp = null;
   if (s && nature && p) {
     sp = {};
@@ -149,7 +151,7 @@ function setOf(lex, a, s) {
   return { species, ability: a.ability, item: a.item, moves: a.moves, nature, sp, unsure };
 }
 
-// Every read of the team sheet's tabs -> one team per 能力 showing, with the 狀態 showing nearest it.
+// Every read of the team sheet's tabs -> one team per visit to the menu that showed the 能力 tab.
 export function teamsFromReads(lex, reads) {
   // One visit to the team menu: reads (either tab) each within PAIR s of the one before. Its 能力 and 狀態 tabs are
   // one team. Each showing of a tab is voted on its own; where two showings of the visit settle a card's field
@@ -161,8 +163,10 @@ export function teamsFromReads(lex, reads) {
     if (last && r.t != null && last.t != null && r.t - last.t <= PAIR) { last.reads.push(r); last.t = r.t; }
     else visits.push({ t0: r.t ?? null, t: r.t ?? null, reads: [r] });
   }
-  // The one value the showings settled, or null when none did or they disagree.
-  const agreed = (vs) => { const set = [...new Set(vs.filter((v) => v != null))]; return set.length === 1 ? set[0] : null; };
+  // The one value the showings settled, null when none did, CLASH when they disagree.
+  const CLASH = Symbol('clash');
+  const agreed = (vs) => { const set = [...new Set(vs.filter((v) => v != null))]; return set.length === 1 ? set[0] : set.length ? CLASH : null; };
+  const plain = (v) => (v === CLASH ? null : v);
   const base = (x) => lex.allPokemon.find((p) => p.name === x.species)?.baseSpecies ?? x.species;
   return visits.flatMap((v) => {
     const shows = showings(v.reads);
@@ -170,15 +174,21 @@ export function teamsFromReads(lex, reads) {
     if (!ab.length) return [];
     const st = shows.filter((x) => x.tab === 'status').map(statusCards);
     const sets = [0, 1, 2, 3, 4, 5].map((i) => {
-      const card = {
-        species: agreed(ab.map((c) => c[i].species)), ability: agreed(ab.map((c) => c[i].ability)), item: agreed(ab.map((c) => c[i].item)),
-        moves: [0, 1, 2, 3].map((j) => agreed(ab.map((c) => c[i].moves[j]))),
-      };
-      const status = st.length ? {
-        stats: Object.fromEntries(STATS.map((k) => [k, { value: agreed(st.map((c) => c[i].stats[k].value)), sp: agreed(st.map((c) => c[i].stats[k].sp)) }])),
-        up: agreed(st.map((c) => c[i].up ?? 'none')), down: agreed(st.map((c) => c[i].down ?? 'none')),
-      } : null;
-      if (status) for (const k of ['up', 'down']) status[k] = status[k] === 'none' ? null : status[k];
+      const field = (pick) => plain(agreed(ab.map((c) => pick(c[i]))));
+      const card = { species: field((c) => c.species), ability: field((c) => c.ability), item: field((c) => c.item), moves: [0, 1, 2, 3].map((j) => field((c) => c.moves[j])) };
+      let status = null;
+      if (st.length) {
+        const stats = Object.fromEntries(STATS.map((k) => [k, { value: agreed(st.map((c) => c[i].stats[k].value)), sp: agreed(st.map((c) => c[i].stats[k].sp)) }]));
+        // No arrow is a reading too (a neutral nature): showings that differ in their arrows disagree on the nature.
+        const arrows = agreed(st.map((c) => `${c[i].up}/${c[i].down}`));
+        const [up, down] = arrows === CLASH ? [null, null] : arrows.split('/').map((x) => (x === 'null' ? null : x));
+        status = {
+          stats: Object.fromEntries(STATS.map((k) => [k, { value: plain(stats[k].value), sp: plain(stats[k].sp) }])),
+          up, down,
+          // A stat or stat point the showings disagree on is never worked out from another number.
+          clash: { sp: STATS.some((k) => stats[k].value === CLASH || stats[k].sp === CLASH), nature: arrows === CLASH },
+        };
+      }
       return setOf(lex, card, status);
     });
     // A team never holds a species twice: two cards read as one species are both in doubt.

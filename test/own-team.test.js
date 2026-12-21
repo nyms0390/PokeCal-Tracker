@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTeamTab, TEAM_SCREEN, teamTab } from '../reader/team-screen.mjs';
+import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
@@ -57,6 +58,13 @@ test('the nature is read from the arrows\' colours: pink after the raised stat, 
   const rec = { read: async (imgs) => imgs.map(() => ({ text: '' })) };
   const { mons } = await readTeamTab(rec, f, 'status');
   assert.deepEqual(mons.map((m) => [m.up, m.down]), [['spe', 'atk'], [null, null], [null, null], [null, null], ['spa', 'spe'], [null, null]]);
+});
+
+test('while a tab stays open it is read again every 20 s, so a long look keeps the menu visit going', () => {
+  const gate = new SheetGate({ keepAlive: 20 });
+  const read = [];
+  for (let t = 0; t <= 70; t += 0.25) if (gate.next('status', t)) read.push(t);
+  assert.deepEqual(read, [0.25, 2.25, 4.25, 24.25, 44.25, 64.25]);
 });
 
 // ---------- text to a paste ----------
@@ -227,6 +235,22 @@ test('one visit to the menu is one team: a field two showings read differently i
   assert.equal(later.length, 2);
   assert.equal(teamPaste(later[0]), FISKE);
   assert.ok(later[1].sets.every((x) => x.sp === null));
+});
+
+test('two 狀態 showings of a visit that disagree give no stat points or nature, even where one of them missed a number', () => {
+  // Charizard's HP stat point edited 0 -> 1 between showings; the second showing missed the HP value.
+  const edited = structuredClone(STATUS);
+  edited.mons[0].stats.hp = { value: '', sp: '1' };
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 4 }, { ...ABILITY, t: 10 }, { ...edited, t: 14 }]);
+  assert.ok(team.sets[0].unsure.includes('sp'));
+  assert.doesNotMatch(teamPaste(team).split('\n\n')[0], /SPs:/);
+  // Its nature edited Timid -> Mild between showings: no nature line either.
+  const mild = structuredClone(STATUS);
+  mild.mons[0].up = 'spa'; mild.mons[0].down = 'def';
+  mild.mons[0].stats.atk.value = ''; mild.mons[0].stats.def.value = ''; mild.mons[0].stats.spa.value = ''; mild.mons[0].stats.spe.value = '';
+  const [m] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 4 }, { ...ABILITY, t: 10 }, { ...mild, t: 14 }]);
+  assert.ok(m.sets[0].unsure.includes('nature'));
+  assert.doesNotMatch(teamPaste(m).split('\n\n')[0], /Nature|SPs:/);
 });
 
 test('flipping back to 能力 with one read tied is still the same sets, with the stat points', () => {
