@@ -306,14 +306,14 @@ test('when the plates are read, the reader writes the Pokémon each plate icon s
   assert.ok(icons.opp_left.score <= 26 && icons.opp_left.margin >= 6);
 });
 
-test('when the team select list is read, the twelve team select places are looked at and the plates are not', () => {
+test('when the team select list is read, the opponent\'s six places are looked at; the own six and the plates are not', () => {
   const f = frame(1280, 720, 12);
   draw(f, sprite(100 + 14), 331, 97 + 84 * 2, 72);
   draw(f, sprite(100 + 9), 1079, 97 + 84 * 5, 72);
   draw(f, sprite(100 + 3), 728, 30, 72);
   const icons = readIcons(library, L, f, ['preview_own']);
-  assert.deepEqual([icons.preview_own_3?.species, icons.preview_opp_6?.species], ['Mon14', 'Mon9']);
-  assert.ok(Object.keys(icons).every((k) => k.startsWith('preview_')), Object.keys(icons).join());
+  assert.equal(icons.preview_opp_6?.species, 'Mon9');
+  assert.ok(Object.keys(icons).every((k) => k.startsWith('preview_opp_')), Object.keys(icons).join());
 });
 
 test('a sample whose read has no plates and no team select looks at no icon', () => {
@@ -357,6 +357,16 @@ test('a sprite folder counts as whole only after a download ran to its end', asy
     let n = 0;
     globalThis.fetch = async (url) => (n++ ? { ok: false, status: 503, url } : { ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
     await assert.rejects(fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} }));
+    // A failure stops the whole download: with forty more names, the workers finish the file they are on and
+    // start no other, and nothing is still downloading once the call has failed.
+    let asked = 0;
+    const ok = async (url) => ({ ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
+    globalThis.fetch = async (url) => (asked++ === 0 ? { ok: false, status: 503, url } : ok(url));
+    await assert.rejects(fetchIcons(Array.from({ length: 40 }, (_, k) => `Mon${k}`), { dir, log: () => {} }));
+    const atFailure = asked;
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(asked, atFailure, 'no request after the download has failed');
+    assert.ok(asked <= 24, `${asked} requests`);
     assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), false);
     globalThis.fetch = async (url) => ({ ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
     await fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} });

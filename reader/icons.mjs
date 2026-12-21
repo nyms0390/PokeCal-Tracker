@@ -234,7 +234,7 @@ export function slotBoxes(layout, width, height) {
 
 // ---------- the reader's use ----------
 // What goes on a sample's ocr.jsonl line under `icons`. regions: the regions this sample reads. The four plate
-// icons are looked at when any plate is read (the reader reads them together), the team select's twelve when its list (preview_own) is read, so
+// icons are looked at when any plate is read (the reader reads them together), the opponent's six on the team select screen when its list (preview_own) is read, so
 // icons cost nothing on other samples. Only confident matches are written:
 // { opp_left: { species, shiny, score, margin, alike? }, … }; `alike` only when the picture is shared.
 // A live frame carries the game picture's place in the capture (cx, cy, cw, ch).
@@ -243,7 +243,8 @@ export function readIcons(library, layout, f, regions) {
   if (!plates && !preview) return {};
   const out = {};
   for (const [slot, [x, y, drawn]] of Object.entries(slotBoxes(layout, f.cw || f.width, f.ch || f.height))) {
-    if (!(slot.startsWith('preview_') ? preview : plates)) continue;
+    // The own six are not looked at: nothing reads them yet (the own team list is not parsed), and they are half the cost.
+    if (!(slot.startsWith('preview_') ? preview && slot.startsWith('preview_opp_') : plates)) continue;
     const m = matchIcon(library, f, [x + (f.cx || 0), y + (f.cy || 0), drawn]);
     if (m.confident) out[slot] = { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin, ...(m.alike.length ? { alike: m.alike } : {}) };
   }
@@ -282,8 +283,14 @@ export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process
       got++;
     }
   };
+  // One failure ends the download: the other workers stop at their next file and are waited for, so nothing is
+  // still writing or holding the process open when the caller carries on without icons.
   const queue = [...ids];
-  await Promise.all(Array.from({ length: 12 }, async () => { while (queue.length) await one(queue.shift()); }));
+  let failed = null;
+  await Promise.all(Array.from({ length: 12 }, async () => {
+    while (queue.length && !failed) { try { await one(queue.shift()); } catch (e) { failed ??= e; } }
+  }));
+  if (failed) throw failed;
   writeFileSync(join(dir, COMPLETE), `${stamp(names)}\n`);
   log(`icons in ${dir}: ${got} downloaded, ${had} already there, ${missing.length} catalog names have no sprite`);
   return { dir, got, had, missing };

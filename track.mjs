@@ -247,7 +247,10 @@ try {
       else if (!Object.keys(held.line.regions).length && !held.jobs && pending.includes(held)) pending.splice(pending.indexOf(held), 1);
       held.hold = false; held = null;
     }
-    if (iconLibrary && jobs.length) {
+    // Matching takes longer than a live sample's time slot, so a live run looks at the icons once per choose
+    // screen (its first plate read) and on team select reads; a file run looks on every plate read.
+    const iconTurn = !live || sampler.runReads <= 1;
+    if (iconLibrary && jobs.length && iconTurn) {
       const g1 = performance.now();
       const icons = readIcons(iconLibrary, iconLayout, f, jobs.map((j) => j[0]));
       stats.iconMs += performance.now() - g1;

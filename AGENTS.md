@@ -15,9 +15,9 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Part | Files | Status |
 | --- | --- | --- |
 | Portable reader | `track.mjs`, `reader/` (ffmpeg source, gates ported from fasttrack, line splitting, PP-OCRv6 recogniser on ONNX Runtime, model download) | Windows, Linux, macOS |
-| Icon matcher | `reader/icons.mjs` (which Pokémon a plate or team select icon shows; sprites downloaded by `npm run icons`), `tools/icon-check.mjs` (what it reads from still frames) | called by `track.mjs` for a profile with `"icons"` (only `player-zh`); measured on stills, no whole video yet |
+| Icon matcher | `reader/icons.mjs` (which Pokémon a plate or team select icon shows; sprites downloaded by `npm run icons`), `tools/icon-check.mjs` (what it reads from still frames) | called by `track.mjs` for a profile with `"icons"` (only `player-zh`); measured on stills; two videos read by the reviewer (M-20261221-03) |
 | Reader checks | `tools/` (reread, gate-parity, reread-crops, conf-hist, lines-debug, log-diff) | compare against the Apple Vision runs |
-| Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`, `player-zh`), `choose-signature.json` | portable data; `player-zh` comes from ten screenshots and its message boxes are unchecked |
+| Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`, `player-zh`), `choose-signature.json` | portable data; `player-zh` comes from ten screenshots; its message boxes are scaled from the iPad's and were tried on two videos by the reviewer |
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
 | Live driver | `live.mjs` | Node; spawns `track.mjs --live` (`npm run live`) |
 | Review | `review.mjs` | portable Node, keep as is |
