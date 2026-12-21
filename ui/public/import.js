@@ -38,7 +38,7 @@ function logRow(s) {
   return el('div', { className: 'log-row' },
     el('span', { className: 'title', textContent: s.title }),
     el('span', { className: 'muted', textContent: sourceText(s.source) }),
-    failed ? el('span', { className: 'status-line', textContent: s.message ?? 'Reading failed.' }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games)) : el('span', { className: 'muted', textContent: 'No battle found' }),
+    failed ? el('span', { className: 'status-line', textContent: s.message ?? 'Reading failed.' }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games)) : el('span', { className: 'muted', textContent: s.hint ?? 'No battle found' }),
     el('span', { className: 'muted', textContent: s.created ? day(s.created) : '' }),
     el('span', { className: 'actions' }, failed || !s.games?.length ? null : el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: 'Replay' }), remove));
 }
@@ -73,9 +73,14 @@ async function importFile(file) {
   } catch (e) { say(`${file.name}: ${e.message}`); }
 }
 
+// The screen chosen for the next video: a profile's name, or '' to let the reader pick.
+const profile = () => $('[data-profiles]').value;
+const LANGUAGE = { en: 'English', 'zh-TW': 'Traditional Chinese' };
+api('/api/profiles').then((all) => $('[data-profiles]').append(...all.map((p) => el('option', { value: p.name, textContent: `${p.name} (${LANGUAGE[p.language] ?? p.language ?? 'any language'})` }))), () => {});
+
 async function importVideoPath(path) {
   say('');
-  try { await api('/api/import/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) }); } catch (e) { say(e.message); }
+  try { await api('/api/import/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, profile: profile() }) }); } catch (e) { say(e.message); }
   refresh();
 }
 
@@ -87,7 +92,7 @@ async function importVideoFile(file) {
   } catch (e) { say(e.message); return; }
   say(`Copying ${file.name} to the tracker…`);
   setTimeout(refresh, SHOW_JOB_AFTER_MS);
-  try { await api(`/api/import/video-upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file }); say(''); } catch (e) { say(`${file.name}: ${e.message}`); }
+  try { await api(`/api/import/video-upload?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile())}`, { method: 'POST', body: file }); say(''); } catch (e) { say(`${file.name}: ${e.message}`); }
   refresh();
 }
 

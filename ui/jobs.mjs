@@ -90,8 +90,9 @@ export function createJobs({ sessions, maxUploadBytes }) {
     },
 
     // Reads a video into session `m` with the same script the command line uses (run-track.mjs). Returns at once.
-    read(m, videoFile) {
-      const job = start(m.id, 'running', script('run-track.mjs', [videoFile, sessions.dir(m.id)]));
+    // `profile` names the screen to read it as; without one the reader picks by the shape of the picture.
+    read(m, videoFile, profile) {
+      const job = start(m.id, 'running', script('run-track.mjs', [videoFile, sessions.dir(m.id), ...(profile ? ['--profile', profile] : [])]));
       execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', videoFile], (err, out) => { if (!err && +out > 0) job.duration = +out; });
       // Ends the job once: a cancelled one is being removed, a failed one keeps its reason in session.json.
       const finish = (error) => {

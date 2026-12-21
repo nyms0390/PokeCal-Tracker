@@ -304,3 +304,57 @@ test('the names the editor suggests come from the PokéCal catalog', async () =>
   assert.ok(Array.isArray(names) && names.length > 100);
   for (const n of ['Glimmora', 'Incineroar', 'Whimsicott']) assert.ok(names.includes(n), n);
 });
+
+test('the screens a video can be read as are listed, and one can be asked for by name', async () => {
+  const profiles = await (await fetch(`${base}/api/profiles`)).json();
+  assert.deepEqual(profiles.map((p) => [p.name, p.language]).sort(), [['broadcast-en', 'en'], ['ipad-zh', 'zh-TW']]);
+  for (const p of profiles) assert.ok(p.aspect > 1, p.name);
+
+  const clip = join(sessionsDir, '..', `pokecal-clip-${process.pid}.mp4`);
+  writeFileSync(clip, 'not a video');
+  try {
+    // A screen the app does not know is refused before anything is made.
+    const wrong = await post('/api/import/video', JSON.stringify({ path: clip, profile: '../../etc/passwd' }));
+    assert.equal(wrong.status, 400);
+    assert.match((await wrong.json()).error, /ipad-zh.*broadcast-en|broadcast-en.*ipad-zh/);
+    assert.equal((await post('/api/import/video-upload?name=clip.mp4&profile=nope', 'x')).status, 400);
+    assert.deepEqual(readdirSync(sessionsDir), []);
+    // A known one is kept with the session, so the list can say how the video was read.
+    const made = await (await post('/api/import/video', JSON.stringify({ path: clip, profile: 'ipad-zh' }))).json();
+    assert.equal(made.source.profile, 'ipad-zh');
+    await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+    const auto = await (await post('/api/import/video', JSON.stringify({ path: clip }))).json();
+    assert.equal('profile' in auto.source, false);
+    await fetch(`${base}/api/logs/${auto.id}`, { method: 'DELETE' });
+  } finally { rmSync(clip, { force: true }); }
+});
+
+test('a video that was read without finding a battle says which screen it was read as', async () => {
+  // What a finished reading leaves when no battle text matched: the reader's first line and a log with no steps.
+  const dir = join(sessionsDir, 'quiet');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'session.json'), JSON.stringify({ id: 'quiet', title: 'quiet', source: { kind: 'video', name: 'quiet.mp4' }, created: new Date().toISOString() }));
+  writeFileSync(join(dir, 'ocr.jsonl'), '{"profile":"broadcast-en"}\n{"t":0,"frame":0,"i":0,"regions":{}}\n');
+  writeFileSync(join(dir, 'turn-log.jsonl'), '{"type":"match","schema":1,"profile":"broadcast-en"}\n');
+  const s = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
+  assert.deepEqual([s.state, s.games], ['done', []]);
+  assert.match(s.hint, /read as broadcast-en.*picked from the shape of the picture/);
+  // Asked for by name: the hint says so instead.
+  writeFileSync(join(dir, 'session.json'), JSON.stringify({ id: 'quiet', title: 'quiet', source: { kind: 'video', name: 'quiet.mp4', profile: 'broadcast-en' }, created: new Date().toISOString() }));
+  const named = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
+  assert.match(named.hint, /read as broadcast-en, as asked/);
+  await fetch(`${base}/api/logs/quiet`, { method: 'DELETE' });
+  // A log with a battle in it has no hint.
+  const made = await (await post('/api/import/file?name=fine.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
+  assert.equal('hint' in made, false);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+});
+
+test('a correction interrupted before the log was replaced does not count as a correction', async () => {
+  const made = await (await post('/api/import/file?name=halfway.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
+  const dir = join(sessionsDir, made.id);
+  // What a crash between keeping the first version and replacing the log leaves behind.
+  writeFileSync(join(dir, 'turn-log.original.jsonl'), readFileSync(join(dir, 'turn-log.jsonl')));
+  assert.equal((await (await fetch(`${base}/api/logs/${made.id}`)).json()).edited, false);
+  await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
+});
