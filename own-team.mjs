@@ -33,8 +33,8 @@ const mode = (xs) => {
 // A name read close enough: exact or one off (match()'s 'sure' and 'likely').
 const near = (m) => m && m.conf !== 'unsure';
 
-// Reads of one tab showing: the same tab, each within SHOWING s of the one before.
-const SHOWING = 10;
+// Reads of one tab showing, within one visit to the menu: a run of reads of the same tab, with no read of the other
+// tab between them. A tab held open is read again every 20 s (track.mjs), and those reads join its vote.
 // One visit to the team menu: tab reads each within PAIR s of the one before (you flip between the two tabs).
 const PAIR = 60;
 
@@ -42,7 +42,7 @@ function showings(reads) {
   const out = [];
   for (const r of reads) {
     const last = out.at(-1);
-    if (last && last.tab === r.tab && r.t != null && last.t != null && r.t - last.t <= SHOWING) { last.reads.push(r); last.t = r.t; }
+    if (last && last.tab === r.tab) { last.reads.push(r); last.t = r.t; }
     else out.push({ tab: r.tab, t: r.t ?? null, t0: r.t ?? null, reads: [r] });
   }
   return out;

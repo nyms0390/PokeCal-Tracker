@@ -253,6 +253,15 @@ test('two 狀態 showings of a visit that disagree give no stat points or nature
   assert.doesNotMatch(teamPaste(m).split('\n\n')[0], /Nature|SPs:/);
 });
 
+test('a tab held open is one showing: a misread in one of its later reads is outvoted, not a clash', () => {
+  const off = structuredClone(STATUS);
+  off.mons[0].stats.spe.value = '168';
+  off.mons[0].up = null;
+  const held = [5, 7, 9, 29, 49, 69].map((t) => ({ ...(t === 49 ? off : STATUS), t }));
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, ...held, { ...ABILITY, t: 75 }]);
+  assert.deepEqual(teams.map(teamPaste), [FISKE]);
+});
+
 test('flipping back to 能力 with one read tied is still the same sets, with the stat points', () => {
   const misread = structuredClone(ABILITY);
   misread.mons[1].item = '文柚果';
