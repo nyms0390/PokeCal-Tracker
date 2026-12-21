@@ -3,7 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crc32, deflateSync } from 'node:zlib';
-import { buildLibrary, decodePNG, LAYOUTS, matchIcon, slotBoxes, spriteId } from '../reader/icons.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildLibrary, decodePNG, fetchIcons, LAYOUTS, loadLibrary, matchIcon, slotBoxes, spriteId } from '../reader/icons.mjs';
 
 // A small seeded generator, so every run draws the same pictures.
 function rng(seed) {
@@ -255,4 +258,34 @@ test('a sprite PNG decodes to the same pixels, whatever row filters it was saved
   // A header that promises more pixels than the data holds.
   assert.throws(() => decodePNG(png(120, 2, s.data.subarray(0, 120 * 2 * 4), () => 0).fill(0, 16, 24).fill(120, 19, 20).fill(120, 23, 24)), /cut short|not a PNG/);
   assert.throws(() => decodePNG(png(4, 1, s.data.subarray(0, 16), () => 7)), /unknown row filter/);
+});
+
+// M-20261221-02: a sprite file damaged on disk (a download cut off, a full disk).
+test('a damaged sprite in the cache is named when loading and replaced by the next download', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-icons-'));
+  const good = png(120, 120, sprite(900).data, () => 0);
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url) => { asked.push(String(url)); return { ok: true, status: 200, url, arrayBuffer: async () => good.buffer.slice(good.byteOffset, good.byteOffset + good.length) }; };
+  try {
+    mkdirSync(join(dir, 'shiny'), { recursive: true });
+    writeFileSync(join(dir, 'pikachu.png'), good.subarray(0, 60));
+    writeFileSync(join(dir, 'shiny', 'pikachu.png'), good);
+    assert.throws(() => loadLibrary({ dir }), (e) => e.message.includes(join(dir, 'pikachu.png')) && /node reader\/icons\.mjs fetch/.test(e.message));
+    const res = await fetchIcons(['Pikachu'], { dir, log: () => {} });
+    assert.deepEqual([res.got, res.had], [1, 1]);
+    assert.equal(asked.length, 1);
+    assert.ok(readFileSync(join(dir, 'pikachu.png')).equals(good));
+    assert.deepEqual(loadLibrary({ dir, names: ['Pikachu'] }).map((e) => [e.species, e.shiny]), [['Pikachu', false], ['Pikachu', true]]);
+  } finally {
+    globalThis.fetch = realFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// M-20261221-02: the frame is packed RGB, three bytes a pixel. Anything else is refused, not misread.
+test('a frame that is not packed RGB of the stated size is refused', () => {
+  const rgba = { width: 1280, height: 720, data: new Uint8Array(1280 * 720 * 4) };
+  assert.throws(() => matchIcon(library, rgba, [728, 30, 72]), /packed RGB.*1280×720/);
+  assert.throws(() => matchIcon(library, { width: 1280, height: 720 }, [728, 30, 72]), /packed RGB/);
 });

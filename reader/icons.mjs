@@ -137,7 +137,11 @@ export function loadLibrary({ dir = iconsDir(), names } = {}) {
     for (const file of readdirSync(folder).filter((f) => f.endsWith('.png')).sort()) {
       const id = file.slice(0, -4);
       if (want && !want.has(id)) continue;
-      sprites.push({ species: want?.get(id) ?? id, shiny, ...decodePNG(readFileSync(join(folder, file))) });
+      let picture;
+      try { picture = decodePNG(readFileSync(join(folder, file))); } catch (e) {
+        throw new Error(`${join(folder, file)} is damaged (${e.message}): run "node reader/icons.mjs fetch" to download it again`);
+      }
+      sprites.push({ species: want?.get(id) ?? id, shiny, ...picture });
     }
   }
   if (!sprites.length) throw new Error(`no icons in ${dir}: run "node reader/icons.mjs fetch" first`);
@@ -183,6 +187,9 @@ function fit(sprite, size, win, winSize) {
 // best sprite that is another picture. `alike` names the other species that share this picture (some forms do).
 // `shiny` is null when the normal and shiny sprites fit about equally, or the library has only one of the two.
 export function matchIcon(library, f, [x, y, drawn]) {
+  if (!f?.data || f.data.length !== f.width * f.height * 3) {
+    throw new Error(`matchIcon needs a frame of packed RGB bytes (3 per pixel): got ${f?.data?.length ?? 'no'} bytes for ${f?.width}×${f?.height}`);
+  }
   const r = Math.round(drawn * SEARCH), side = drawn + 2 * r;
   const window = (size) => { const winSize = Math.round(size * side / drawn); return { win: sample(f, x - r, y - r, side, winSize), winSize }; };
   const coarse = window(COARSE), fine = window(FINE);
@@ -224,7 +231,10 @@ export function slotBoxes(layout, width, height) {
 }
 
 // ---------- download ----------
-// Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped.
+const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
+
+// Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped, and
+// a file already there is kept unless it no longer decodes.
 export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process.stderr.write(`${s}\n`) } = {}) {
   mkdirSync(join(dir, 'shiny'), { recursive: true });
   const ids = [...new Set(names.map(spriteId))];
@@ -233,7 +243,7 @@ export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process
   const one = async (id) => {
     for (const sub of ['', 'shiny']) {
       const path = join(dir, sub, `${id}.png`);
-      if (existsSync(path)) { had++; continue; }
+      if (existsSync(path) && readable(path)) { had++; continue; }
       const res = await fetch(`${RAW}/${sub ? 'shiny/' : ''}${id}.png`);
       if (res.status === 404) { if (!sub) missing.push(id); return; }
       if (!res.ok) throw new Error(`${res.status} ${res.url}`);
