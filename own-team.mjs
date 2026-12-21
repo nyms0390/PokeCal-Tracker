@@ -22,10 +22,13 @@ const FIX = { 丫: 'Y', 喷: '噴', 带: '帶', 龙: '龍', 弹: '彈', 击: '�
 const clean = (s) => String(s ?? '').replace(/[丫喷带龙弹击护气]/g, (c) => FIX[c]).trim();
 const id = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
 const num = (s) => { const d = String(s ?? '').replace(/\D/g, ''); return d ? +d : null; };
+// The reading most reads agree on; a tie settles nothing (a short showing gives two reads, and the first is not
+// more likely right than the second).
 const mode = (xs) => {
   const n = new Map();
   for (const x of xs) if (x != null) n.set(x, (n.get(x) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const [first, second] = [...n].sort((a, b) => b[1] - a[1]);
+  return first && !(second && second[1] === first[1]) ? first[0] : null;
 };
 // A name read close enough: exact or one off (match()'s 'sure' and 'likely').
 const near = (m) => m && m.conf !== 'unsure';
@@ -138,7 +141,7 @@ function setOf(lex, a, s) {
       if (from.length === 1) sp[k] = from[0];
       else { sp[k] = read ?? 0; if (!unsure.includes('sp')) unsure.push('sp'); }
     }
-    if (Object.values(sp).reduce((x, y) => x + y, 0) > 66) unsure.push('sp');
+    if (Object.values(sp).reduce((x, y) => x + y, 0) > 66 && !unsure.includes('sp')) unsure.push('sp');
   }
   if (!a.ability) unsure.push('ability');
   if (!a.item) unsure.push('item');
@@ -149,12 +152,30 @@ function setOf(lex, a, s) {
 // Every read of the team sheet's tabs -> one team per 能力 showing, with the 狀態 showing nearest it.
 export function teamsFromReads(lex, reads) {
   const all = showings(reads);
-  const status = all.filter((x) => x.tab === 'status');
-  return all.filter((x) => x.tab === 'ability').map((a) => {
-    const near = status.filter((x) => a.t0 != null && x.t0 != null && Math.abs(x.t0 - a.t0) <= PAIR)
-      .sort((x, y) => Math.abs(x.t0 - a.t0) - Math.abs(y.t0 - a.t0))[0];
-    const st = near ? statusCards(near) : null;
-    return { t: a.t0, sets: abilityCards(lex, a).map((c, i) => setOf(lex, c, st?.[i] ?? null)) };
+  // Each 能力 showing is a team; showings of the same sets (flipping back, nothing changed) are one group.
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const groups = [];
+  const shown = all.filter((x) => x.tab === 'ability').map((a) => {
+    const cards = abilityCards(lex, a);
+    let g = groups.find((x) => same(x.cards, cards));
+    if (!g) groups.push(g = { cards, times: [] });
+    g.times.push(a.t0);
+    return { t: a.t0, cards, group: g };
+  });
+  // Each 狀態 showing goes with the group shown nearest it in time (within PAIR s); a showing takes the nearest of
+  // its group's. So a 狀態 showing never gives its stat points to sets that changed since.
+  const gap = (times, x) => Math.min(...times.filter((t) => t != null && x.t0 != null).map((t) => Math.abs(x.t0 - t)));
+  const status = all.filter((x) => x.tab === 'status').map((x) => ({
+    x, group: groups.filter((g) => gap(g.times, x) <= PAIR).sort((p, q) => gap(p.times, x) - gap(q.times, x))[0],
+  }));
+  const base = (x) => lex.allPokemon.find((p) => p.name === x.species)?.baseSpecies ?? x.species;
+  return shown.map((a) => {
+    const mine = status.filter((st) => st.group === a.group && gap([a.t], st.x) <= PAIR).sort((p, q) => gap([a.t], p.x) - gap([a.t], q.x))[0];
+    const st = mine ? statusCards(mine.x) : null;
+    const sets = a.cards.map((c, i) => setOf(lex, c, st?.[i] ?? null));
+    // A team never holds a species twice: two cards read as one species are both in doubt.
+    for (const x of sets) if (x.species && sets.filter((y) => y.species && base(y) === base(x)).length > 1 && !x.unsure.includes('species')) x.unsure.push('species');
+    return { t: a.t, sets };
   });
 }
 

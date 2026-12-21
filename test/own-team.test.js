@@ -199,6 +199,35 @@ test('forms the same in battle (Maushold, Tatsugiri, Sinistcha, Toxtricity) are 
   assert.ok(team.sets[5].unsure.includes('species'));
 });
 
+test('reads that tie on a field settle nothing: the field is left out, and the stat points with it', () => {
+  const bad = structuredClone(ABILITY);
+  bad.mons[1].item = '文柚果';
+  const [team] = teamsFromReads(lex, [{ ...bad, t: 0 }, { ...ABILITY, t: 2 }, { ...STATUS, t: 6 }]);
+  assert.equal(team.sets[1].item, null);
+  assert.doesNotMatch(teamPaste(team).split('\n\n')[1], /Sitrus Berry|Soft Sand|SPs:/);
+});
+
+test('a 狀態 showing goes with one team only: sets changed and shown again get no stat points from the old one', () => {
+  const changed = structuredClone(ABILITY);
+  changed.mons[1].item = '文柚果';
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...changed, t: 20 }]);
+  assert.equal(teams.length, 2);
+  assert.equal(teamPaste(teams[0]), FISKE);
+  assert.equal(teams[1].sets[1].item, 'Sitrus Berry');
+  assert.ok(teams[1].sets.every((x) => x.sp === null));
+  // Flipping back to 能力 with nothing changed: the same sets, still with their stat points.
+  const again = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...ABILITY, t: 20 }]);
+  assert.deepEqual(again.map(teamPaste), [FISKE, FISKE]);
+});
+
+test('two cards read as the same species are both left out (a team never holds one twice)', () => {
+  const twice = structuredClone(ABILITY);
+  twice.mons[0].species = '妙蛙花';
+  const [team] = teamsFromReads(lex, [{ ...twice, t: 0 }, { ...STATUS, t: 4 }]);
+  assert.ok(team.sets[0].unsure.includes('species') && team.sets[2].unsure.includes('species'));
+  assert.doesNotMatch(teamPaste(team), /Venusaur|Charizard/);
+});
+
 test('an ability read with glyphs missing is the one of the species\' own abilities that shares the most of them', () => {
   const ab = (text) => { const a = structuredClone(ABILITY); a.mons[1].ability = text; return teamsFromReads(lex, [{ ...a, t: 0 }])[0].sets[1]; };
   // 粗糙皮膚 (Rough Skin) as a 1080p and a 540p video read it; Garchomp's other ability is 沙隱 (Sand Veil).
