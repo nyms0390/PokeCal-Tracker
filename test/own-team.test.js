@@ -145,16 +145,39 @@ test('the two tabs read as text become a paste with exact stat points and nature
   assert.ok(teams[0].sets.every((s) => !s.unsure.length));
 });
 
-test('a stat point misread is taken from its stat when only one amount gives it; a misread stat leaves the line out', () => {
-  const misread = structuredClone(STATUS);
-  misread.mons[0].stats.spa.sp = '8';
-  const [fixed] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...misread, t: 4 }]);
-  assert.match(teamPaste(fixed), /Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nSPs: 1 Def \/ 32 SpA \/ 32 Spe\n/);
-  // 84 for 184: no stat point gives it, so the points are not known; the rest of the set still is.
-  misread.mons[1].stats.hp.value = '84';
-  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...misread, t: 4 }]);
-  assert.deepEqual(team.sets[1].unsure, ['sp']);
-  assert.match(teamPaste(team), /Garchomp @ Soft Sand\nAbility: Rough Skin\nLevel: 50\nJolly Nature\n- Earthquake/);
+test('a stat point that is unread is taken from its stat when only one amount gives it', () => {
+  const unread = structuredClone(STATUS);
+  unread.mons[0].stats.spa.sp = '';
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...unread, t: 4 }]);
+  assert.match(teamPaste(team), /Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nSPs: 1 Def \/ 32 SpA \/ 32 Spe\n/);
+});
+
+test('a stat and its stat point that disagree leave the stat points out, whichever of the two was misread', () => {
+  for (const [stat, field, text] of [['spa', 'sp', '8'], ['spe', 'value', '157'], ['hp', 'value', '84']]) {
+    const misread = structuredClone(STATUS);
+    misread.mons[0].stats[stat][field] = text;
+    const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...misread, t: 4 }]);
+    assert.deepEqual(team.sets[0].unsure, ['sp'], `${stat} ${field} ${text}`);
+    assert.match(teamPaste(team), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nTimid Nature\n- Heat Wave/);
+  }
+});
+
+test('forms the same in battle (Maushold, Tatsugiri, Sinistcha, Toxtricity) are named by the species; Rotom\'s are not', () => {
+  const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
+  const card = (sp, ab, item, moves) => ({ species: zh(lex.pokemon, sp), ability: zh(lex.abilities, ab), item: zh(lex.items, item), moves: moves.map((m) => zh(lex.moves, m)) });
+  const ability = { tab: 'ability', mons: [
+    card('Maushold', 'Friend Guard', 'Rocky Helmet', ['Follow Me', 'Protect', 'Helping Hand', 'Super Fang']),
+    card('Tatsugiri', 'Commander', 'Choice Scarf', ['Draco Meteor', 'Muddy Water', 'Icy Wind', 'Protect']),
+    card('Sinistcha', 'Hospitality', 'Sitrus Berry', ['Matcha Gotcha', 'Rage Powder', 'Trick Room', 'Life Dew']),
+    card('Toxtricity', 'Punk Rock', 'Choice Scarf', ['Overdrive', 'Sludge Bomb', 'Protect', 'Snarl']),
+    ABILITY.mons[1],
+    // Moves every Rotom learns: the form is not known.
+    { ...ABILITY.mons[3], moves: ['十萬伏特', '守住', '光牆', ''] },
+  ] };
+  const [team] = teamsFromReads(lex, [{ ...ability, t: 0 }]);
+  assert.deepEqual(team.sets.map((x) => x.species).slice(0, 5), ['Maushold', 'Tatsugiri', 'Sinistcha', 'Toxtricity', 'Garchomp']);
+  assert.deepEqual(team.sets.slice(0, 5).map((x) => x.unsure.includes('species')), [false, false, false, false, false]);
+  assert.ok(team.sets[5].unsure.includes('species'));
 });
 
 test('an ability read with glyphs missing is the one of the species\' own abilities that shares the most of them', () => {
@@ -242,6 +265,25 @@ test('a team sheet that does not hold the species you used stays off the game', 
     execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
     const saved = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'turn-log.jsonl'));
     assert.equal(readLog(out)[0].yourTeam, saved[0].yourTeam);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a team sheet opened again with changed sets replaces the earlier one for the games after it', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const changed = structuredClone(LADDER_STATUS);
+  changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
+  // Opened at the start, then again (Politoed's points changed) before the game's team preview at 12.25 s.
+  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 11], [changed, 11.05]]
+    .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
+  const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    assert.match(readLog(out)[0].yourTeam, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP \/ 8 Def \/ 24 SpA\n/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

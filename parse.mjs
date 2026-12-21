@@ -1359,22 +1359,26 @@ if (sheets.length) {
     if (own.opp) m.oppSheet = sheetPaste(own.opp);
   }
 }
-// Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened once at the start of a
-// recording or live run, it stands for every game whose own species it holds. It replaces a team preview's items
-// (it has them too), not a paste with stat points.
+// Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened at the start of a
+// recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
+// one stands for the games after it. It replaces a team preview's items (it has them too), not a paste with stat
+// points.
 const ownTeams = teamsFromReads(lex, rows.filter((r) => r.teamScreen).map((r) => ({ ...r.teamScreen, t: r.t })));
 if (ownTeams.length) {
   const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
   for (const r of results) {
     const m = r.events[0];
-    // A game the reader saw none of your Pokémon in (a cut recording): the team select's species stand in.
+    // A game the reader saw none of your Pokémon in (a cut recording): the team select's species stand in; with
+    // nothing read of your team at all, any sheet does.
     const used = usedIn(r).you;
     const preview = (m.yourTeam ?? '').split(/\n\s*\n/).map((b) => b.split(' @ ')[0].trim()).filter(Boolean);
     const seen = used.length ? used : preview;
-    // Nothing read of your team at all: the last team sheet opened before the next game starts.
-    const next = results[results.indexOf(r) + 1]?.events[0]?.t ?? Infinity;
-    const { you } = seen.length ? assignSheets(asSheets, { you: seen, opp: [] }, baseOf)
-      : { you: asSheets.filter((x) => (x.team.t ?? 0) < next).at(-1) ?? null };
+    const held = (x) => (seen.length ? assignSheets([x], { you: seen, opp: [] }, baseOf).you : x);
+    const fit = asSheets.filter(held);
+    // Of those, the last one opened before the game started, else the first one after (a game that starts at the
+    // recording's start).
+    const start = m.t ?? 0;
+    const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
     if (you && !/^SPs:/m.test(m.yourTeam ?? '')) m.yourTeam = teamPaste(you.team);
   }
 }

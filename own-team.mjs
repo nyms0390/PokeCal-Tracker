@@ -93,13 +93,22 @@ function setOf(lex, a, s) {
   if (!a.species) return { species: null, unsure: ['species'] };
   const nature = s && s.up && s.down && s.up !== s.down ? NATURE[s.up][s.down] : s && !s.up && !s.down ? 'Serious' : null;
   if (s && !nature) unsure.push('nature');
-  // The form: every non-Mega form under this name; the one the shown stats fit, then the one that learns the moves.
-  const forms = lex.allPokemon.filter((p) => (p.name === a.species || p.baseSpecies === a.species) && !/-Mega/.test(p.name));
-  const fits = (p) => (s && nature ? STATS.filter((k) => s.stats[k].value != null && statOf(p, k, s.stats[k].sp ?? 0, nature) === s.stats[k].value).length : 0);
-  const learns = (p) => a.moves.filter((m) => m && p.moves?.includes(id(m))).length;
-  const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x) || (x.name === a.species ? -1 : 1));
-  const p = ranked[0];
-  const tied = ranked.filter((q) => fits(q) === fits(p) && learns(q) === learns(p));
+  // The form: every non-Mega form under this name; the one the shown stats fit, then the one whose ability and
+  // moves fit. Forms the same in battle (same base stats and types: Maushold-Four, Tatsugiri's, Sinistcha's) are
+  // one; a tie between forms that differ (Rotom's, by type) leaves the species unsure.
+  const all = lex.allPokemon.filter((p) => (p.name === a.species || p.baseSpecies === a.species) && !/-Mega/.test(p.name));
+  const same = (x, y) => JSON.stringify(x.baseStats) === JSON.stringify(y.baseStats) && JSON.stringify(x.types) === JSON.stringify(y.types);
+  const forms = [];
+  // The plain name first, so it stands for the forms like it.
+  for (const p of [...all].sort((x, y) => (x.name === a.species ? -1 : y.name === a.species ? 1 : 0))) {
+    const kin = forms.find((f) => same(f.p, p));
+    if (kin) kin.alike.push(p); else forms.push({ p, alike: [p] });
+  }
+  const fits = (f) => (s && nature ? STATS.filter((k) => s.stats[k].value != null && statOf(f.p, k, s.stats[k].sp ?? 0, nature) === s.stats[k].value).length : 0);
+  const learns = (f) => Math.max(...f.alike.map((p) => a.moves.filter((m) => m && p.moves?.includes(id(m))).length + (a.ability && p.abilities?.includes(a.ability) ? 1 : 0)));
+  const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x));
+  const p = ranked[0]?.p;
+  const tied = ranked.filter((q) => fits(q) === fits(ranked[0]) && learns(q) === learns(ranked[0]));
   if (!p || tied.length > 1) unsure.push('species');
   const species = p?.name ?? a.species;
   let sp = null;
@@ -108,8 +117,9 @@ function setOf(lex, a, s) {
     for (const k of STATS) {
       const { value, sp: read } = s.stats[k];
       if (value != null && read != null && statOf(p, k, read, nature) === value) { sp[k] = read; continue; }
-      // The small stat point digits misread: take them from the value when exactly one amount gives it.
-      const from = value == null ? [] : [...Array(33).keys()].filter((v) => statOf(p, k, v, nature) === value);
+      // A stat point not read is taken from its stat when exactly one amount gives it. A stat point and a stat that
+      // disagree are not settled: either could be the misread one.
+      const from = value == null || read != null ? [] : [...Array(33).keys()].filter((v) => statOf(p, k, v, nature) === value);
       if (from.length === 1) sp[k] = from[0];
       else { sp[k] = read ?? 0; if (!unsure.includes('sp')) unsure.push('sp'); }
     }
