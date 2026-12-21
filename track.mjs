@@ -119,8 +119,8 @@ if (iconLayout && !noOcr && !has('--no-icons') && !opt('--learn-choose-video')) 
     const { loadLexicon } = await import('./lexicon.mjs');
     const names = loadLexicon().allPokemon.map((p) => p.name);
     // A download that was cut off leaves part of the library: finish it before matching against it.
-    if (!iconsComplete()) {
-      log(`track: downloading the Pokémon icons to ${iconsDir()} (first use)`);
+    if (!iconsComplete(names)) {
+      log(`track: downloading the Pokémon icons to ${iconsDir()} (first use, or the catalog or sprite set changed)`);
       await fetchIcons(names, { log });
     }
     iconLibrary = loadLibrary({ names });

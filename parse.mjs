@@ -102,12 +102,14 @@ function nicknameOf(table, text) {
 // the name beside it says, so a name on a plate that is not its icon's species is a nickname for it.
 const pokemonEntry = (name) => lex.allPokemon.find((p) => p.name === name);
 const baseOf = (name) => pokemonEntry(name)?.baseSpecies ?? name;
-// The name the log uses for an icon's Pokémon: a Mega is its base species, as in the game's text. An icon that
-// could be several Pokémon (`alike`) names none.
+// The name the log uses for an icon's Pokémon: the one the game's text gives it, which is the base species for a
+// Mega and for a form (Basculegion for Basculegion-F, Floette for Floette-Eternal), as for a team paste. An icon
+// that could be several Pokémon (`alike`) names none.
 function iconSpecies(ic) {
   const e = ic?.species && !ic.alike?.length ? pokemonEntry(ic.species) : null;
   if (!e) return null;
-  return /-Mega(?:-[XY])?$/.test(e.name) ? baseOf(e.name) : e.name;
+  const base = match(lex.pokemon, e.baseSpecies ?? '');
+  return base?.dist === 0 ? base.name : e.name;
 }
 // The names the battle text gives Pokémon, either side ("X使出了…", "對手的X…", "上吧！X！").
 function saidNames(sentences) {

@@ -234,16 +234,16 @@ export function slotBoxes(layout, width, height) {
 
 // ---------- the reader's use ----------
 // What goes on a sample's ocr.jsonl line under `icons`. regions: the regions this sample reads. The four plate
-// icons are looked at when the plates are read, the team select's twelve when its list (preview_own) is read, so
+// icons are looked at when any plate is read (the reader reads them together), the team select's twelve when its list (preview_own) is read, so
 // icons cost nothing on other samples. Only confident matches are written:
 // { opp_left: { species, shiny, score, margin, alike? }, … }; `alike` only when the picture is shared.
 // A live frame carries the game picture's place in the capture (cx, cy, cw, ch).
 export function readIcons(library, layout, f, regions) {
-  const plates = regions.filter((name) => name in layout.plates), preview = regions.includes('preview_own');
-  if (!plates.length && !preview) return {};
+  const plates = regions.some((name) => name in layout.plates), preview = regions.includes('preview_own');
+  if (!plates && !preview) return {};
   const out = {};
   for (const [slot, [x, y, drawn]] of Object.entries(slotBoxes(layout, f.cw || f.width, f.ch || f.height))) {
-    if (!(slot.startsWith('preview_') ? preview : plates.includes(slot))) continue;
+    if (!(slot.startsWith('preview_') ? preview : plates)) continue;
     const m = matchIcon(library, f, [x + (f.cx || 0), y + (f.cy || 0), drawn]);
     if (m.confident) out[slot] = { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin, ...(m.alike.length ? { alike: m.alike } : {}) };
   }
@@ -254,7 +254,11 @@ export function readIcons(library, layout, f, regions) {
 // Written when a download ran to its end: a folder without it (a first download that was cut off) is not a whole
 // library, and matching against part of one makes wrong matches look certain.
 const COMPLETE = '.complete';
-export const iconsComplete = (dir = iconsDir()) => existsSync(join(dir, COMPLETE));
+const stamp = (names) => `${SOURCE.commit} ${new Set(names.map(spriteId)).size}`;
+// names: the catalog names the folder should cover. A folder from another sprite commit or a smaller catalog is not whole.
+export function iconsComplete(names, dir = iconsDir()) {
+  try { return readFileSync(join(dir, COMPLETE), 'utf8').trim() === stamp(names); } catch { return false; }
+}
 const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
 
 // Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped, and
@@ -280,7 +284,7 @@ export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process
   };
   const queue = [...ids];
   await Promise.all(Array.from({ length: 12 }, async () => { while (queue.length) await one(queue.shift()); }));
-  writeFileSync(join(dir, COMPLETE), `${SOURCE.commit ?? ''}\n`);
+  writeFileSync(join(dir, COMPLETE), `${stamp(names)}\n`);
   log(`icons in ${dir}: ${got} downloaded, ${had} already there, ${missing.length} catalog names have no sprite`);
   return { dir, got, had, missing };
 }

@@ -15,13 +15,14 @@ const saved = (fixture) => readLog(join(trackerDir, 'fixtures', fixture, 'turn-l
 const bare = ({ raw, nicknames, video, ...e }) => e;
 
 // A saved fixture read again by the parser, each reader line first passed through `change`.
-function parseChanged(fixture, change) {
+function parseChanged(fixture, change, team = null) {
   const rows = readFileSync(join(trackerDir, 'fixtures', fixture, 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
   try {
     const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
     writeFileSync(inPath, rows.map((r) => JSON.stringify(r.regions ? change(r) : r)).join('\n') + '\n');
-    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    if (team) writeFileSync(join(dir, 'team.txt'), team);
+    execFileSync(process.execPath, ['parse.mjs', inPath, out, ...(team ? ['--team', join(dir, 'team.txt')] : [])], { cwd: trackerDir, stdio: 'pipe' });
     return readLog(out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -193,4 +194,22 @@ test('a species name misread the same way on the plate and in the battle text is
   const log = parseChanged('ipad-ladder-1', (r) => withIcons(retext(r, politoedAs('蚊香蛙王')), '蚊香蛙王', icon('Politoed')));
   assert.ok(!('nicknames' in log[0]), JSON.stringify(log[0].nicknames));
   assert.ok(log.some((e) => e.species === 'Politoed'));
+});
+
+test('what the team paste says about a name wins over the icons', () => {
+  const log = parseChanged('ipad-ladder-1', (r) => withIcons(retext(r, politoedAs('呱呱')), '呱呱', icon('Sableye')), '呱呱 (Politoed) @ Sitrus Berry\nAbility: Drizzle\n');
+  assert.deepEqual(log[0].nicknames, { you: { 呱呱: 'Politoed' } });
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+});
+
+test('an icon of a form names the Pokémon as the game\'s text does', () => {
+  // The sprite set has Basculegion-F; the text says 幽尾玄魚 for both. Some plate reads lose the name.
+  const want = saved('ipad-ladder-1');
+  const log = parseChanged('ipad-ladder-1', (r) => {
+    const icons = withIcons(r, '幽尾玄魚', icon('Basculegion-F')).icons;
+    const regions = Object.fromEntries(Object.entries(r.regions).map(([k, ls]) => [k, PLATES.includes(k) && r.i % 2 ? ls.filter((l) => !l.text.includes('幽尾玄魚')) : ls]));
+    return { ...r, regions, ...(icons ? { icons } : {}) };
+  });
+  assert.ok(!JSON.stringify(log.map(({ raw, ...e }) => e)).includes('Basculegion-F'));
+  assert.deepEqual(log.map(({ raw, ...e }) => bare(e)), want.map(bare));
 });

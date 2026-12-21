@@ -352,15 +352,17 @@ test('a sprite folder counts as whole only after a download ran to its end', asy
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-icons-'));
   const realFetch = globalThis.fetch;
   try {
-    assert.equal(iconsComplete(dir), false);
+    assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), false);
     // The second file fails: the download stops and the folder stays marked unfinished.
     let n = 0;
     globalThis.fetch = async (url) => (n++ ? { ok: false, status: 503, url } : { ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
     await assert.rejects(fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} }));
-    assert.equal(iconsComplete(dir), false);
+    assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), false);
     globalThis.fetch = async (url) => ({ ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
     await fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} });
-    assert.equal(iconsComplete(dir), true);
+    assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), true);
+    // A catalog that has grown since needs another download.
+    assert.equal(iconsComplete(['Pikachu', 'Eevee', 'Mew'], dir), false);
   } finally {
     globalThis.fetch = realFetch;
     rmSync(dir, { recursive: true, force: true });
