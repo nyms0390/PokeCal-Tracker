@@ -25,7 +25,7 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Scoring | `compare.mjs`, `truth/*.json` | portable Node |
 | Fixtures | `fixtures/*/ocr.jsonl` (from the old Swift + Apple Vision reader, removed 2026-12-16) + the `turn-log.jsonl` the parser made from it | replayed by `npm test` |
 
-The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t", "frame", "i", "choose", "regions": {"msg": [{"text", "conf", "x", "y"}], ...}}`, first line `{"profile": ...}`. A line may also carry `"icons": {"opp_left": {"species", "shiny", "score", "margin"}, ...}`, the Pokémon the matcher read from the plate and team select icons (profiles with an icon layout only). The parser uses `text`, `x` and `y`; it ignores the numeric `conf`. The contract between parser and review is the turn log in docs/design.md. Neither format changes without the owner's OK.
+The contract between reader and parser is `ocr.jsonl`: one line per sample, `{"t", "frame", "i", "choose", "regions": {"msg": [{"text", "conf", "x", "y"}], ...}}`, first line `{"profile": ...}`. A line may also carry `"icons": {"opp_left": {"species", "shiny", "score", "margin", "alike"?}, ...}` (`alike`: the other species the picture could be; the parser does not use such an icon), the Pokémon the matcher read from the plate and team select icons (profiles with an icon layout only). The parser uses `text`, `x` and `y`; it ignores the numeric `conf`. The contract between parser and review is the turn log in docs/design.md. Neither format changes without the owner's OK.
 
 ## Commands
 

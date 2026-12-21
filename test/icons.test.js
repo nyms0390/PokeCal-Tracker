@@ -6,7 +6,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildLibrary, decodePNG, fetchIcons, LAYOUTS, loadLibrary, matchIcon, readIcons, slotBoxes, spriteId } from '../reader/icons.mjs';
+import { buildLibrary, decodePNG, fetchIcons, iconsComplete, LAYOUTS, loadLibrary, matchIcon, readIcons, slotBoxes, spriteId } from '../reader/icons.mjs';
 
 // A small seeded generator, so every run draws the same pictures.
 function rng(seed) {
@@ -339,4 +339,30 @@ test('an icon that could be several Pokémon is written with the others it could
   draw(f, sprite(100 + 2), 978, 30, 72);
   const { opp_right: m } = readIcons(twins, L, f, ['opp_right']);
   assert.deepEqual([m.species, ...m.alike].sort(), ['Mon2', 'Twin']);
+});
+
+test('on a picture that is not exactly 16:9 the icon places keep to the plate text: x by width, y by height', () => {
+  // A capture stretched to 1400×720: text boxes scale x by 1400/1280 (reader/gates.mjs rect), and so do the icons.
+  const boxes = slotBoxes(L, 1400, 720);
+  assert.deepEqual(boxes.opp_right, [Math.round(978 * 1400 / 1280), 30, 72]);
+  assert.deepEqual(slotBoxes(L, 1280, 720).opp_right, [978, 30, 72]);
+});
+
+test('a sprite folder counts as whole only after a download ran to its end', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-icons-'));
+  const realFetch = globalThis.fetch;
+  try {
+    assert.equal(iconsComplete(dir), false);
+    // The second file fails: the download stops and the folder stays marked unfinished.
+    let n = 0;
+    globalThis.fetch = async (url) => (n++ ? { ok: false, status: 503, url } : { ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
+    await assert.rejects(fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} }));
+    assert.equal(iconsComplete(dir), false);
+    globalThis.fetch = async (url) => ({ ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
+    await fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} });
+    assert.equal(iconsComplete(dir), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

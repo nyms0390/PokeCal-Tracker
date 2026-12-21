@@ -21,7 +21,7 @@ import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gat
 import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
-import { fetchIcons, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
+import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
 import { spawnSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
@@ -118,11 +118,12 @@ if (iconLayout && !noOcr && !has('--no-icons') && !opt('--learn-choose-video')) 
   try {
     const { loadLexicon } = await import('./lexicon.mjs');
     const names = loadLexicon().allPokemon.map((p) => p.name);
-    try { iconLibrary = loadLibrary({ names }); } catch (e) {
-      log(`track: downloading the Pokémon icons to ${iconsDir()} (${e.message})`);
+    // A download that was cut off leaves part of the library: finish it before matching against it.
+    if (!iconsComplete()) {
+      log(`track: downloading the Pokémon icons to ${iconsDir()} (first use)`);
       await fetchIcons(names, { log });
-      iconLibrary = loadLibrary({ names });
     }
+    iconLibrary = loadLibrary({ names });
     log(`track: ${iconLibrary.length} Pokémon icons from ${iconsDir()}`);
   } catch (e) {
     log(`track: reading without Pokémon icons (${e.message})`);

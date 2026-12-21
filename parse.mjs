@@ -107,46 +107,44 @@ const baseOf = (name) => pokemonEntry(name)?.baseSpecies ?? name;
 function iconSpecies(ic) {
   const e = ic?.species && !ic.alike?.length ? pokemonEntry(ic.species) : null;
   if (!e) return null;
-  if (/-Mega(?:-[XY])?$/.test(e.name) || !lex.pokemon.entries.some((q) => q.name === e.name)) return baseOf(e.name);
-  return e.name;
+  return /-Mega(?:-[XY])?$/.test(e.name) ? baseOf(e.name) : e.name;
 }
-// The name on a plate: the leftmost text of the box's top row, starting in its left half. A box can also hold the
-// HP numbers and the gender mark (iPad): mostly digits, or further right, is not a name.
-function plateName(f, region) {
-  const ls = lines(f, region);
-  if (!ls.length) return null;
-  const top = Math.min(...ls.map((l) => l.y));
-  const first = ls.filter((l) => l.y - top <= 0.25).sort((a, b) => a.x - b.x)[0];
-  const t = first.text.trim();
-  if (!t || first.x >= 0.5 || (t.match(/\d/g) ?? []).length * 2 > [...t].length) return null;
-  return t;
+// The names the battle text gives Pokémon, either side ("X使出了…", "對手的X…", "上吧！X！").
+function saidNames(sentences) {
+  const said = new Set();
+  for (const s of sentences) {
+    const g = TEMPLATES.map((tp) => s.text.match(tp.re)?.groups).find(Boolean);
+    for (const who of [g?.who, g?.who2]) for (const part of (who ?? '').split(EN ? /\s+and\s+/ : '和')) {
+      const k = nickKey(nameSide(part).name);
+      if (k) said.add(k);
+    }
+  }
+  return said;
 }
-// side -> nickname -> species, from the plates of these frames. A plate is read a few times in a row at the start
-// of a choose screen, and a video's caption lying over a plate reads as a name on all of them. So a name counts
-// when it stands beside the same Pokémon on two choose screens (samples RUN_GAP s apart), or on one and the battle
-// text says it too, and it is (nearly) never beside another. The species' own name, misread or not, is not a nickname.
-const RUN_GAP = 3;
-function iconNicknames(frames) {
+// side -> nickname -> species, from the plates of these frames. A nickname is only needed to read the battle text,
+// and anything can lie over a plate (a video caption, a level, a misread name). So a text on a plate counts when
+// the battle text calls a Pokémon by exactly that name (`said`) and the plate's icon shows the same Pokémon on
+// (nearly) every sample with that text. Not taken from icons: the icon's own species name, misread or not, and a
+// text that is exactly another species' name (one wrong icon would rename a correctly read Pokémon; a Mega line or
+// the team paste can still say so).
+function iconNicknames(frames, said) {
   const found = { you: {}, opp: {} };
-  const said = (name) => frames.some((f) => lines(f, 'msg').some((l) => nickKey(l.text).includes(nickKey(name))));
   for (const side of ['you', 'opp']) {
-    const votes = new Map(); // name -> species -> { n: samples, runs, last }
+    const votes = new Map(); // text -> species -> samples
     for (const f of frames) for (const slot of ['left', 'right']) {
       const sp = iconSpecies(f.icons?.[`${side}_${slot}`]);
-      const name = sp && plateName(f, `${side}_${slot}`);
-      if (!name) continue;
-      const own = match(lex.pokemon, name, { prefer: [sp] });
-      if (own && baseOf(own.name) === baseOf(sp)) continue;
-      const v = votes.get(name) ?? new Map();
-      const c = v.get(sp) ?? { n: 0, runs: 0, last: -Infinity };
-      if (f.t - c.last >= RUN_GAP) c.runs++;
-      c.n++; c.last = f.t;
-      votes.set(name, v.set(sp, c));
+      if (!sp) continue;
+      for (const name of new Set(lines(f, `${side}_${slot}`).map((l) => l.text.trim()))) {
+        if (!said.has(nickKey(name))) continue;
+        const own = match(lex.pokemon, name, { prefer: [sp] });
+        if (own && (own.dist === 0 || baseOf(own.name) === baseOf(sp))) continue;
+        const v = votes.get(name) ?? new Map();
+        votes.set(name, v.set(sp, (v.get(sp) ?? 0) + 1));
+      }
     }
     for (const [name, v] of votes) {
-      const [sp, c] = [...v].sort((a, b) => b[1].n - a[1].n)[0];
-      const all = [...v.values()].reduce((a, b) => a + b.n, 0);
-      if (c.n >= all * 0.8 && (c.runs >= 2 || said(name))) found[side][name] = sp;
+      const [sp, n] = [...v].sort((a, b) => b[1] - a[1])[0];
+      if (n >= [...v.values()].reduce((a, b) => a + b, 0) * 0.8) found[side][name] = sp;
     }
   }
   return found;
@@ -1317,8 +1315,9 @@ const numbered = games.length > 1 || games[0]?.partial;
 const teamPath = opt('--team', null);
 const fromTeam = teamPath ? teamNicknames(readFileSync(teamPath, 'utf8')) : {};
 const perGame = games.map((g) => {
-  const found = megaNicknames(parseGame(g.frames, 0, { sentencesOnly: true }).sentences);
-  const seen = iconNicknames(g.frames);
+  const { sentences } = parseGame(g.frames, 0, { sentencesOnly: true });
+  const found = megaNicknames(sentences);
+  const seen = iconNicknames(g.frames, saidNames(sentences));
   return { you: { ...seen.you, ...fromTeam, ...found.you }, opp: { ...seen.opp, ...found.opp } };
 });
 const parseAll = (nicknamesFor) => games.map((g, i) => parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null, { nicknames: nicknamesFor(i) }));

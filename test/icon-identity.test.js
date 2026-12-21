@@ -40,6 +40,8 @@ const withIcons = (row, name, entry, keep = () => true) => {
   return Object.keys(icons).length ? { ...row, icons } : row;
 };
 
+const onPlates = (row, edit) => ({ ...row, regions: Object.fromEntries(Object.entries(row.regions).map(([k, ls]) =>
+  [k, PLATES.includes(k) ? ls.map((l) => ({ ...l, text: edit(l.text) })) : ls])) });
 // iPad ladder fixture. Politoed (蚊香蛙皇) never Mega Evolves, so no battle line states its species.
 const politoedAs = (nick) => (text) => text.replaceAll('蚊香蛙皇', nick);
 
@@ -69,15 +71,38 @@ test('a Mega icon names the base species, as the game\'s text does', () => {
   assert.deepEqual(log[0].nicknames, { you: { 小蟲隊長: 'Golisopod', 小蟲隊畏: 'Golisopod' } });
 });
 
-test('icons that agree with the names on the plates change nothing', () => {
-  const names = { 蚊香蛙皇: 'Politoed', 具甲武者: 'Golisopod', 幽尾玄魚: 'Basculegion', 一家鼠: 'Maushold', 大扭拉: 'Sneasler' };
+test('icons that agree with the names on the plates change nothing, misread names included', () => {
+  // The fixture's plates misread some names (愛嘗待 and 愛管待 for 愛管侍, 水前羅 for 水箭龜): not nicknames.
+  const names = { 蚊香蛙皇: 'Politoed', 具甲武者: 'Golisopod', 幽尾玄魚: 'Basculegion', 一家鼠: 'Maushold', 大扭拉: 'Sneasler',
+    愛嘗待: 'Indeedee', 愛管待: 'Indeedee', 水箭: 'Blastoise', 水前: 'Blastoise', 金剛猩: 'Rillaboom', 金剧猩: 'Rillaboom' };
   const log = parseChanged('ipad-ladder-1', (r) => Object.entries(names).reduce((row, [zh, sp]) => withIcons(row, zh, icon(sp)), r));
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+  assert.ok(!('nicknames' in log[0]), JSON.stringify(log[0].nicknames));
+});
+
+test('a correctly read species name is not renamed by a wrong icon', () => {
+  const log = parseChanged('ipad-ladder-1', (r) => withIcons(r, '具甲武者', icon('Sableye')));
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+  assert.ok(!('nicknames' in log[0]), JSON.stringify(log[0].nicknames));
+});
+
+test('what the Mega line says about a name wins over the icons', () => {
+  const edit = (text) => text.replace(/(?<!超級)具甲武者(?!進化石)/g, '小蟲隊長');
+  const log = parseChanged('ipad-ladder-1', (r) => withIcons(retext(r, edit), '小蟲隊長', icon('Sableye')));
+  assert.deepEqual(log[0].nicknames, { you: { 小蟲隊長: 'Golisopod' } });
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+});
+
+test('a plate text that only resembles another species is named by its icon', () => {
+  // 班基拉期 is one glyph from Tyranitar's name; the icon shows the opponent's Sneasler.
+  const edit = (text) => text.replaceAll('大扭拉', '班基拉期');
+  const misled = parseChanged('ipad-ladder-1', (r) => onPlates(r, edit));
+  assert.ok(misled.some((e) => JSON.stringify(e).includes('Tyranitar')));
+  const log = parseChanged('ipad-ladder-1', (r) => withIcons(onPlates(r, edit), '班基拉期', icon('Sneasler')));
   assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
   assert.ok(!('nicknames' in log[0]));
 });
 
-const onPlates = (row, edit) => ({ ...row, regions: Object.fromEntries(Object.entries(row.regions).map(([k, ls]) =>
-  [k, PLATES.includes(k) ? ls.map((l) => ({ ...l, text: edit(l.text) })) : ls])) });
 // The first choose screen that shows Politoed: the few samples the reader takes of it, one after another.
 const firstScreen = () => { let t0 = null; return (row) => { t0 ??= row.t; return row.t - t0 < 1; }; };
 
@@ -95,7 +120,7 @@ test('text over a plate on one choose screen (a video caption) is not a nickname
   assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare)); // the icon still names the plate
 });
 
-test('a name on one choose screen that the battle text also says is a nickname', () => {
+test('a name seen on one choose screen is a nickname when the battle text calls a Pokémon by it', () => {
   const first = firstScreen();
   const log = parseChanged('ipad-ladder-1', (r) => {
     const row = retext(r, politoedAs('呱呱'));
@@ -146,6 +171,10 @@ test('the opponent\'s six come from the team select icons, in screen order', () 
   });
   assert.ok(k >= 4, 'the fixture has team preview samples');
   assert.deepEqual(log[0].oppPreview, six);
+  // One sample alone is not enough to name a slot.
+  let seen = 0;
+  const once = parseChanged('ipad-ladder-1', (r) => (r.regions.preview_own && seen++ === 0 ? { ...r, icons: { preview_opp_1: icon('Maushold') } } : r));
+  assert.deepEqual(once[0].oppPreview, []);
   assert.deepEqual(log.slice(1).map(bare), saved('ipad-ladder-1').slice(1).map(bare));
 });
 
@@ -158,4 +187,10 @@ test('a plate whose name was not read is named by its icon', () => {
   const log = parseChanged('ipad-ladder-1', (r) => ({ ...noName(r), ...(withIcons(r, '大扭拉', icon('Sneasler')).icons ? { icons: withIcons(r, '大扭拉', icon('Sneasler')).icons } : {}) }));
   assert.deepEqual(log.map(({ raw, ...e }) => bare(e)), want.map(bare));
   assert.ok(!('nicknames' in log[0]));
+});
+
+test('a species name misread the same way on the plate and in the battle text is not a nickname', () => {
+  const log = parseChanged('ipad-ladder-1', (r) => withIcons(retext(r, politoedAs('蚊香蛙王')), '蚊香蛙王', icon('Politoed')));
+  assert.ok(!('nicknames' in log[0]), JSON.stringify(log[0].nicknames));
+  assert.ok(log.some((e) => e.species === 'Politoed'));
 });

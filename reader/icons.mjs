@@ -206,7 +206,7 @@ export function matchIcon(library, f, [x, y, drawn]) {
 }
 
 // ---------- where the icons are ----------
-// Positions as shares of the frame height (the screen keeps its shape, so x too), measured on a 1280×720 frame.
+// Positions measured on a 1280×720 frame (refW × ref).
 // size: the icon's square. plates: the four HP plates. previewOwn/previewOpp: the team select screen's two columns,
 // six rows `previewStep` apart.
 export const LAYOUTS = {
@@ -215,14 +215,16 @@ export const LAYOUTS = {
     size: 72 / 720,
     plates: { opp_left: [728, 30], opp_right: [978, 30], you_left: [46, 618], you_right: [296, 618] },
     previewOwn: [331, 97], previewOpp: [1079, 97], previewStep: 84,
-    ref: 720,
+    ref: 720, refW: 1280,
   },
 };
 
 // A layout's boxes for a frame of this size: { opp_left: [x, y, drawn], …, preview_own_1…6, preview_opp_1…6 }.
 export function slotBoxes(layout, width, height) {
-  const k = height / layout.ref, drawn = Math.round(layout.size * height);
-  const at = ([x, y]) => [Math.round(x * k), Math.round(y * k), drawn];
+  // x by the width and y by the height, as the profile's text boxes are (reader/gates.mjs rect): on a picture that
+  // is not exactly the layout's shape the icon places stay beside the plate text.
+  const ky = height / layout.ref, kx = width / layout.refW, drawn = Math.round(layout.size * height);
+  const at = ([x, y]) => [Math.round(x * kx), Math.round(y * ky), drawn];
   const boxes = Object.fromEntries(Object.entries(layout.plates).map(([name, xy]) => [name, at(xy)]));
   for (const [side, [x, y]] of [['own', layout.previewOwn], ['opp', layout.previewOpp]]) {
     for (let i = 0; i < 6; i++) boxes[`preview_${side}_${i + 1}`] = at([x, y + i * layout.previewStep]);
@@ -249,6 +251,10 @@ export function readIcons(library, layout, f, regions) {
 }
 
 // ---------- download ----------
+// Written when a download ran to its end: a folder without it (a first download that was cut off) is not a whole
+// library, and matching against part of one makes wrong matches look certain.
+const COMPLETE = '.complete';
+export const iconsComplete = (dir = iconsDir()) => existsSync(join(dir, COMPLETE));
 const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
 
 // Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped, and
@@ -274,6 +280,7 @@ export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process
   };
   const queue = [...ids];
   await Promise.all(Array.from({ length: 12 }, async () => { while (queue.length) await one(queue.shift()); }));
+  writeFileSync(join(dir, COMPLETE), `${SOURCE.commit ?? ''}\n`);
   log(`icons in ${dir}: ${got} downloaded, ${had} already there, ${missing.length} catalog names have no sprite`);
   return { dir, got, had, missing };
 }
