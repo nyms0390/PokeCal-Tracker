@@ -230,6 +230,24 @@ export function slotBoxes(layout, width, height) {
   return boxes;
 }
 
+// ---------- the reader's use ----------
+// What goes on a sample's ocr.jsonl line under `icons`. regions: the regions this sample reads. The four plate
+// icons are looked at when the plates are read, the team select's twelve when its list (preview_own) is read, so
+// icons cost nothing on other samples. Only confident matches are written:
+// { opp_left: { species, shiny, score, margin, alike? }, … }; `alike` only when the picture is shared.
+// A live frame carries the game picture's place in the capture (cx, cy, cw, ch).
+export function readIcons(library, layout, f, regions) {
+  const plates = regions.filter((name) => name in layout.plates), preview = regions.includes('preview_own');
+  if (!plates.length && !preview) return {};
+  const out = {};
+  for (const [slot, [x, y, drawn]] of Object.entries(slotBoxes(layout, f.cw || f.width, f.ch || f.height))) {
+    if (!(slot.startsWith('preview_') ? preview : plates.includes(slot))) continue;
+    const m = matchIcon(library, f, [x + (f.cx || 0), y + (f.cy || 0), drawn]);
+    if (m.confident) out[slot] = { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin, ...(m.alike.length ? { alike: m.alike } : {}) };
+  }
+  return out;
+}
+
 // ---------- download ----------
 const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
 

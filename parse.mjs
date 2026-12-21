@@ -96,6 +96,73 @@ function nicknameOf(table, text) {
   return nick ? { nick, species: table[nick] } : null;
 }
 
+// ---------- icons ----------
+// A reader with the icon matcher adds `icons` to a line: the Pokémon each HP plate's icon (and each team select
+// icon) shows, { opp_left: { species, shiny, score, margin, alike? }, … }. The picture states the species whatever
+// the name beside it says, so a name on a plate that is not its icon's species is a nickname for it.
+const pokemonEntry = (name) => lex.allPokemon.find((p) => p.name === name);
+const baseOf = (name) => pokemonEntry(name)?.baseSpecies ?? name;
+// The name the log uses for an icon's Pokémon: a Mega is its base species, as in the game's text. An icon that
+// could be several Pokémon (`alike`) names none.
+function iconSpecies(ic) {
+  const e = ic?.species && !ic.alike?.length ? pokemonEntry(ic.species) : null;
+  if (!e) return null;
+  if (/-Mega(?:-[XY])?$/.test(e.name) || !lex.pokemon.entries.some((q) => q.name === e.name)) return baseOf(e.name);
+  return e.name;
+}
+// The name on a plate: the leftmost text of the box's top row, starting in its left half. A box can also hold the
+// HP numbers and the gender mark (iPad): mostly digits, or further right, is not a name.
+function plateName(f, region) {
+  const ls = lines(f, region);
+  if (!ls.length) return null;
+  const top = Math.min(...ls.map((l) => l.y));
+  const first = ls.filter((l) => l.y - top <= 0.25).sort((a, b) => a.x - b.x)[0];
+  const t = first.text.trim();
+  if (!t || first.x >= 0.5 || (t.match(/\d/g) ?? []).length * 2 > [...t].length) return null;
+  return t;
+}
+// side -> nickname -> species, from the plates of these frames. A plate is read a few times in a row at the start
+// of a choose screen, and a video's caption lying over a plate reads as a name on all of them. So a name counts
+// when it stands beside the same Pokémon on two choose screens (samples RUN_GAP s apart), or on one and the battle
+// text says it too, and it is (nearly) never beside another. The species' own name, misread or not, is not a nickname.
+const RUN_GAP = 3;
+function iconNicknames(frames) {
+  const found = { you: {}, opp: {} };
+  const said = (name) => frames.some((f) => lines(f, 'msg').some((l) => nickKey(l.text).includes(nickKey(name))));
+  for (const side of ['you', 'opp']) {
+    const votes = new Map(); // name -> species -> { n: samples, runs, last }
+    for (const f of frames) for (const slot of ['left', 'right']) {
+      const sp = iconSpecies(f.icons?.[`${side}_${slot}`]);
+      const name = sp && plateName(f, `${side}_${slot}`);
+      if (!name) continue;
+      const own = match(lex.pokemon, name, { prefer: [sp] });
+      if (own && baseOf(own.name) === baseOf(sp)) continue;
+      const v = votes.get(name) ?? new Map();
+      const c = v.get(sp) ?? { n: 0, runs: 0, last: -Infinity };
+      if (f.t - c.last >= RUN_GAP) c.runs++;
+      c.n++; c.last = f.t;
+      votes.set(name, v.set(sp, c));
+    }
+    for (const [name, v] of votes) {
+      const [sp, c] = [...v].sort((a, b) => b[1].n - a[1].n)[0];
+      const all = [...v.values()].reduce((a, b) => a + b.n, 0);
+      if (c.n >= all * 0.8 && (c.runs >= 2 || said(name))) found[side][name] = sp;
+    }
+  }
+  return found;
+}
+// The opponent's six from the team select icons, in screen order: each slot is what most samples show, twice at least.
+function iconPreview(frames) {
+  const out = [];
+  for (let i = 1; i <= 6; i++) {
+    const c = new Map();
+    for (const f of frames) { const sp = iconSpecies(f.icons?.[`preview_opp_${i}`]); if (sp) c.set(sp, (c.get(sp) ?? 0) + 1); }
+    const best = [...c].sort((a, b) => b[1] - a[1])[0];
+    if (best?.[1] >= 2) out.push(best[0]);
+  }
+  return out;
+}
+
 function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {}, opp: {} } } = {}) {
   // ---------- 1. team preview: own names + items, player names ----------
   const preview = { you: [], players: {} };
@@ -135,7 +202,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // The filters below drop text too short to be a message. A known nickname is kept whatever its length: the box
   // can show it alone on its first line ("蟲" / "擺出了防守的架勢！"), and a call-out can be little else ("上吧！Bug！").
   const nickKeys = [...Object.keys(nicknames.you), ...Object.keys(nicknames.opp)].map(nickKey);
-  const isNickname = (text) => nickKeys.includes(nickKey(text));
+  // The box can break a line right after the name's comma ("蛙，" / "回來！").
+  const isNickname = (text) => nickKeys.includes(nickKey(text).replace(/[，,、]+$/, ''));
   const hasNickname = (text) => nickKeys.some((k) => nickKey(text).includes(k));
   const frameLines = (f) => lines(f, 'msg')
     .filter((l) => !JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text)))
@@ -297,11 +365,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (n) return { ...n, raw: l.text };
     }
     const ls = lines(f, `${side}_${slot}`).filter((l) => (EN ? letters(l.text) >= 3 : cjkCount(l.text) >= 2));
+    let read = null;
     for (const l of ls) {
       const m = resolve(side, EN ? l.text.replace(/[^A-Za-z.'’ -]/g, '').trim() : l.text.replace(/[^㐀-鿿]/g, ''));
-      if (m) return { ...m, raw: l.text };
+      if (m) { read = { ...m, raw: l.text }; break; }
     }
-    return null;
+    // The plate's icon settles what the text leaves open: no name read, or one that only resembles a species.
+    const ic = iconSpecies(f.icons?.[`${side}_${slot}`]);
+    if (ic && (!read || (read.dist > 0 && baseOf(read.name) !== baseOf(ic)))) return { name: ic, dist: 0, conf: 'sure', raw: `icon ${f.icons[`${side}_${slot}`].species}` };
+    return read;
   }
 
   function turnSnapshot(turn) {
@@ -1125,7 +1197,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const paste = preview.you.map((p) => `${p.species}${p.item ? ` @ ${p.item}` : ''}`).join('\n\n');
     emit({ type: 'match', schema: 1, source: 'ocr-prototype', language: profile.language, video: opt('--video', null),
       ...(game ? { profile: profile.name, game: game.n, ...(game.partial ? { partial: true } : {}) } : {}),
-      players: { you: preview.players.you ?? null, opp: null }, yourTeam: paste, oppPreview: [], t: preview.t ?? (game ? frames[0].t : 0), src: 'ocr',
+      players: { you: preview.players.you ?? null, opp: null }, yourTeam: paste, oppPreview: iconPreview(frames), t: preview.t ?? (game ? frames[0].t : 0), src: 'ocr',
       conf: preview.you.length === 6 ? 'likely' : 'unsure', raw: preview.you.map((p) => p.raw).join(' | ') });
   }
   if (forfeitAt && !ended) emit({ ...forfeitAt, type: 'end', conf: 'unsure', winner: null, forfeit: true });
@@ -1236,7 +1308,8 @@ function splitGames(frames) {
 }
 const games = splitGames(allFrames);
 const numbered = games.length > 1 || games[0]?.partial;
-// Each game is read with what its own Mega lines and the team paste (--team, the player's own side) say. A
+// Each game is read with what its own Mega lines, the team paste (--team, the player's own side) and the icons
+// on its plates say (the text sources win where they differ). A
 // nickname learned in one game is then used in the other games where that side's player is known to be the
 // same (a best-of-three; a ladder session keeps the player and meets a new opponent each game), unless two such
 // games give the name to different species. Who the players are comes out of the parse, so games that gain a
@@ -1245,7 +1318,8 @@ const teamPath = opt('--team', null);
 const fromTeam = teamPath ? teamNicknames(readFileSync(teamPath, 'utf8')) : {};
 const perGame = games.map((g) => {
   const found = megaNicknames(parseGame(g.frames, 0, { sentencesOnly: true }).sentences);
-  return { you: { ...fromTeam, ...found.you }, opp: found.opp };
+  const seen = iconNicknames(g.frames);
+  return { you: { ...seen.you, ...fromTeam, ...found.you }, opp: { ...seen.opp, ...found.opp } };
 });
 const parseAll = (nicknamesFor) => games.map((g, i) => parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null, { nicknames: nicknamesFor(i) }));
 let results = parseAll((i) => perGame[i]);

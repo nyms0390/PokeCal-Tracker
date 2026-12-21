@@ -6,7 +6,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildLibrary, decodePNG, fetchIcons, LAYOUTS, loadLibrary, matchIcon, slotBoxes, spriteId } from '../reader/icons.mjs';
+import { buildLibrary, decodePNG, fetchIcons, LAYOUTS, loadLibrary, matchIcon, readIcons, slotBoxes, spriteId } from '../reader/icons.mjs';
 
 // A small seeded generator, so every run draws the same pictures.
 function rng(seed) {
@@ -288,4 +288,55 @@ test('a frame that is not packed RGB of the stated size is refused', () => {
   const rgba = { width: 1280, height: 720, data: new Uint8Array(1280 * 720 * 4) };
   assert.throws(() => matchIcon(library, rgba, [728, 30, 72]), /packed RGB.*1280×720/);
   assert.throws(() => matchIcon(library, { width: 1280, height: 720 }, [728, 30, 72]), /packed RGB/);
+});
+
+// ---------- the reader's use: which places to look at for a sample, and what goes into its output line ----------
+const L = LAYOUTS['player-16x9'];
+
+test('when the plates are read, the reader writes the Pokémon each plate icon shows and leaves empty places out', () => {
+  const f = frame(1280, 720, 11);
+  draw(f, sprite(100 + 3), 728, 30, 72);
+  draw(f, sprite(100 + 21, 1), 296 + 5, 618 - 4, 72);
+  draw(f, sprite(100 + 30), 1079, 97, 72); // a team select place: not looked at on a battle sample
+  const icons = readIcons(library, L, f, ['opp_left', 'opp_left_hp', 'opp_right', 'you_left', 'you_right', 'field', 'msg']);
+  assert.deepEqual(Object.keys(icons).sort(), ['opp_left', 'you_right']);
+  assert.deepEqual([icons.opp_left.species, icons.opp_left.shiny], ['Mon3', false]);
+  assert.deepEqual([icons.you_right.species, icons.you_right.shiny], ['Mon21', true]);
+  assert.deepEqual(Object.keys(icons.opp_left).sort(), ['margin', 'score', 'shiny', 'species']);
+  assert.ok(icons.opp_left.score <= 26 && icons.opp_left.margin >= 6);
+});
+
+test('when the team select list is read, the twelve team select places are looked at and the plates are not', () => {
+  const f = frame(1280, 720, 12);
+  draw(f, sprite(100 + 14), 331, 97 + 84 * 2, 72);
+  draw(f, sprite(100 + 9), 1079, 97 + 84 * 5, 72);
+  draw(f, sprite(100 + 3), 728, 30, 72);
+  const icons = readIcons(library, L, f, ['preview_own']);
+  assert.deepEqual([icons.preview_own_3?.species, icons.preview_opp_6?.species], ['Mon14', 'Mon9']);
+  assert.ok(Object.keys(icons).every((k) => k.startsWith('preview_')), Object.keys(icons).join());
+});
+
+test('a sample whose read has no plates and no team select looks at no icon', () => {
+  const f = frame(1280, 720, 13);
+  draw(f, sprite(100 + 3), 728, 30, 72);
+  assert.deepEqual(readIcons(library, L, f, ['msg', 'ability']), {});
+  assert.deepEqual(readIcons(library, L, f, []), {});
+});
+
+test('in a live capture the places follow the game picture inside the frame', () => {
+  // The game picture is 1280×720 inside a 1400×800 capture, at (60, 40).
+  const f = { ...frame(1400, 800, 14), cx: 60, cy: 40, cw: 1280, ch: 720 };
+  draw(f, sprite(100 + 12), 60 + 46, 40 + 618, 72);
+  assert.deepEqual(Object.entries(readIcons(library, L, f, ['you_left'])).map(([k, v]) => [k, v.species]), [['you_left', 'Mon12']]);
+});
+
+test('an icon that could be several Pokémon is written with the others it could be', () => {
+  const twins = buildLibrary([
+    ...SPECIES.slice(0, 6).map((species, i) => ({ species, shiny: false, ...sprite(100 + i) })),
+    { species: 'Twin', shiny: false, ...sprite(100 + 2) },
+  ]);
+  const f = frame(1280, 720, 15);
+  draw(f, sprite(100 + 2), 978, 30, 72);
+  const { opp_right: m } = readIcons(twins, L, f, ['opp_right']);
+  assert.deepEqual([m.species, ...m.alike].sort(), ['Mon2', 'Twin']);
 });
