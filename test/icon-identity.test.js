@@ -203,11 +203,11 @@ test('what the team paste says about a name wins over the icons', () => {
 });
 
 test('an icon of a form names the Pokémon as the game\'s text does', () => {
-  // The sprite set has Basculegion-F; the text says 幽尾玄魚 for both. Some plate reads lose the name.
+  // The sprite set has Basculegion-F; the text says 幽尾玄魚 for both. The plate reads lose the name.
   const want = saved('ipad-ladder-1');
   const log = parseChanged('ipad-ladder-1', (r) => {
     const icons = withIcons(r, '幽尾玄魚', icon('Basculegion-F')).icons;
-    const regions = Object.fromEntries(Object.entries(r.regions).map(([k, ls]) => [k, PLATES.includes(k) && r.i % 2 ? ls.filter((l) => !l.text.includes('幽尾玄魚')) : ls]));
+    const regions = Object.fromEntries(Object.entries(r.regions).map(([k, ls]) => [k, PLATES.includes(k) ? ls.filter((l) => !l.text.includes('幽尾玄魚')) : ls]));
     return { ...r, regions, ...(icons ? { icons } : {}) };
   });
   assert.ok(!JSON.stringify(log.map(({ raw, ...e }) => e)).includes('Basculegion-F'));
