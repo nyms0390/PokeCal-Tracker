@@ -152,15 +152,22 @@ function setOf(lex, a, s) {
 // Every read of the team sheet's tabs -> one team per 能力 showing, with the 狀態 showing nearest it.
 export function teamsFromReads(lex, reads) {
   const all = showings(reads);
-  // Each 能力 showing is a team; showings of the same sets (flipping back, nothing changed) are one group.
-  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  // Each 能力 showing is a team. Showings whose settled fields never disagree (flipping back, nothing changed; one
+  // read may still differ or tie) are one group, and a field one of them left unsettled is taken from the others.
+  const FIELDS = ['species', 'ability', 'item', 'moves.0', 'moves.1', 'moves.2', 'moves.3'];
+  const get = (c, f) => (f.startsWith('moves.') ? c.moves[+f.slice(6)] : c[f]);
+  const fits = (x, y) => x.every((c, i) => FIELDS.every((f) => get(c, f) == null || get(y[i], f) == null || get(c, f) === get(y[i], f)));
   const groups = [];
   const shown = all.filter((x) => x.tab === 'ability').map((a) => {
     const cards = abilityCards(lex, a);
-    let g = groups.find((x) => same(x.cards, cards));
-    if (!g) groups.push(g = { cards, times: [] });
-    g.times.push(a.t0);
+    let g = groups.find((x) => x.members.every((m) => fits(m, cards)));
+    if (!g) groups.push(g = { members: [], times: [] });
+    g.members.push(cards); g.times.push(a.t0);
     return { t: a.t0, cards, group: g };
+  });
+  const filled = (a) => a.cards.map((c, i) => {
+    const pick = (f) => get(c, f) ?? a.group.members.map((m) => get(m[i], f)).find((v) => v != null) ?? null;
+    return { species: pick('species'), ability: pick('ability'), item: pick('item'), moves: [0, 1, 2, 3].map((j) => pick(`moves.${j}`)) };
   });
   // Each 狀態 showing goes with the group shown nearest it in time (within PAIR s); a showing takes the nearest of
   // its group's. So a 狀態 showing never gives its stat points to sets that changed since.
@@ -170,9 +177,9 @@ export function teamsFromReads(lex, reads) {
   }));
   const base = (x) => lex.allPokemon.find((p) => p.name === x.species)?.baseSpecies ?? x.species;
   return shown.map((a) => {
-    const mine = status.filter((st) => st.group === a.group && gap([a.t], st.x) <= PAIR).sort((p, q) => gap([a.t], p.x) - gap([a.t], q.x))[0];
+    const mine = status.filter((st) => st.group === a.group).sort((p, q) => gap([a.t], p.x) - gap([a.t], q.x))[0];
     const st = mine ? statusCards(mine.x) : null;
-    const sets = a.cards.map((c, i) => setOf(lex, c, st?.[i] ?? null));
+    const sets = filled(a).map((c, i) => setOf(lex, c, st?.[i] ?? null));
     // A team never holds a species twice: two cards read as one species are both in doubt.
     for (const x of sets) if (x.species && sets.filter((y) => y.species && base(y) === base(x)).length > 1 && !x.unsure.includes('species')) x.unsure.push('species');
     return { t: a.t, sets };

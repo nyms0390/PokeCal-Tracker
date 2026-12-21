@@ -220,6 +220,18 @@ test('a 狀態 showing goes with one team only: sets changed and shown again get
   assert.deepEqual(again.map(teamPaste), [FISKE, FISKE]);
 });
 
+test('flipping back to 能力 with one field read differently is still the same sets, and keeps the stat points', () => {
+  const misread = structuredClone(ABILITY);
+  misread.mons[1].item = '文柚果';
+  const reads = [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...ABILITY, t: 4 }, { ...STATUS, t: 7 }, { ...STATUS, t: 9 },
+    { ...ABILITY, t: 13 }, { ...misread, t: 15 }];
+  const teams = teamsFromReads(lex, reads);
+  // The flip-back's tied item is filled from the first showing; both showings carry the stat points.
+  assert.deepEqual(teams.map(teamPaste), [FISKE, FISKE]);
+  // Shown again 2 minutes later, 能力 only: the same sets, still with their stat points.
+  assert.deepEqual(teamsFromReads(lex, [...reads, { ...ABILITY, t: 140 }]).map(teamPaste), [FISKE, FISKE, FISKE]);
+});
+
 test('two cards read as the same species are both left out (a team never holds one twice)', () => {
   const twice = structuredClone(ABILITY);
   twice.mons[0].species = '妙蛙花';
