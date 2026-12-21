@@ -74,3 +74,14 @@ Nicknames hide the species in every text the game shows (review M-20261220-03). 
 - Some forms share one picture (the three Tatsugiri Megas; Latias-Mega and Latios-Mega differ by almost nothing): the matcher then names the group (`alike`). Normal or shiny is reported only when the two sprites fit clearly differently. A form with no sprite of its own (Maushold-Four, Meowstic-F, Indeedee-F and eight more) can only be read as a sibling form or not at all: whatever uses the matcher has to allow for that.
 - Built so far: the matcher, the download, the 16:9 player-view layout, and `tools/icon-check.mjs` for still frames. Not built: calling it from `track.mjs`, writing icons into `ocr.jsonl`, and using them in `parse.mjs` (both formats need the owner's OK). The player view has no reader profile yet (M-20261217-02) and the iPad screen's icon places are not measured.
 
+
+## Broadcast open team sheets become pastes, read with the shipped OCR (2026-12-21)
+
+The owner: "For live broadcast, we need to somehow transform it into paste", with twelve broadcast screenshots (review M-20261221-04 surveyed the same pictures and recorded that he leaned toward a small vision-language model). Shown a prototype that read all eight sheets with the existing recogniser, he chose "Existing OCR + catalog snap" over a small VLM.
+
+- The four events with sheets (Gdańsk, Frankfurt, Baltimore, Stuttgart) use one template: one player's six cards in 2 × 3, on the right half of the picture or the same panel 640 px left. Each card shows species, ability, nature, four moves and item; never stat points.
+- `reader/sheet.mjs` finds a complete panel by the colour of its six title bars and nature boxes, and reads its fixed boxes as text (profiles opt in with `"sheet": true`; `broadcast-en` does). It reads a showing once it holds still, then every 2 s, at most three times. `ocr.jsonl` lines may now carry `sheet: { side, player, mons: [{ species, ability, nature, moves, item }] }`, as read.
+- `team-sheet.mjs` snaps each field to PokéCal's Champions catalog by letters only, within the species' own abilities and learnset, merges the reads of one player, and leaves out of the paste any field no read was sure of (a misread species with its whole set). On the owner's eight sheets at 1280×720: 384 of 384 fields, none unsure.
+- `parse.mjs` places the sheets in each game by the species each side used there (both sides at once, since teams share species), and writes them into the match line: `oppSheet` (already in the format) and, when the source had no team preview, `yourTeam`. A recording's sheets apply to every game in it.
+- `review.mjs` takes item, ability and nature from those pastes, for both sides, and keeps checking stat points against the listed spreads (of that nature; if none is listed, the listed stat points with it).
+- Not built: anything for clips that start mid-battle with no sheet (the side columns' icons and items), and showing the sheets in the app.

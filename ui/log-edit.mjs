@@ -188,7 +188,7 @@ export function applyEdit(events, edit) {
     if (isStart || index === start + 1) throw new EditError('A game already starts here.');
     const from = events[start] ?? {};
     const made = { type: 'match', schema: from.schema ?? 1 };
-    for (const k of ['source', 'language', 'profile', 'video', 'players', 'nicknames', 'yourTeam', 'oppPreview']) if (k in from) made[k] = from[k];
+    for (const k of ['source', 'language', 'profile', 'video', 'players', 'nicknames', 'yourTeam', 'oppPreview', 'oppSheet']) if (k in from) made[k] = from[k];
     Object.assign(made, { ...(typeof target.t === 'number' ? { t: target.t } : {}), src: 'manual', conf: 'sure', raw: '' });
     return { events: renumber([...events.slice(0, index), made, ...events.slice(index)]), at: index + 1 };
   }

@@ -58,12 +58,14 @@ function spreadLabel(name) {
 // Every listed spread (Smogon ladder share, NCP sets) × every item with at least 2% use, or the
 // revealed item. Weight is the spread share times the item share; NCP-only spreads get a small
 // weight so they rank below ladder spreads but still get tested.
-export function opponentCandidates(ctx, species, { item = null, ability = null } = {}) {
+// With a nature (an open team sheet shows it), only the spreads of that nature; if none is listed, every listed
+// spread's stat points with that nature.
+export function opponentCandidates(ctx, species, { item = null, ability = null, nature = null } = {}) {
   const entry = entryOf(ctx, species);
   if (!entry) return [];
   const champ = usageOf(ctx, entry);
   const usage = champ.usage ?? {};
-  const spreads = new Map();
+  let spreads = new Map();
   for (const s of (usage.spreads ?? []).slice(0, MAX_SPREADS)) {
     if (parseUsageSpread(s.name)) spreads.set(s.name, { name: s.name, weight: s.usagePercent, source: 'Smogon' });
   }
@@ -74,6 +76,12 @@ export function opponentCandidates(ctx, species, { item = null, ability = null }
     else spreads.set(set.spreadName, { name: set.spreadName, weight: 0.5, source: 'NCP', ncp: set.name });
   }
   if (!spreads.size) spreads.set('Hardy:0/0/0/0/0/0', { name: 'Hardy:0/0/0/0/0/0', weight: 1, source: 'none' });
+  if (nature) {
+    const same = [...spreads.values()].filter((s) => parseUsageSpread(s.name).nature === nature);
+    const pool = same.length ? same : [...spreads.values()].map((s) => ({ ...s, name: s.name.replace(/^[^:]+:/, `${nature}:`), source: `${s.source}, sheet nature` }));
+    spreads = new Map();
+    for (const s of pool) if (!spreads.has(s.name)) spreads.set(s.name, s);
+  }
   let items;
   if (item) items = [{ name: item, weight: 100 }];
   else {
@@ -126,6 +134,26 @@ export function parseTeamPaste(ctx, text) {
   return sets;
 }
 
+// What an open team sheet (the match line's yourTeam or oppSheet, from parse.mjs) says of each set, keyed by
+// species id and base species id: { item, ability, nature }. Blocks without those lines give only what they have.
+export function sheetSets(ctx, text) {
+  const sets = new Map();
+  for (const block of pasteBlocks(text)) {
+    const h = pasteHeader(ctx, block);
+    if (!h) continue;
+    const ls = block.trim().split('\n');
+    const info = {
+      item: /@\s*(.+)$/.exec(ls[0])?.[1].trim() ?? null,
+      ability: ls.map((l) => /^Ability:\s*(.+)$/.exec(l.trim())?.[1]).find(Boolean) ?? null,
+      nature: ls.map((l) => /^(\w+) Nature$/.exec(l.trim())?.[1]).find(Boolean) ?? null,
+    };
+    sets.set(h.entry.id, info);
+    const base = entryOf(ctx, h.entry.baseSpecies);
+    if (base && !sets.has(base.id)) sets.set(base.id, info);
+  }
+  return sets;
+}
+
 // The nicknames a team paste gives: nickname -> species name.
 export function teamNicknames(ctx, text) {
   const names = new Map();
@@ -159,7 +187,7 @@ function maxHp(state) {
 
 // Your set: the paste when given; otherwise the most used listed spread whose HP matches the
 // max HP the game showed (or the top spread with its HP SP solved to match).
-function ownState(ctx, species, { paste, observedMaxHp, item }) {
+function ownState(ctx, species, { paste, observedMaxHp, item, ability = null, nature = null }) {
   const entry = entryOf(ctx, species);
   if (paste) {
     const state = sideState(ctx, null, { set: paste });
@@ -167,7 +195,7 @@ function ownState(ctx, species, { paste, observedMaxHp, item }) {
     const note = observedMaxHp && hp !== observedMaxHp ? `paste gives ${hp} HP but the game showed ${observedMaxHp}` : '';
     return { state, source: 'paste', note };
   }
-  const options = opponentCandidates(ctx, species, { item });
+  const options = opponentCandidates(ctx, species, { item, ability, nature });
   const byHp = observedMaxHp ? options.filter((c) => maxHp(c.state) === observedMaxHp) : options;
   if (byHp.length) return { state: byHp[0].state, source: `assumed ${spreadLabel(byHp[0].spread)}`, note: '' };
   const state = options[0]?.state ?? sideState(ctx, entry.name, item ? { item } : {});
@@ -192,12 +220,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const events = withSpecies(log, 'you', nicknames);
   const match = events.find((e) => e.type === 'match') ?? {};
   const pasteSets = parseTeamPaste(ctx, teamPaste);
-  const previewItems = new Map();
-  for (const block of String(match.yourTeam ?? '').split(/\n\s*\n/)) {
-    const m = /^(.+?)\s*@\s*(.+)$/.exec(block.trim());
-    const entry = m && entryOf(ctx, m[1].trim());
-    if (entry) previewItems.set(entry.id, m[2].trim());
-  }
+  // The team preview's items, or your open team sheet (item, ability, nature).
+  const ownSheet = sheetSets(ctx, match.yourTeam);
+  const oppSheet = sheetSets(ctx, match.oppSheet);
   const observedMaxHp = new Map();
   for (const e of events) {
     if (e.type !== 'turn') continue;
@@ -214,10 +239,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!own.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
       const paste = pasteSets.get(entry.id) ?? pasteSets.get(base.id);
+      const sheet = ownSheet.get(base.id) ?? {};
       const built = ownState(ctx, base.name, {
         paste,
         observedMaxHp: observedMaxHp.get(base.id) ?? observedMaxHp.get(entry.id),
-        item: previewItems.get(base.id) ?? null,
+        item: sheet.item ?? null, ability: sheet.ability, nature: sheet.nature,
       });
       if (entry.id !== base.id) built.state = { ...built.state, pokemon: entry };
       own.set(entry.id, { species: entry.name, ...built });
@@ -243,9 +269,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!opp.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
       const reveal = oppReveals.get(entry.id) ?? oppReveals.get(base.id) ?? {};
-      const item = entry.id !== base.id ? null : reveal.item ?? null;
-      const candidates = opponentCandidates(ctx, entry.name, { item, ability: reveal.ability });
-      opp.set(entry.id, { species: entry.name, candidates, checks: [] });
+      const sheet = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
+      const item = entry.id !== base.id ? null : sheet.item ?? reveal.item ?? null;
+      const candidates = opponentCandidates(ctx, entry.name, { item, ability: sheet.ability ?? reveal.ability, nature: sheet.nature });
+      opp.set(entry.id, { species: entry.name, candidates, checks: [], sheet: Boolean(sheet.nature || sheet.ability) });
     }
     return opp.get(entry.id);
   };
@@ -485,7 +512,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     });
     const fitting = scored.filter((c) => c.misses === 0).sort((a, b) => a.crits - b.crits || b.weight - a.weight);
     const share = fitting.reduce((a, c) => a + c.share, 0);
-    verdicts.push({ species: t.species, checks: t.checks, total: scored.length, fitting, share, best: [...scored].sort((a, b) => a.misses - b.misses || a.crits - b.crits || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c) => c.misses > 0).slice(0, 3) });
+    verdicts.push({ species: t.species, sheet: t.sheet, checks: t.checks, total: scored.length, fitting, share, best: [...scored].sort((a, b) => a.misses - b.misses || a.crits - b.crits || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c) => c.misses > 0).slice(0, 3) });
   }
 
   for (const o of own.values()) if (o.note) notes.push(`Your ${o.species}: ${o.note}.`);
@@ -533,6 +560,7 @@ export function formatReview(review) {
   if (!review.verdicts.length) lines.push('No Speed or damage readings to check.', '');
   for (const v of review.verdicts) {
     lines.push(`### ${v.species}`, '');
+    if (v.sheet) lines.push('Item, ability and nature from the open team sheet; the sheet does not show stat points, so those are what is checked.', '');
     const counted = v.checks.filter((c) => !c.assumed).length;
     if (!counted) {
       lines.push('Every reading for this Pokémon depends on one of your sets, which are assumed, so nothing is ruled out. Pass `--team`.');

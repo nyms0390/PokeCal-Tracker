@@ -1,0 +1,177 @@
+// Open team sheets on broadcasts: finding the panel in a frame, when to read it, the text as read -> catalog
+// names -> pastes, which sheet is whose in each game, and what the review takes from them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SHEET, SheetGate, sheetBoxes, sheetSide } from '../reader/sheet.mjs';
+import { loadLexicon } from '../lexicon.mjs';
+import { assignSheets, sheetPaste, sheetsFromReads } from '../team-sheet.mjs';
+import { loadContext, reviewLog } from '../review.mjs';
+
+const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const lex = loadLexicon();
+const ctx = loadContext();
+const readLog = (path) => readFileSync(path, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+// ---------- the panel in a frame ----------
+// A dark frame with the sheet's six title bars and nature boxes painted where a broadcast draws them.
+function frameWith({ side = 'right', width = 1280, height = 720, cards = 6, titleColour = SHEET.headerColour } = {}) {
+  const data = new Uint8Array(width * height * 3).fill(20);
+  const k = width / 1280;
+  const paint = ([x, y, w, h], rgb) => {
+    for (let j = Math.floor(y * k); j < Math.ceil((y + h) * k); j++) for (let i = Math.floor(x * k); i < Math.ceil((x + w) * k); i++) data.set(rgb, (j * width + i) * 3);
+  };
+  const shift = side === 'left' ? SHEET.leftShift : 0;
+  SHEET.rows.flatMap((y) => SHEET.cols.map((x) => [x + shift, y])).slice(0, cards).forEach(([x, y]) => {
+    paint([x, y, 290, 30], titleColour);
+    paint([x + 100, y + 37, 66, 24], [220, 205, 210]);
+  });
+  return { data, width, height };
+}
+
+test('a complete sheet is found on either half of the picture, at any frame size', () => {
+  assert.equal(sheetSide(frameWith({ side: 'right' })), 'right');
+  assert.equal(sheetSide(frameWith({ side: 'left' })), 'left');
+  assert.equal(sheetSide(frameWith({ side: 'left', width: 1920, height: 1080 })), 'left');
+});
+
+test('a sheet still sliding in, or a red backdrop, is not a sheet', () => {
+  assert.equal(sheetSide(frameWith({ cards: 5 })), null);
+  assert.equal(sheetSide(frameWith({ titleColour: [190, 30, 50] })), null);
+  assert.equal(sheetSide(frameWith({ cards: 0 })), null);
+});
+
+test('the boxes to read follow the panel: one name, then eight fields for each of six cards', () => {
+  const right = sheetBoxes(frameWith(), 'right'), left = sheetBoxes(frameWith(), 'left');
+  assert.equal(right.length, 1 + 6 * 8);
+  assert.deepEqual(right.map((b) => b.box[0] + SHEET.leftShift), left.map((b) => b.box[0]));
+});
+
+test('a sheet is read once it holds still, every 2 s while shown, at most 3 times a showing', () => {
+  const gate = new SheetGate();
+  const at = (pairs) => pairs.map(([side, t]) => gate.next(side, t));
+  // 4 samples a second: the first complete sample only arms it.
+  assert.deepEqual(at([[null, 0], ['right', 0.25], ['right', 0.5], ['right', 0.75], ['right', 2.5], ['right', 4.5], ['right', 6.5], ['right', 9]]),
+    [false, false, true, false, true, true, false, false]);
+  // The other player's sheet is a new showing.
+  assert.deepEqual(at([[null, 10], ['left', 10.25], ['left', 10.5]]), [false, false, true]);
+});
+
+// ---------- text -> pastes ----------
+const mon = (species, ability, nature, moves, item) => ({ species, ability, nature, moves, item });
+// Jude Lee's sheet (Gdańsk 2027) as the recogniser read it: all caps species, spaces dropped here and there.
+const JUDE = { side: 'left', player: 'JUDE LEE', mons: [
+  mon('FLOETTE', 'Flower Veil', 'Modest', ['Dazzling Gleam', 'Draining Kiss', 'Calm Mind', 'Protect'], 'Floettite'),
+  mon('GARCHOMP', 'Rough Skin', 'Adamant', ['Stomping Tantrum', 'Scale Shot', 'Protect', 'Rock Slide'], 'Garchompite'),
+  mon('KINGAMBIT', 'Defiant', 'Adamant', ['Kowtow Cleave', 'Swords Dance', 'Sucker Punch', 'Protect'], 'Life rb'),
+  mon('INCINEROAR', 'Intimidate', 'Sassy', ['FlareBlitz', 'Fake Out', 'Parting Shot', 'Helping Hand'], 'Sitrus Berrg'),
+  mon('SNEASLER', 'Poison Touch', 'Jolly', ['Dire Claw', 'Fake Out', 'Coaching', 'lose Combat'], 'Focus Sash'),
+  mon('RILLABOOM', 'Grassy Surge', 'Adamant', ['Wood Hammer', 'High Horsepower', 'Fake Out', 'Grassy Glide'], 'Miracle Seed'),
+] };
+// An opponent sharing Floette, Kingambit and Incineroar with him; Indeedee shown with its form in brackets.
+const LIAM = { side: 'right', player: 'LIAM SMITH', mons: [
+  mon('GLIMMORA', 'Toxic Debris', 'Modest', ['Power Gem', 'Sludge Bomb', 'Spiky Shield', 'Earth Power'], 'Focus Sash'),
+  mon('WHIMSICOTT', 'Prankster', 'Timid', ['Tailwind', 'Moonblast', 'Encore', 'Protect'], 'Mental Herb'),
+  mon('FLOETTE', 'Flower Veil', 'Modest', ['Moonblast', 'Calm Mind', 'Protect', 'Light of Ruin'], 'Floettite'),
+  mon('INDEEDEE (FEMALE)', 'Psychic Surge', 'Bold', ['Follow Me', 'Psychic', 'Helping Hand', 'Protect'], 'Psychic Seed'),
+  mon('KINGAMBIT', 'Defiant', 'Adamant', ['Kowtow Cleave', 'Sucker Punch', 'Iron Head', 'Protect'], 'Black Glasses'),
+  mon('INCINEROAR', 'Intimidate', 'Careful', ['Fake Out', 'Knock Off', 'Parting Shot', 'Flare Blitz'], 'Sitrus Berry'),
+] };
+
+test('a sheet read as text becomes a paste of catalog names', () => {
+  const [sheet] = sheetsFromReads(lex, [JUDE]);
+  assert.equal(sheetPaste(sheet).split('\n\n')[2], 'Kingambit @ Life Orb\nAbility: Defiant\nLevel: 50\nAdamant Nature\n- Kowtow Cleave\n- Swords Dance\n- Sucker Punch\n- Protect');
+  assert.deepEqual(sheet.sets.map((s) => s.species), ['Floette', 'Garchomp', 'Kingambit', 'Incineroar', 'Sneasler', 'Rillaboom']);
+  assert.deepEqual(sheet.sets[3].moves[0], 'Flare Blitz');
+  assert.deepEqual(sheet.sets[4].moves[3], 'Close Combat');
+  assert.ok(sheet.sets.every((s) => !s.unsure.length));
+});
+
+test('a form in brackets names the form, and male is the plain species', () => {
+  const [liam] = sheetsFromReads(lex, [LIAM]);
+  assert.equal(liam.sets[3].species, 'Indeedee-F');
+  const [male] = sheetsFromReads(lex, [{ ...LIAM, mons: LIAM.mons.map((m, i) => (i === 3 ? { ...m, species: 'INDEEDEE (MALE)' } : m)) }]);
+  assert.equal(male.sets[3].species, 'Indeedee');
+});
+
+test('reads of one player are merged, the most common reading of a field winning', () => {
+  const bad = { ...JUDE, player: 'JUDELEE', mons: JUDE.mons.map((m, i) => (i === 0 ? { ...m, item: 'Leftovers' } : m)) };
+  const sheets = sheetsFromReads(lex, [JUDE, bad, JUDE, LIAM]);
+  assert.equal(sheets.length, 2);
+  assert.equal(sheets[0].reads, 3);
+  assert.equal(sheets[0].sets[0].item, 'Floettite');
+});
+
+test('a field no read was sure of is left out of the paste, a misread species with its whole set', () => {
+  const garbled = { ...JUDE, mons: JUDE.mons.map((m, i) => (i === 0 ? { ...m, item: 'Rcky lleit Xq' } : i === 1 ? { ...m, species: 'QWZXK' } : m)) };
+  const [sheet] = sheetsFromReads(lex, [garbled]);
+  assert.deepEqual(sheet.sets[0].unsure, ['item']);
+  const paste = sheetPaste(sheet);
+  assert.match(paste, /^Floette\nAbility: Flower Veil\n/);
+  assert.doesNotMatch(paste, /Garchomp/);
+  assert.equal(paste.split('\n\n').length, 5);
+});
+
+test('sheets go to the sides by the species each side used, even when the teams share some', () => {
+  const sheets = sheetsFromReads(lex, [JUDE, LIAM]);
+  const base = (n) => n.replace(/-Mega$/, '');
+  // Only a shared species seen on one side, but the other sheet is clearly his: the pair decides.
+  assert.deepEqual(Object.fromEntries(Object.entries(assignSheets(sheets, { you: ['Rillaboom', 'Floette'], opp: ['Floette-Mega'] }, base)).map(([k, v]) => [k, v?.player])),
+    { you: 'JUDE LEE', opp: 'LIAM SMITH' });
+  assert.deepEqual(Object.fromEntries(Object.entries(assignSheets(sheets, { you: ['Glimmora'], opp: ['Sneasler', 'Garchomp'] }, base)).map(([k, v]) => [k, v?.player])),
+    { you: 'LIAM SMITH', opp: 'JUDE LEE' });
+  // Nothing in common with either side: no sheet.
+  assert.deepEqual(assignSheets(sheets, { you: ['Pikachu'], opp: [] }, base), { you: null, opp: null });
+});
+
+// ---------- through the parser ----------
+test('the parser puts each player\'s sheet on every game of a broadcast, and changes nothing else', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  // The fixture's own side used Floette, Incineroar, Rillaboom and Sneasler; its opponent Glimmora, Whimsicott,
+  // Floette and Indeedee. The sheets are shown once, before game 2.
+  let n = 0;
+  const withSheets = rows.map((r) => (r.regions && r.t >= 300 && n < 4 ? { ...r, sheet: n++ % 2 ? LIAM : JUDE } : r));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, withSheets.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    const saved = readLog(join(trackerDir, 'fixtures', 'floette-window2', 'turn-log.jsonl'));
+    const matches = log.filter((e) => e.type === 'match');
+    assert.equal(matches.length, 3);
+    const [jude, liam] = sheetsFromReads(lex, [JUDE, LIAM]).map(sheetPaste);
+    for (const m of matches) {
+      assert.equal(m.yourTeam, jude);
+      assert.equal(m.oppSheet, liam);
+    }
+    const strip = ({ yourTeam, oppSheet, video, ...e }) => e;
+    assert.deepEqual(log.map(strip), saved.map(strip));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- in the review ----------
+test('the review checks only the opponent\'s sheet item, ability and nature', () => {
+  const log = (oppSheet) => [
+    { type: 'match', conf: 'sure', players: {}, yourTeam: '', ...(oppSheet ? { oppSheet } : {}) },
+    { type: 'turn', n: 1, conf: 'sure', field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
+    { type: 'move', conf: 'sure', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['you.left'] },
+    { type: 'hp', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', from: 197, to: 60, unit: 'hp', cause: 'move' },
+    { type: 'move', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', move: 'Scald', targets: ['opp.left'] },
+  ];
+  const team = 'Politoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Scald\n';
+  const sheet = 'Sneasler @ Focus Sash\nAbility: Poison Touch\nLevel: 50\nAdamant Nature\n- Close Combat';
+  const sets = (r) => { const v = r.verdicts.find((x) => x.species === 'Sneasler'); return [...v.fitting, ...v.best]; };
+  const without = sets(reviewLog(ctx, log(null), { teamPaste: team }));
+  assert.ok(without.some((c) => !c.spread.startsWith('Adamant:') || c.item !== 'Focus Sash'));
+  const withSheet = reviewLog(ctx, log(sheet), { teamPaste: team });
+  assert.ok(sets(withSheet).length > 0);
+  assert.ok(sets(withSheet).every((c) => c.spread.startsWith('Adamant:') && c.item === 'Focus Sash' && c.state.ability?.name === 'Poison Touch'));
+  assert.equal(withSheet.verdicts.find((x) => x.species === 'Sneasler').sheet, true);
+});
