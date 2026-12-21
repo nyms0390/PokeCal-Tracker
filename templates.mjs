@@ -20,7 +20,7 @@ const r = (kind, src, extra = {}) => (typeof src === 'string' ? src.split('|^').
 
 export const TEMPLATES = [
   r('mega-trigger', `^${W}的(?<item>[^的]{2,12}?)和(?<player>.*?)的全一環.{0,3}反應`),
-  r('mega', `^${W}超級進化成了超級`),
+  r('mega', `^${W}超級進化成了超級(?<form>[^！!。]*)`),
   // Lines with 使出 that the move template below would take.
   r('cant-move', `^${W}因地獄突刺的效果而無法使出招式`),
   r('move-note', `^根據${W}的指示[，,]${W2}使出了招式`),
