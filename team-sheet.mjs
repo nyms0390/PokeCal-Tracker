@@ -91,6 +91,8 @@ const valueOf = (set, f) => (f.startsWith('move') ? set.moves[+f.slice(4) - 1] :
 // Reads of one showing: the same half of the picture, each within SHOWING s of the one before (the reader reads
 // a showing every 2 s). Cards are merged by position within a showing, where they cannot move.
 const SHOWING = 10;
+// Cards of two reads of one showing that must name the same species, in place (a misread may change one or two).
+const SAME_CARDS = 4;
 const speciesKey = (sets) => sets.map((s) => s.species).sort().join('|');
 
 function mergeCards(snapped) {
@@ -122,11 +124,14 @@ function mergeCards(snapped) {
 export function sheetsFromReads(lex, reads) {
   const showings = [];
   for (const r of reads) {
+    const snapped = snapRead(lex, r);
     const last = showings.at(-1);
-    const near = last && last.side === r.side && r.t != null && last.t != null && r.t - last.t <= SHOWING;
-    if (near) { last.reads.push(r); last.t = r.t; } else showings.push({ side: r.side, t: r.t ?? null, reads: [r] });
+    // The next player's sheet can come up on the same half: the cards must mostly name the same species too.
+    const near = last && last.side === r.side && r.t != null && last.t != null && r.t - last.t <= SHOWING
+      && snapped.filter((c, i) => c.species === last.snapped[0][i]?.species).length >= SAME_CARDS;
+    if (near) { last.reads.push(r); last.snapped.push(snapped); last.t = r.t; } else showings.push({ side: r.side, t: r.t ?? null, reads: [r], snapped: [snapped] });
   }
-  const merged = showings.map((sh) => ({ ...sh, sets: mergeCards(sh.reads.map((r) => snapRead(lex, r))) }));
+  const merged = showings.map((sh) => ({ side: sh.side, t: sh.t, reads: sh.reads, sets: mergeCards(sh.snapped) }));
   const sheets = [];
   for (const sh of merged) {
     const same = sheets.find((x) => !x.sets.some((s) => s.unsure.includes('species')) && !sh.sets.some((s) => s.unsure.includes('species'))

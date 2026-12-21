@@ -20,7 +20,7 @@ import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
 import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
-import { readSheet, SheetGate, sheetSide } from './reader/sheet.mjs';
+import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { spawnSync } from 'node:child_process';
@@ -230,7 +230,7 @@ try {
     }
     if (sheetGate && rec) {
       const side = sheetSide(f);
-      if (sheetGate.next(side, t)) {
+      if (sheetGate.next(side, t, side ? sheetKey(f, side) : null)) {
         const t0 = performance.now();
         line.sheet = await readSheet(rec, f, side);
         stats.ocrMs += performance.now() - t0;

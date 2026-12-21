@@ -61,6 +61,14 @@ test('a sheet is read once it holds still, every 2 s while shown, at most 3 time
   assert.deepEqual(at([[null, 10], ['left', 10.25], ['left', 10.5]]), [false, false, true]);
 });
 
+test('the next player\'s sheet on the same half, straight after, is a new showing', () => {
+  const gate = new SheetGate();
+  const a = Array(24).fill(100), b = a.map((v, i) => (i % 3 ? v : 160)), noisy = a.map((v, i) => v + (i % 2 ? 2 : -2));
+  const at = (pairs) => pairs.map(([t, key]) => gate.next('right', t, key));
+  assert.deepEqual(at([[0, a], [0.25, a], [2.25, noisy], [4.25, a], [6.25, a], [6.5, b], [6.75, b], [8.75, b]]),
+    [false, true, true, true, false, true, false, true]);
+});
+
 // ---------- text -> pastes ----------
 const mon = (species, ability, nature, moves, item) => ({ species, ability, nature, moves, item });
 // Jude Lee's sheet (Gdańsk 2027) as the recogniser read it: all caps species, spaces dropped here and there.
@@ -117,6 +125,9 @@ test('two teams sharing five species stay two sheets, and a sheet shown again jo
   const twin = { ...swap(JUDE, 5, LIAM.mons[0]), player: 'ALEX', side: 'left' };
   const sheets = sheetsFromReads(lex, [{ ...JUDE, t: 1 }, { ...JUDE, t: 3 }, { ...twin, t: 20 }, { ...twin, t: 22 }, { ...twin, t: 24 }, { ...JUDE, t: 600 }]);
   assert.deepEqual(sheets.map((s) => [s.player, s.reads, s.sets[5].species]), [['JUDE LEE', 3, 'Rillaboom'], ['ALEX', 3, 'Glimmora']]);
+  // Straight after each other on the same half: still two sheets.
+  const quick = sheetsFromReads(lex, [{ ...JUDE, t: 1 }, { ...JUDE, t: 3 }, { ...LIAM, side: 'left', t: 6 }, { ...LIAM, side: 'left', t: 8 }]);
+  assert.deepEqual(quick.map((s) => [s.reads, s.sets[0].species]), [[2, 'Floette'], [2, 'Glimmora']]);
 });
 
 test('a reading the snapper was sure of beats more reads it was not sure of', () => {
@@ -211,6 +222,12 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
   const kanga = reviewLog(ctx, mega, { teamPaste: team }).verdicts.find((x) => x.species === 'Kangaskhan-Mega');
   assert.deepEqual(kanga.sheet, ['nature']);
   assert.ok([...kanga.fitting, ...kanga.best].every((c) => c.state.ability?.name === 'Parental Bond' && c.spread.startsWith('Adamant:')));
+  // Other forms are on the sheet as themselves: item, ability and nature all hold.
+  const rotom = [...log(null)].map((e) => (e.species === 'Sneasler' ? { ...e, species: 'Rotom-Wash', move: e.type === 'move' ? 'Hydro Pump' : e.move } : e.active?.opp ? { ...e, active: { ...e.active, opp: { left: { species: 'Rotom-Wash', hp: { pct: 100 } } } } } : e));
+  rotom[0] = { ...rotom[0], oppSheet: 'Rotom-Wash @ Choice Scarf\nAbility: Levitate\nLevel: 50\nModest Nature\n- Hydro Pump' };
+  const wash = reviewLog(ctx, rotom, { teamPaste: team }).verdicts.find((x) => x.species === 'Rotom-Wash');
+  assert.deepEqual(wash.sheet, ['item', 'ability', 'nature']);
+  assert.ok([...wash.fitting, ...wash.best].every((c) => c.item === 'Choice Scarf'));
   const noItem = reviewLog(ctx, log(sheet.replace(' @ Focus Sash', '')), { teamPaste: team });
   assert.match(formatReview(noItem), /\nAbility and nature from the open team sheet/);
 });

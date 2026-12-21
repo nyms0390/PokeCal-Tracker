@@ -38,6 +38,8 @@ export function loadContext() {
 
 // ---------- candidate sets ----------
 
+const isMega = (entry) => /-Mega(?:-|$)/.test(entry?.name ?? '');
+
 function entryOf(ctx, species) {
   return ctx.pokemonLookup.get(normalizeId(species)) ?? null;
 }
@@ -239,12 +241,12 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!own.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
       const paste = pasteSets.get(entry.id) ?? pasteSets.get(base.id);
-      const sheet = ownSheet.get(base.id) ?? {};
+      const sheet = ownSheet.get(entry.id) ?? ownSheet.get(base.id) ?? {};
       const built = ownState(ctx, base.name, {
         paste,
         observedMaxHp: observedMaxHp.get(base.id) ?? observedMaxHp.get(entry.id),
         // A Mega form's ability is its own, not the one the sheet shows for the base form.
-        item: sheet.item ?? null, ability: entry.id !== base.id ? undefined : sheet.ability, nature: sheet.nature,
+        item: sheet.item ?? null, ability: isMega(entry) ? undefined : sheet.ability, nature: sheet.nature,
       });
       if (entry.id !== base.id) built.state = { ...built.state, pokemon: entry };
       own.set(entry.id, { species: entry.name, ...built });
@@ -270,12 +272,13 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!opp.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
       const reveal = oppReveals.get(entry.id) ?? oppReveals.get(base.id) ?? {};
-      // The sheet shows the base form. A Mega form keeps only its nature: its ability is its own, and its item is
-      // left to the listed sets as before.
-      const form = entry.id !== base.id;
+      // The sheet shows the form the Pokémon starts in. A Mega form keeps only its nature from it: its ability is
+      // its own, and its item is left to the listed sets as before. Other forms (Rotom-Wash, Indeedee-F) are on
+      // the sheet as themselves.
+      const mega = isMega(entry);
       const shown = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
-      const sheet = form ? { nature: shown.nature } : shown;
-      const item = form ? null : sheet.item ?? reveal.item ?? null;
+      const sheet = mega ? { nature: shown.nature } : shown;
+      const item = mega ? null : sheet.item ?? (entry.id !== base.id ? null : reveal.item) ?? null;
       const candidates = opponentCandidates(ctx, entry.name, { item, ability: sheet.ability ?? reveal.ability, nature: sheet.nature });
       // What the sheet fixed, for the report.
       const fromSheet = [sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);

@@ -96,18 +96,38 @@ export async function readSheet(rec, f, side) {
 
 // When to read a sheet: once it has been complete on two samples in a row (the cards slide in one by one, and a
 // card mid-slide can pass the colour test for one sample), then again every `gap` s while it stays up, at most
-// `reads` times per showing (parse.mjs votes between them). A showing ends after `gone` s without the sheet.
+// `reads` times per showing (parse.mjs votes between them). A showing ends after `gone` s without the sheet, or
+// when another player's name comes up in its place.
 export class SheetGate {
   constructor({ reads = 3, gap = 2, gone = 3 } = {}) { Object.assign(this, { maxReads: reads, gap, gone }); this.show = null; this.prev = null; }
-  // side: sheetSide() of this sample. -> true when this sample should be read.
-  next(side, t) {
+  // side: sheetSide() of this sample; key: its sheetKey(), to see the next player's sheet replace this one on the
+  // same half. -> true when this sample should be read.
+  next(side, t, key = null) {
     const steady = side && this.prev === side;
     this.prev = side;
     if (!side) return false;
-    if (!this.show || this.show.side !== side || t - this.show.last > this.gone) this.show = { side, reads: 0, readAt: -Infinity, last: t };
+    const changed = key && this.show?.key && keyDiff(key, this.show.key) > KEY_CHANGE;
+    if (!this.show || this.show.side !== side || t - this.show.last > this.gone || changed) this.show = { side, key, reads: 0, readAt: -Infinity, last: t };
     this.show.last = t;
     if (!steady || this.show.reads >= this.maxReads || t - this.show.readAt < this.gap) return false;
     this.show.reads++; this.show.readAt = t;
     return true;
   }
 }
+
+// A coarse picture of the player's name on a sheet (mean brightness of 24 slices across the name box), to tell
+// one player's sheet from the next when both come up on the same half.
+export function sheetKey(f, side) {
+  const [x, y, w, h] = SHEET.player;
+  const shift = side === 'left' ? SHEET.leftShift : 0;
+  const n = 24, out = [];
+  for (let i = 0; i < n; i++) {
+    const c = meanColour(f, [x + shift + Math.floor((i * w) / n), y, Math.ceil(w / n), h]);
+    out.push((c[0] + c[1] + c[2]) / 3);
+  }
+  return out;
+}
+// Mean difference per slice (0–255) above which two name pictures are different players. Measured on eight
+// sheets: different players 10 or more apart, the same sheet at another size 0.
+export const KEY_CHANGE = 6;
+const keyDiff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
