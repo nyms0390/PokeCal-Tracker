@@ -144,6 +144,15 @@ test('a reading the snapper was sure of beats more reads it was not sure of', ()
   assert.deepEqual(sp.unsure, []);
 });
 
+test('outside the species\' own abilities and moves, only an exact reading is sure', () => {
+  const garchomp = (ability, move) => ({ ...JUDE, mons: JUDE.mons.map((m, i) => (i === 1 ? { ...m, ability, moves: [move, ...m.moves.slice(1)] } : m)) });
+  // Intimidate is not one of Garchomp's: read one letter short it is not taken for sure.
+  const near = sheetsFromReads(lex, [garchomp('Intimidat', 'Thunderbolf')])[0].sets[1];
+  assert.deepEqual(near.unsure, ['ability', 'move1']);
+  const exact = sheetsFromReads(lex, [garchomp('Intimidate', 'Thunderbolt')])[0].sets[1];
+  assert.deepEqual([exact.ability, exact.moves[0], exact.unsure], ['Intimidate', 'Thunderbolt', []]);
+});
+
 test('a field no read was sure of is left out of the paste, a misread species with its whole set', () => {
   const garbled = { ...JUDE, mons: JUDE.mons.map((m, i) => (i === 0 ? { ...m, item: 'Rcky lleit Xq' } : i === 1 ? { ...m, species: 'QWZXK' } : m)) };
   const [sheet] = sheetsFromReads(lex, [garbled]);
@@ -230,4 +239,19 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
   assert.ok([...wash.fitting, ...wash.best].every((c) => c.item === 'Choice Scarf'));
   const noItem = reviewLog(ctx, log(sheet.replace(' @ Focus Sash', '')), { teamPaste: team });
   assert.match(formatReview(noItem), /\nAbility and nature from the open team sheet/);
+});
+
+test('the review says which of your fields came from your open team sheet, and that its stat points are assumed', () => {
+  const log = [
+    { type: 'match', conf: 'sure', players: {}, yourTeam: 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n- Scald' },
+    { type: 'turn', n: 1, conf: 'sure', field: {}, active: { you: { left: { species: 'Politoed', hp: { pct: 100 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
+    { type: 'move', conf: 'sure', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['you.left'] },
+    { type: 'move', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', move: 'Scald', targets: ['opp.left'] },
+  ];
+  const text = formatReview(reviewLog(ctx, log));
+  assert.match(text, /- Politoed: assumed .*; item, ability and nature from the open team sheet/);
+  assert.match(text, /The open team sheet does not show stat points, so yours are assumed/);
+  // A team preview gives only items: nothing is said about a sheet.
+  const preview = formatReview(reviewLog(ctx, [{ ...log[0], yourTeam: 'Politoed @ Sitrus Berry' }, ...log.slice(1)]));
+  assert.doesNotMatch(preview, /open team sheet/);
 });

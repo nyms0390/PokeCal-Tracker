@@ -66,7 +66,8 @@ export function snapRead(lex, read) {
     const learn = (entry?.moves ?? []).map((id) => c.moveName.get(id)).filter(Boolean);
     const field = (name, text, names, wider) => {
       let s = snap(text, names);
-      if (!s.sure && wider) { const w = snap(text, wider); if (w.sure) s = w; }
+      // Outside the species' own list only an exact reading counts: a misread there is often another real name.
+      if (!s.sure && wider) { const w = snap(text, wider); if (w.sure && w.dist === 0) s = w; }
       if (!s.sure) unsure.push(name);
       return s.name;
     };

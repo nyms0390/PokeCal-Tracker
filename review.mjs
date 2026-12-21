@@ -249,7 +249,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         item: sheet.item ?? null, ability: isMega(entry) ? undefined : sheet.ability, nature: sheet.nature,
       });
       if (entry.id !== base.id) built.state = { ...built.state, pokemon: entry };
-      own.set(entry.id, { species: entry.name, ...built });
+      // An open team sheet (not a team preview, which gives only items) fixed these, unless --team gave the set.
+      const fromSheet = paste || !(sheet.ability || sheet.nature) ? []
+        : [sheet.item && 'item', !isMega(entry) && sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
+      own.set(entry.id, { species: entry.name, ...built, sheet: fromSheet });
     }
     return own.get(entry.id);
   };
@@ -549,6 +552,9 @@ function fmtRange([lo, hi], f) {
 
 // ---------- Markdown ----------
 
+// "item, ability and nature"
+const listed = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
+
 export function formatReview(review) {
   const lines = [];
   const { match } = review;
@@ -571,7 +577,7 @@ export function formatReview(review) {
   for (const v of review.verdicts) {
     lines.push(`### ${v.species}`, '');
     if (v.sheet?.length) {
-      const named = v.sheet.length > 1 ? `${v.sheet.slice(0, -1).join(', ')} and ${v.sheet.at(-1)}` : v.sheet[0];
+      const named = listed(v.sheet);
       lines.push(`${named[0].toUpperCase()}${named.slice(1)} from the open team sheet; the sheet does not show stat points, so those are what is checked.`, '');
     }
     const counted = v.checks.filter((c) => !c.assumed).length;
@@ -598,8 +604,12 @@ export function formatReview(review) {
     lines.push('');
   }
   lines.push('## Your sets', '');
-  for (const o of review.own) lines.push(`- ${o.species}: ${o.source}${o.note ? ` (${o.note})` : ''}`);
-  if (review.own.some((o) => o.source !== 'paste')) lines.push('', 'Pass `--team <paste>` for exact results; assumed sets only match your HP, not your offence or Speed.');
+  for (const o of review.own) lines.push(`- ${o.species}: ${o.source}${o.sheet?.length ? `; ${listed(o.sheet)} from the open team sheet` : ''}${o.note ? ` (${o.note})` : ''}`);
+  if (review.own.some((o) => o.source !== 'paste')) {
+    lines.push('', review.own.some((o) => o.sheet?.length)
+      ? 'The open team sheet does not show stat points, so yours are assumed: they only match your HP, not your offence or Speed. Pass `--team <paste>` with the real spreads for exact results.'
+      : 'Pass `--team <paste>` for exact results; assumed sets only match your HP, not your offence or Speed.');
+  }
   lines.push('');
   return lines.join('\n');
 }
