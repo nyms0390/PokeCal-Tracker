@@ -9,6 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm } from './lexicon.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
+import { teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -1338,22 +1339,51 @@ const shared = (side, i) => {
 const withShared = games.map((_, i) => ({ you: { ...shared('you', i), ...perGame[i].you }, opp: { ...shared('opp', i), ...perGame[i].opp } }));
 const gained = (i) => ['you', 'opp'].some((side) => Object.keys(withShared[i][side]).length > Object.keys(perGame[i][side]).length);
 if (games.some((_, i) => gained(i))) results = parseAll((i) => withShared[i]);
+// The species each side used in a game, as named in its events.
+function usedIn(r) {
+  const seen = { you: new Set(), opp: new Set() };
+  for (const e of r.events) {
+    if (e.side && seen[e.side]) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') seen[e.side].add(e[f]);
+    if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) seen[side].add(a.species);
+  }
+  return { you: [...seen.you], opp: [...seen.opp] };
+}
 // Open team sheets (broadcasts): every read of the recording, merged per player, then placed in each game by the
 // species each side used there. A best-of-three shows the sheets once, before game 1, and keeps the teams.
 const sheets = sheetsFromReads(lex, rows.filter((r) => r.sheet).map((r) => ({ ...r.sheet, t: r.t })));
 if (sheets.length) {
-  const baseOf = new Map(lex.allPokemon.map((p) => [p.name, p.baseSpecies ?? p.name]));
-  const base = (n) => baseOf.get(n) ?? n;
   for (const r of results) {
-    const seen = { you: new Set(), opp: new Set() };
-    for (const e of r.events) {
-      if (e.side && seen[e.side]) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') seen[e.side].add(e[f]);
-      if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) seen[side].add(a.species);
-    }
-    const own = assignSheets(sheets, { you: [...seen.you], opp: [...seen.opp] }, base);
+    const own = assignSheets(sheets, usedIn(r), baseOf);
     const m = r.events[0];
     if (own.you && !m.yourTeam) m.yourTeam = sheetPaste(own.you);
     if (own.opp) m.oppSheet = sheetPaste(own.opp);
+  }
+}
+// Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened at the start of a
+// recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
+// one stands for the games after it. It replaces a team preview's lines (it has their items too) but those of
+// Pokémon it left out, and never a paste with stat points.
+const ownTeams = teamsFromReads(lex, rows.filter((r) => r.teamScreen).map((r) => ({ ...r.teamScreen, t: r.t })));
+if (ownTeams.length) {
+  const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
+  for (const r of results) {
+    const m = r.events[0];
+    // A game the reader saw none of your Pokémon in (a cut recording): the team select's species stand in; with
+    // nothing read of your team at all, any sheet does.
+    const used = usedIn(r).you;
+    const preview = (m.yourTeam ?? '').split(/\n\s*\n/).map((b) => b.split(' @ ')[0].trim()).filter(Boolean);
+    const seen = used.length ? used : preview;
+    const held = (x) => (seen.length ? assignSheets([x], { you: seen, opp: [] }, baseOf).you : x);
+    const fit = asSheets.filter(held);
+    // Of those, the last one opened before the game started, else the first one after.
+    // The game starts at its team preview, or at its first battle line when no preview was read.
+    const start = Math.max(m.t ?? 0, ...(m.yourTeam ? [] : r.events.slice(1, 2).map((e) => e.t ?? 0)));
+    const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
+    if (!you || /^SPs:/m.test(m.yourTeam ?? '')) continue;
+    // A Pokémon the sheet left out (its species not settled) keeps its team preview line.
+    const onSheet = new Set(you.sets.map((x) => baseOf(x.species)));
+    const kept = (m.yourTeam ?? '').split(/\n\s*\n/).filter((b) => b.trim() && !onSheet.has(baseOf(b.split(' @ ')[0].trim())));
+    m.yourTeam = [teamPaste(you.team), ...kept].filter(Boolean).join('\n\n');
   }
 }
 const events = results.flatMap((r) => r.events);

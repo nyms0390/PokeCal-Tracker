@@ -99,7 +99,9 @@ export async function readSheet(rec, f, side) {
 // `reads` times per showing (parse.mjs votes between them). A showing ends after `gone` s without the sheet, or
 // when another player's name comes up in its place.
 export class SheetGate {
-  constructor({ reads = 3, gap = 2, gone = 3 } = {}) { Object.assign(this, { maxReads: reads, gap, gone }); this.show = null; this.prev = null; }
+  // keepAlive: after its reads, read a showing still on screen again every keepAlive s (the own team menu: a read now
+  // and then tells the parser the menu is still open).
+  constructor({ reads = 3, gap = 2, gone = 3, keepAlive = null } = {}) { Object.assign(this, { maxReads: reads, gap, gone, keepAlive }); this.show = null; this.prev = null; }
   // side: sheetSide() of this sample; key: its sheetKey(), to see the next player's sheet replace this one on the
   // same half. -> true when this sample should be read.
   next(side, t, key = null) {
@@ -109,7 +111,8 @@ export class SheetGate {
     const changed = key && this.show?.key && keyDiff(key, this.show.key) > KEY_CHANGE;
     if (!this.show || this.show.side !== side || t - this.show.last > this.gone || changed) this.show = { side, key, reads: 0, readAt: -Infinity, last: t };
     this.show.last = t;
-    if (!steady || this.show.reads >= this.maxReads || t - this.show.readAt < this.gap) return false;
+    if (!steady || t - this.show.readAt < this.gap) return false;
+    if (this.show.reads >= this.maxReads && !(this.keepAlive && t - this.show.readAt >= this.keepAlive)) return false;
     this.show.reads++; this.show.readAt = t;
     return true;
   }

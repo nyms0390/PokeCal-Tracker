@@ -222,6 +222,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const events = withSpecies(log, 'you', nicknames);
   const match = events.find((e) => e.type === 'match') ?? {};
   const pasteSets = parseTeamPaste(ctx, teamPaste);
+  // Your team as the game's own team sheet showed it (parse.mjs, own-team.mjs): sets with their stat points are as
+  // exact as --team, which still wins.
+  const screenSets = parseTeamPaste(ctx, pasteBlocks(match.yourTeam ?? '').filter((b) => /^SPs:/m.test(b)).join('\n\n'));
   // The team preview's items, or your open team sheet (item, ability, nature).
   const ownSheet = sheetSets(ctx, match.yourTeam);
   const oppSheet = sheetSets(ctx, match.oppSheet);
@@ -240,7 +243,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!entry) return null;
     if (!own.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
-      const paste = pasteSets.get(entry.id) ?? pasteSets.get(base.id);
+      const given = pasteSets.get(entry.id) ?? pasteSets.get(base.id);
+      const screen = given ? null : screenSets.get(entry.id) ?? screenSets.get(base.id);
+      const paste = given ?? screen;
       const sheet = ownSheet.get(entry.id) ?? ownSheet.get(base.id) ?? {};
       const built = ownState(ctx, base.name, {
         paste,
@@ -252,7 +257,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       // An open team sheet (not a team preview, which gives only items) fixed these, unless --team gave the set.
       const fromSheet = paste || !(sheet.ability || sheet.nature) ? []
         : [sheet.item && 'item', !isMega(entry) && sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
-      own.set(entry.id, { species: entry.name, ...built, sheet: fromSheet });
+      own.set(entry.id, { species: entry.name, ...built, sheet: fromSheet, ...(screen ? { screen: true } : {}) });
     }
     return own.get(entry.id);
   };
@@ -604,7 +609,7 @@ export function formatReview(review) {
     lines.push('');
   }
   lines.push('## Your sets', '');
-  for (const o of review.own) lines.push(`- ${o.species}: ${o.source}${o.sheet?.length ? `; ${listed(o.sheet)} from the open team sheet` : ''}${o.note ? ` (${o.note})` : ''}`);
+  for (const o of review.own) lines.push(`- ${o.species}: ${o.source}${o.screen ? ' from the in-game team sheet' : ''}${o.sheet?.length ? `; ${listed(o.sheet)} from the open team sheet` : ''}${o.note ? ` (${o.note})` : ''}`);
   if (review.own.some((o) => o.source !== 'paste')) {
     lines.push('', review.own.some((o) => o.sheet?.length)
       ? 'The open team sheet does not show stat points, so yours are assumed: they only match your HP, not your offence or Speed. Pass `--team <paste>` with the real spreads for exact results.'

@@ -1,0 +1,466 @@
+// Your own team from the game's team sheet (player view, zh-TW): finding its two tabs in a frame, reading the nature
+// arrows, turning the tabs' text into a paste with exact stat points, the parser putting it on each game, and the
+// review using it as it would --team.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readTeamTab, TEAM_SCREEN, teamTab } from '../reader/team-screen.mjs';
+import { SheetGate } from '../reader/sheet.mjs';
+import { loadLexicon } from '../lexicon.mjs';
+import { teamPaste, teamsFromReads } from '../own-team.mjs';
+import { formatReview, loadContext, reviewLog } from '../review.mjs';
+
+const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const lex = loadLexicon();
+const ctx = loadContext();
+const readLog = (path) => readFileSync(path, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+// ---------- the tabs in a frame ----------
+const LIME = [174, 231, 0], LAVENDER = [146, 160, 230], BODY = [70, 60, 200];
+// A dark frame with the tab bar and the six card bodies painted where the game draws them.
+function frameWith({ tab = 'ability', width = 1280, height = 720, cards = 6, arrows = [] } = {}) {
+  const data = new Uint8Array(width * height * 3).fill(20);
+  const k = width / 1280;
+  const paint = ([x, y, w, h], rgb) => {
+    for (let j = Math.floor(y * k); j < Math.ceil((y + h) * k); j++) for (let i = Math.floor(x * k); i < Math.ceil((x + w) * k); i++) data.set(rgb, (j * width + i) * 3);
+  };
+  if (tab) {
+    paint(TEAM_SCREEN.tabs.ability, tab === 'ability' ? LIME : LAVENDER);
+    paint(TEAM_SCREEN.tabs.status, tab === 'status' ? LIME : LAVENDER);
+  }
+  const origins = TEAM_SCREEN.rows.flatMap((y) => TEAM_SCREEN.cols.map((x) => [x, y]));
+  origins.slice(0, cards).forEach(([x, y]) => paint([x, y, 520, 130], BODY));
+  // An arrow: a small pink (▲) or blue (▼) mark in a stat's arrow box.
+  for (const { card, stat, dir } of arrows) {
+    const [col, row] = TEAM_SCREEN.stats[stat];
+    const [x, y] = origins[card];
+    paint([x + TEAM_SCREEN.arrow[col][0] + 8, y + TEAM_SCREEN.statRows[row] + 8, 8, 8], dir === 'up' ? [240, 150, 200] : [90, 200, 230]);
+  }
+  return { data, width, height };
+}
+
+test('the team sheet is found on either tab, at any frame size, only with all six cards drawn', () => {
+  assert.equal(teamTab(frameWith({ tab: 'ability' })), 'ability');
+  assert.equal(teamTab(frameWith({ tab: 'status' })), 'status');
+  assert.equal(teamTab(frameWith({ tab: 'status', width: 1920, height: 1080 })), 'status');
+  assert.equal(teamTab(frameWith({ tab: 'ability', width: 640, height: 360 })), 'ability');
+  assert.equal(teamTab(frameWith({ cards: 5 })), null);
+  assert.equal(teamTab(frameWith({ tab: null })), null);
+});
+
+test('the nature is read from the arrows\' colours: pink after the raised stat, blue after the lowered one', async () => {
+  const f = frameWith({ tab: 'status', arrows: [{ card: 0, stat: 'spe', dir: 'up' }, { card: 0, stat: 'atk', dir: 'down' }, { card: 4, stat: 'spa', dir: 'up' }, { card: 4, stat: 'spe', dir: 'down' }] });
+  // The recogniser only gives the numbers; none are needed here.
+  const rec = { read: async (imgs) => imgs.map(() => ({ text: '' })) };
+  const { mons } = await readTeamTab(rec, f, 'status');
+  assert.deepEqual(mons.map((m) => [m.up, m.down]), [['spe', 'atk'], [null, null], [null, null], [null, null], ['spa', 'spe'], [null, null]]);
+});
+
+test('while a tab stays open it is read again every 20 s, so a long look keeps the menu visit going', () => {
+  const gate = new SheetGate({ keepAlive: 20 });
+  const read = [];
+  for (let t = 0; t <= 70; t += 0.25) if (gate.next('status', t)) read.push(t);
+  assert.deepEqual(read, [0.25, 2.25, 4.25, 24.25, 44.25, 64.25]);
+});
+
+// ---------- text to a paste ----------
+// The text the recogniser read from one commentary video's two tabs (Fiske's team), as reader/team-screen.mjs gives it.
+const ABILITY = { tab: 'ability', mons: [
+  { species: '噴火龍', ability: '太陽之力', item: '噴火龍進化石丫', moves: ['熱風', '日光束', '過熱', '守住'] },
+  { species: '烈咬陸鯊', ability: '粗糙皮膚', item: '柔軟沙子', moves: ['地震', '龍爪', '岩崩', '守住'] },
+  { species: '妙蛙花', ability: '葉綠素', item: '氣勢披帶', moves: ['催眠粉', '污泥炸彈', '能量球', '守住'] },
+  { species: '洛托姆', ability: '飄浮', item: '吃剩的東西', moves: ['水炮', '十萬伏特', '光牆', '守住'] },
+  { species: '煤炭龜', ability: '日照', item: '先制之爪', moves: ['噴火', '幫助', '熱風', '守住'] },
+  { species: '熾焰咆哮虎', ability: '威嚇', item: '文柚果', moves: ['閃焰衝鋒', 'DD金勾臂', '抛下狠話', '擊掌奇襲'] },
+] };
+const stats = (vs, sps, up, down) => ({ stats: Object.fromEntries(['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map((k, i) => [k, { value: String(vs[i]), sp: String(sps[i]) }])), up, down });
+const STATUS = { tab: 'status', mons: [
+  stats([153, 93, 99, 161, 105, 167], [0, 0, '-1', 32, 0, 32], 'spe', 'atk'),
+  stats([184, 182, 115, 90, 105, 169], [1, 32, 0, 0, 0, '-32'], 'spe', 'spa'),
+  stats([156, 91, 103, 167, 120, 132], [1, 0, 0, 32, 0, 32], 'spa', 'atk'),
+  stats([157, 76, 130, 154, 129, 120], [32, 0, 3, 15, 2, 14], 'spa', 'atk'),
+  stats([177, 105, 161, 150, 90, 36], [32, 0, '-1', 32, 0, 0], 'spa', 'spe'),
+  stats([202, 136, 122, 90, 132, 91], [32, 1, 12, 0, 10, '-11'], 'spd', 'spa'),
+] };
+const FISKE = `Charizard @ Charizardite Y
+Ability: Solar Power
+Level: 50
+SPs: 1 Def / 32 SpA / 32 Spe
+Timid Nature
+- Heat Wave
+- Solar Beam
+- Overheat
+- Protect
+
+Garchomp @ Soft Sand
+Ability: Rough Skin
+Level: 50
+SPs: 1 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Earthquake
+- Dragon Claw
+- Rock Slide
+- Protect
+
+Venusaur @ Focus Sash
+Ability: Chlorophyll
+Level: 50
+SPs: 1 HP / 32 SpA / 32 Spe
+Modest Nature
+- Sleep Powder
+- Sludge Bomb
+- Energy Ball
+- Protect
+
+Rotom-Wash @ Leftovers
+Ability: Levitate
+Level: 50
+SPs: 32 HP / 3 Def / 15 SpA / 2 SpD / 14 Spe
+Modest Nature
+- Hydro Pump
+- Thunderbolt
+- Light Screen
+- Protect
+
+Torkoal @ Quick Claw
+Ability: Drought
+Level: 50
+SPs: 32 HP / 1 Def / 32 SpA
+Quiet Nature
+- Eruption
+- Helping Hand
+- Heat Wave
+- Protect
+
+Incineroar @ Sitrus Berry
+Ability: Intimidate
+Level: 50
+SPs: 32 HP / 1 Atk / 12 Def / 10 SpD / 11 Spe
+Careful Nature
+- Flare Blitz
+- Darkest Lariat
+- Parting Shot
+- Fake Out`;
+
+test('the two tabs read as text become a paste with exact stat points and nature, the form from the stats and moves', () => {
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 3 }, { ...STATUS, t: 8 }]);
+  assert.equal(teams.length, 1);
+  assert.equal(teamPaste(teams[0]), FISKE);
+  assert.ok(teams[0].sets.every((s) => !s.unsure.length));
+});
+
+test('a stat point that is unread is taken from its stat when only one amount gives it', () => {
+  const unread = structuredClone(STATUS);
+  unread.mons[0].stats.spa.sp = '';
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...unread, t: 4 }]);
+  assert.match(teamPaste(team), /Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nSPs: 1 Def \/ 32 SpA \/ 32 Spe\n/);
+});
+
+test('a stat and its stat point that disagree leave the stat points out, whichever of the two was misread', () => {
+  for (const [stat, field, text] of [['spa', 'sp', '8'], ['spe', 'value', '157'], ['hp', 'value', '84']]) {
+    const misread = structuredClone(STATUS);
+    misread.mons[0].stats[stat][field] = text;
+    const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...misread, t: 4 }]);
+    assert.deepEqual(team.sets[0].unsure, ['sp'], `${stat} ${field} ${text}`);
+    assert.match(teamPaste(team), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nTimid Nature\n- Heat Wave/);
+  }
+});
+
+test('the nature is the one the shown stats fit when an arrow is missed or misread', () => {
+  const off = structuredClone(STATUS);
+  off.mons[0].up = null; off.mons[0].down = null;
+  off.mons[1].down = 'atk';
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.equal(teamPaste(team), FISKE);
+  // Arrows missed and a stat misread too: the nature five stats fit, and no stat points.
+  off.mons[0].stats.spe.value = '157';
+  const [worse] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.deepEqual(worse.sets[0].unsure, ['sp']);
+  assert.match(teamPaste(worse), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nTimid Nature\n- Heat Wave/);
+  // Arrows that no stat bears out, with two stats misread: no nature.
+  off.mons[0].up = 'atk'; off.mons[0].down = 'def';
+  off.mons[0].stats.spa.value = '150';
+  const [none] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.deepEqual(none.sets[0].unsure, ['nature']);
+  assert.match(teamPaste(none), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\n- Heat Wave/);
+});
+
+test('forms the same in battle (Maushold, Tatsugiri, Sinistcha, Toxtricity) are named by the species; Rotom\'s are not', () => {
+  const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
+  const card = (sp, ab, item, moves) => ({ species: zh(lex.pokemon, sp), ability: zh(lex.abilities, ab), item: zh(lex.items, item), moves: moves.map((m) => zh(lex.moves, m)) });
+  const ability = { tab: 'ability', mons: [
+    card('Maushold', 'Friend Guard', 'Rocky Helmet', ['Follow Me', 'Protect', 'Helping Hand', 'Super Fang']),
+    card('Tatsugiri', 'Commander', 'Choice Scarf', ['Draco Meteor', 'Muddy Water', 'Icy Wind', 'Protect']),
+    card('Sinistcha', 'Hospitality', 'Sitrus Berry', ['Matcha Gotcha', 'Rage Powder', 'Trick Room', 'Life Dew']),
+    card('Toxtricity', 'Punk Rock', 'Choice Scarf', ['Overdrive', 'Sludge Bomb', 'Protect', 'Snarl']),
+    ABILITY.mons[1],
+    // Moves every Rotom learns: the form is not known.
+    { ...ABILITY.mons[3], moves: ['十萬伏特', '守住', '光牆', ''] },
+  ] };
+  const [team] = teamsFromReads(lex, [{ ...ability, t: 0 }]);
+  assert.deepEqual(team.sets.map((x) => x.species).slice(0, 5), ['Maushold', 'Tatsugiri', 'Sinistcha', 'Toxtricity', 'Garchomp']);
+  assert.deepEqual(team.sets.slice(0, 5).map((x) => x.unsure.includes('species')), [false, false, false, false, false]);
+  assert.ok(team.sets[5].unsure.includes('species'));
+});
+
+test('reads that tie on a field settle nothing: the field is left out, and the stat points with it', () => {
+  const bad = structuredClone(ABILITY);
+  bad.mons[1].item = '文柚果';
+  const [team] = teamsFromReads(lex, [{ ...bad, t: 0 }, { ...ABILITY, t: 2 }, { ...STATUS, t: 6 }]);
+  assert.equal(team.sets[1].item, null);
+  assert.doesNotMatch(teamPaste(team).split('\n\n')[1], /Sitrus Berry|Soft Sand|SPs:/);
+});
+
+test('one visit to the menu is one team: a field two showings read differently is left out, with that set\'s stat points', () => {
+  const changed = structuredClone(ABILITY);
+  changed.mons[1].item = '文柚果';
+  // Flipped back 15 s later with Garchomp's item read (or changed) differently: its item and stat points are not known.
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...changed, t: 20 }]);
+  assert.equal(teams.length, 1);
+  assert.equal(teams[0].sets[1].item, null);
+  const blocks = teamPaste(teams[0]).split('\n\n');
+  assert.doesNotMatch(blocks[1], /SPs:|Soft Sand|Sitrus Berry/);
+  assert.deepEqual(blocks.filter((x, i) => i !== 1), FISKE.split('\n\n').filter((x, i) => i !== 1));
+  // A move read differently on the flip back: that move is left out, the stat points stay.
+  const tomb = structuredClone(ABILITY);
+  tomb.mons[1].moves[2] = '岩石封鎖';
+  const [one] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...STATUS, t: 6 }, { ...tomb, t: 14 }]);
+  assert.equal(teamPaste(one), FISKE.replace('- Dragon Claw\n- Rock Slide\n', '- Dragon Claw\n'));
+  // A later visit (2 minutes on) with only 能力 shown, changed or not: no stat points from the earlier visit.
+  const later = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...ABILITY, t: 125 }]);
+  assert.equal(later.length, 2);
+  assert.equal(teamPaste(later[0]), FISKE);
+  assert.ok(later[1].sets.every((x) => x.sp === null));
+});
+
+test('two 狀態 showings of a visit that disagree give no stat points or nature, even where one of them missed a number', () => {
+  // Charizard's HP stat point edited 0 -> 1 between showings; the second showing missed the HP value.
+  const edited = structuredClone(STATUS);
+  edited.mons[0].stats.hp = { value: '', sp: '1' };
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 4 }, { ...ABILITY, t: 10 }, { ...edited, t: 14 }]);
+  assert.ok(team.sets[0].unsure.includes('sp'));
+  assert.doesNotMatch(teamPaste(team).split('\n\n')[0], /SPs:/);
+  // Its nature edited Timid -> Mild between showings: no nature line either.
+  const mild = structuredClone(STATUS);
+  mild.mons[0].up = 'spa'; mild.mons[0].down = 'def';
+  mild.mons[0].stats.atk.value = ''; mild.mons[0].stats.def.value = ''; mild.mons[0].stats.spa.value = ''; mild.mons[0].stats.spe.value = '';
+  const [m] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 4 }, { ...ABILITY, t: 10 }, { ...mild, t: 14 }]);
+  assert.ok(m.sets[0].unsure.includes('nature'));
+  assert.doesNotMatch(teamPaste(m).split('\n\n')[0], /Nature|SPs:/);
+});
+
+test('a tab held open is one showing: a misread in one of its later reads is outvoted, not a clash', () => {
+  const off = structuredClone(STATUS);
+  off.mons[0].stats.spe.value = '168';
+  off.mons[0].up = null;
+  const held = [5, 7, 9, 29, 49, 69].map((t) => ({ ...(t === 49 ? off : STATUS), t }));
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, ...held, { ...ABILITY, t: 75 }]);
+  assert.deepEqual(teams.map(teamPaste), [FISKE]);
+});
+
+test('flipping back to 能力 with one read tied is still the same sets, with the stat points', () => {
+  const misread = structuredClone(ABILITY);
+  misread.mons[1].item = '文柚果';
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...ABILITY, t: 4 }, { ...STATUS, t: 7 }, { ...STATUS, t: 9 },
+    { ...ABILITY, t: 13 }, { ...misread, t: 15 }]);
+  assert.deepEqual(teams.map(teamPaste), [FISKE]);
+});
+
+test('two cards read as the same species are both left out (a team never holds one twice)', () => {
+  const twice = structuredClone(ABILITY);
+  twice.mons[0].species = '妙蛙花';
+  const [team] = teamsFromReads(lex, [{ ...twice, t: 0 }, { ...STATUS, t: 4 }]);
+  assert.ok(team.sets[0].unsure.includes('species') && team.sets[2].unsure.includes('species'));
+  assert.doesNotMatch(teamPaste(team), /Venusaur|Charizard/);
+});
+
+test('an ability read with glyphs missing is the one of the species\' own abilities that shares the most of them', () => {
+  const ab = (text) => { const a = structuredClone(ABILITY); a.mons[1].ability = text; return teamsFromReads(lex, [{ ...a, t: 0 }])[0].sets[1]; };
+  // 粗糙皮膚 (Rough Skin) as a 1080p and a 540p video read it; Garchomp's other ability is 沙隱 (Sand Veil).
+  assert.equal(ab('糙皮').ability, 'Rough Skin');
+  assert.equal(ab('且糙皮').ability, 'Rough Skin');
+  // One glyph is not enough to tell.
+  assert.equal(ab('皮').ability, null);
+  assert.ok(ab('皮').unsure.includes('ability'));
+});
+
+test('without the 狀態 tab the paste has no stat points or nature, and the moves still pick Rotom\'s form', () => {
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }]);
+  const paste = teamPaste(team);
+  assert.doesNotMatch(paste, /SPs:|Nature/);
+  assert.match(paste, /^Rotom-Wash @ Leftovers\nAbility: Levitate\nLevel: 50\n- Hydro Pump/m);
+});
+
+test('reads of a showing are voted; each 能力 showing is a team, with the 狀態 showing nearest it', () => {
+  const bad = structuredClone(ABILITY);
+  bad.mons[0].species = '噴火';
+  bad.mons[0].moves[0] = '';
+  const later = structuredClone(ABILITY);
+  later.mons[5] = { species: '蚊香蛙皇', ability: '降雨', item: '文柚果', moves: ['熱水', '冰凍光束', '幫助', '守住'] };
+  const teams = teamsFromReads(lex, [
+    { ...ABILITY, t: 0 }, { ...bad, t: 2 }, { ...ABILITY, t: 4 }, { ...STATUS, t: 9 },
+    { ...later, t: 600 },
+  ]);
+  assert.equal(teams.length, 2);
+  assert.equal(teamPaste(teams[0]), FISKE);
+  // The second showing is far from any 狀態 showing: names only.
+  assert.equal(teams[1].sets[5].species, 'Politoed');
+  assert.equal(teams[1].sets[5].sp, null);
+});
+
+// ---------- in the parser ----------
+// The own team of fixtures/ipad-ladder-1 (Raichu, Basculegion, Golisopod, Rillaboom, Politoed, Sableye), as its two tabs read.
+const LADDER_ABILITY = { tab: 'ability', mons: [
+  { species: '雷丘', ability: '避雷針', item: '雷丘進化石丫', moves: ['十萬伏特', '守住', '擊掌奇襲', '詭計'] },
+  { species: '幽尾玄魚', ability: '適應力', item: '生命寶珠', moves: ['波動衝', '掃墓', '水流噴射', '守住'] },
+  { species: '具甲武者', ability: '危險迴避', item: '具甲武者進化石', moves: ['迎頭一擊', '水流裂破', '守住', '吸血'] },
+  { species: '轟擂金剛猩', ability: '青草製造者', item: '奇跡種子', moves: ['青草滑梯', '擊掌奇襲', '木槌', '急速折返'] },
+  { species: '蚊香蛙皇', ability: '降雨', item: '文柚果', moves: ['熱水', '冰凍光束', '幫助', '守住'] },
+  { species: '勾魂眼', ability: '惡作劇之心', item: '廣角鏡', moves: ['擊掌奇襲', '延後', '鬼火', '欺詐'] },
+] };
+const LADDER_STATUS = { tab: 'status', mons: [
+  stats([167, 99, 75, 123, 100, 162], [32, 0, 0, 2, 0, 32], 'spa', 'atk'),
+  stats([197, 180, 85, 90, 95, 130], [2, 32, 0, 0, 0, 32], 'atk', 'spa'),
+  stats([182, 194, 162, 72, 110, 60], [32, 32, 2, 0, 0, 0], 'atk', 'spa'),
+  stats([207, 194, 110, 72, 92, 105], [32, 32, 0, 0, 2, 0], 'atk', 'spa'),
+  stats([197, 85, 107, 145, 120, 90], [32, 0, 12, 22, 0, 0], 'spa', 'atk'),
+  stats([157, 85, 122, 85, 103, 70], [32, 0, 16, 0, 18, 0], 'def', 'atk'),
+] };
+
+test('the parser puts your team, read from the team sheet, on the game, and changes nothing else', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  // The sheet is opened before the game: two reads of each tab, on lines of their own after the profile line.
+  const sheetLines = [LADDER_ABILITY, LADDER_ABILITY, LADDER_STATUS, LADDER_STATUS].map((teamScreen, i) => ({ frame: `x${i}`, i: 0, t: 0.05 * i, choose: false, regions: {}, teamScreen }));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...sheetLines, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const log = readLog(out);
+    const saved = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'turn-log.jsonl'));
+    const [team] = teamsFromReads(lex, sheetLines.map((r) => ({ ...r.teamScreen, t: r.t })));
+    const paste = teamPaste(team);
+    assert.match(paste, /^Raichu @ Raichunite Y\nAbility: Lightning Rod\nLevel: 50\nSPs: 32 HP \/ 2 SpA \/ 32 Spe\nModest Nature\n/);
+    assert.equal(log[0].yourTeam, paste);
+    const strip = ({ yourTeam, video, ...e }) => e;
+    assert.deepEqual(log.map(strip), saved.map(strip));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a team sheet that does not hold the species you used stays off the game', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const sheetLines = [ABILITY, STATUS].map((teamScreen, i) => ({ frame: `x${i}`, i: 0, t: 0.05 * i, choose: false, regions: {}, teamScreen }));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...sheetLines, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const saved = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'turn-log.jsonl'));
+    assert.equal(readLog(out)[0].yourTeam, saved[0].yourTeam);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a team sheet reopened within the same visit with a set changed gives that set no stat points', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const changed = structuredClone(LADDER_STATUS);
+  changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
+  // Opened at the start, then again 11 s later (Politoed's points changed) before the game's team preview at 12.25 s:
+  // one visit, whose two 狀態 showings disagree on Politoed.
+  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 11], [changed, 11.05]]
+    .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
+  const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const team = readLog(out)[0].yourTeam;
+    assert.match(team, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n/);
+    assert.match(team, /^Raichu @ Raichunite Y\nAbility: Lightning Rod\nLevel: 50\nSPs: 32 HP \/ 2 SpA \/ 32 Spe\n/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('with no team preview read, the game starts at its first battle line: a sheet opened again before it wins', () => {
+  // The same recording with its team preview unread (as on a player-view video that starts at the team menu).
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'))
+    .map((r) => (r.regions ? { ...r, regions: Object.fromEntries(Object.entries(r.regions).filter(([k]) => !k.startsWith('preview'))) } : r));
+  const changed = structuredClone(LADDER_STATUS);
+  changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
+  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 70], [changed, 70.05]]
+    .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
+  const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    assert.match(readLog(out)[0].yourTeam, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP \/ 8 Def \/ 24 SpA\n/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a set whose item or ability was not read gets no stat points, so the review does not take it as exact', () => {
+  for (const field of ['item', 'ability']) {
+    const a = structuredClone(ABILITY);
+    a.mons[1][field] = '%%';
+    const [team] = teamsFromReads(lex, [{ ...a, t: 0 }, { ...STATUS, t: 4 }]);
+    const garchomp = teamPaste(team).split('\n\n')[1];
+    assert.match(garchomp, /^Garchomp/);
+    assert.doesNotMatch(garchomp, /SPs:/, field);
+    assert.match(garchomp, /Jolly Nature/);
+  }
+});
+
+test('a set the team sheet left out keeps its team preview line', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const unread = structuredClone(LADDER_ABILITY);
+  unread.mons[4].species = '';
+  const sheetLines = [unread, LADDER_STATUS].map((teamScreen, i) => ({ frame: `x${i}`, i: 0, t: 0.05 * i, choose: false, regions: {}, teamScreen }));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...sheetLines, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const team = readLog(out)[0].yourTeam;
+    assert.match(team, /^Raichu @ Raichunite Y\nAbility: Lightning Rod\n/);
+    assert.match(team, /(^|\n\n)Politoed @ Sitrus Berry(\n\n|$)/);
+    assert.equal(team.split(/\n\n/).length, 6);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- in the review ----------
+test('the review takes your sets from a team sheet paste with stat points as exact, as --team', () => {
+  const politoed = 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Scald';
+  const log = (yourTeam) => [
+    { type: 'match', conf: 'sure', players: {}, yourTeam },
+    { type: 'turn', n: 1, conf: 'sure', field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
+    { type: 'move', conf: 'sure', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['you.left'] },
+    { type: 'hp', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', from: 197, to: 60, unit: 'hp', cause: 'move' },
+  ];
+  const fromScreen = reviewLog(ctx, log(politoed));
+  const fromTeam = reviewLog(ctx, log('Politoed @ Sitrus Berry'), { teamPaste: politoed });
+  const own = fromScreen.own.find((o) => o.species === 'Politoed');
+  assert.equal(own.source, 'paste');
+  const counted = (r) => r.verdicts.find((v) => v.species === 'Sneasler').checks.map((c) => c.assumed);
+  assert.deepEqual(counted(fromScreen), [false]);
+  assert.deepEqual(counted(fromScreen), counted(fromTeam));
+  const text = formatReview(fromScreen);
+  assert.match(text, /- Politoed: paste from the in-game team sheet/);
+  assert.doesNotMatch(text, /Pass `--team <paste>`/);
+  // --team still wins over the sheet.
+  const other = politoed.replace('12 Def / 22 SpA', '32 SpA');
+  assert.equal(reviewLog(ctx, log(politoed), { teamPaste: other }).own.find((o) => o.species === 'Politoed').state.sp.spa, 32);
+});
