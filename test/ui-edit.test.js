@@ -179,3 +179,11 @@ test('on a choose screen the Mega flag follows the Pokémon when two names are s
   active.you[megaSlot].mega = 'yes';
   refuses(() => applyEdit(events, { op: 'update', index, fields: { active } }), /Mega/);
 });
+
+test('a game cut from another keeps the name of the video it came from', () => {
+  const events = log('ipad-ladder-1');
+  assert.equal(typeof events[0].video, 'string');
+  const index = events.findIndex((e) => e.type === 'turn' && e.n === 2);
+  const { events: out, at } = applyEdit(events, { op: 'split', index });
+  assert.equal(out[at - 1].video, events[0].video);
+});
