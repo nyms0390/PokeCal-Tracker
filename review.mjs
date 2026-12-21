@@ -243,7 +243,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const built = ownState(ctx, base.name, {
         paste,
         observedMaxHp: observedMaxHp.get(base.id) ?? observedMaxHp.get(entry.id),
-        item: sheet.item ?? null, ability: sheet.ability, nature: sheet.nature,
+        // A Mega form's ability is its own, not the one the sheet shows for the base form.
+        item: sheet.item ?? null, ability: entry.id !== base.id ? undefined : sheet.ability, nature: sheet.nature,
       });
       if (entry.id !== base.id) built.state = { ...built.state, pokemon: entry };
       own.set(entry.id, { species: entry.name, ...built });
@@ -269,11 +270,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!opp.has(entry.id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
       const reveal = oppReveals.get(entry.id) ?? oppReveals.get(base.id) ?? {};
-      const sheet = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
-      const item = entry.id !== base.id ? null : sheet.item ?? reveal.item ?? null;
+      // The sheet shows the base form. A Mega form keeps only its nature: its ability is its own, and its item is
+      // left to the listed sets as before.
+      const form = entry.id !== base.id;
+      const shown = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
+      const sheet = form ? { nature: shown.nature } : shown;
+      const item = form ? null : sheet.item ?? reveal.item ?? null;
       const candidates = opponentCandidates(ctx, entry.name, { item, ability: sheet.ability ?? reveal.ability, nature: sheet.nature });
-      // What the sheet fixed, for the report: a Mega form's item is left to the listed sets.
-      const fromSheet = [entry.id === base.id && sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
+      // What the sheet fixed, for the report.
+      const fromSheet = [sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
       opp.set(entry.id, { species: entry.name, candidates, checks: [], sheet: fromSheet });
     }
     return opp.get(entry.id);

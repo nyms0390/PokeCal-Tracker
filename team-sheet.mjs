@@ -88,47 +88,62 @@ const mode = (xs) => {
 };
 const FIELDS = ['species', 'ability', 'nature', 'move1', 'move2', 'move3', 'move4', 'item'];
 const valueOf = (set, f) => (f.startsWith('move') ? set.moves[+f.slice(4) - 1] : set[f]);
-// Two reads show the same sheet when at least four of their six species agree. Names are not compared: two
-// players' names can be a letter or two apart, and a name can read empty.
-const SAME_SHEET = 4;
-const sameSheet = (a, b) => {
-  const left = a.map((s) => s.species);
-  let n = 0;
-  for (const s of b) { const i = left.indexOf(s.species); if (i >= 0) { n++; left.splice(i, 1); } }
-  return n >= SAME_SHEET;
-};
+// Reads of one showing: the same half of the picture, each within SHOWING s of the one before (the reader reads
+// a showing every 2 s). Cards are merged by position within a showing, where they cannot move.
+const SHOWING = 10;
+const speciesKey = (sets) => sets.map((s) => s.species).sort().join('|');
 
-// Every read of every sheet -> one sheet per player. Reads of the same sheet are merged card by card: the species
-// most reads were sure of wins, then each other field is voted among the reads that gave that species, counting
-// only the reads sure of that field when there are any. A field stays unsure when no read behind the winning
-// value was sure of it.
-export function sheetsFromReads(lex, reads) {
-  const groups = [];
-  for (const r of reads) {
-    const snapped = snapRead(lex, r);
-    const g = groups.find((x) => sameSheet(x.snapped[0], snapped));
-    if (g) { g.reads.push(r); g.snapped.push(snapped); } else groups.push({ side: r.side, reads: [r], snapped: [snapped] });
-  }
-  return groups.map((g) => {
-    const sets = g.snapped[0].map((_, i) => {
-      const all = g.snapped.map((s) => s[i]);
-      const vote = (cards, f) => {
-        const sure = cards.filter((c) => !c.unsure.includes(f));
-        const value = mode((sure.length ? sure : cards).map((c) => valueOf(c, f)));
-        return { value, sure: sure.length > 0 };
-      };
-      const sp = vote(all, 'species');
-      const cards = all.filter((c) => c.species === sp.value);
-      const set = { species: sp.value, moves: [], unsure: sp.sure ? [] : ['species'] };
-      for (const f of FIELDS.slice(1)) {
-        const v = vote(cards, f);
-        if (f.startsWith('move')) set.moves.push(v.value); else set[f] = v.value;
-        if (!v.sure) set.unsure.push(f);
-      }
-      return { species: set.species, ability: set.ability, nature: set.nature, moves: set.moves, item: set.item, unsure: set.unsure };
-    });
-    return { player: mode(g.reads.map((r) => String(r.player ?? '').trim()).filter(Boolean)) ?? '', side: g.side, reads: g.reads.length, t: g.reads[0].t ?? null, sets };
+function mergeCards(snapped) {
+  return snapped[0].map((_, i) => {
+    const all = snapped.map((s) => s[i]).filter(Boolean);
+    const vote = (cards, f) => {
+      const sure = cards.filter((c) => !c.unsure.includes(f));
+      return { value: mode((sure.length ? sure : cards).map((c) => valueOf(c, f))), sure: sure.length > 0 };
+    };
+    const sp = vote(all, 'species');
+    const cards = all.filter((c) => c.species === sp.value);
+    const set = { species: sp.value, ability: null, nature: null, moves: [], item: null, unsure: sp.sure ? [] : ['species'] };
+    for (const f of FIELDS.slice(1)) {
+      const v = vote(cards, f);
+      if (f.startsWith('move')) set.moves.push(v.value); else set[f] = v.value;
+      if (!v.sure) set.unsure.push(f);
+    }
+    return set;
   });
+}
+
+// Every read of every sheet -> one sheet per team. Reads are first grouped into showings and merged card by card:
+// the species most reads were sure of wins, then each other field is voted among the reads that gave that
+// species, counting only the reads sure of that field when there are any; a field stays unsure when no read
+// behind the winning value was sure of it. Showings of the exact same six species (a sheet shown again before a
+// later game) are then one sheet, their cards matched by species. Player names are not compared: two names can
+// read a letter apart, and a name can read empty. Two different teams stay two sheets however many species
+// they share.
+export function sheetsFromReads(lex, reads) {
+  const showings = [];
+  for (const r of reads) {
+    const last = showings.at(-1);
+    const near = last && last.side === r.side && r.t != null && last.t != null && r.t - last.t <= SHOWING;
+    if (near) { last.reads.push(r); last.t = r.t; } else showings.push({ side: r.side, t: r.t ?? null, reads: [r] });
+  }
+  const merged = showings.map((sh) => ({ ...sh, sets: mergeCards(sh.reads.map((r) => snapRead(lex, r))) }));
+  const sheets = [];
+  for (const sh of merged) {
+    const same = sheets.find((x) => !x.sets.some((s) => s.unsure.includes('species')) && !sh.sets.some((s) => s.unsure.includes('species'))
+      && speciesKey(x.sets) === speciesKey(sh.sets));
+    if (!same) { sheets.push({ ...sh, reads: [...sh.reads], showings: [sh] }); continue; }
+    same.showings.push(sh);
+    same.reads.push(...sh.reads);
+    same.sets = same.sets.map((s) => mergeShowings(same.showings, s.species));
+  }
+  return sheets.map((g) => ({ player: mode(g.reads.map((r) => String(r.player ?? '').trim()).filter(Boolean)) ?? '', side: g.side, reads: g.reads.length,
+    t: g.reads[0].t ?? null, sets: g.sets }));
+}
+
+// One species' card across showings of the same sheet: each showing's merged card is one vote.
+function mergeShowings(showings, species) {
+  const cards = showings.map((sh) => sh.sets.find((x) => x.species === species));
+  return mergeCards(cards.map((c) => [c]))[0];
 }
 
 // A sheet as a Showdown paste. No EVs line: the sheet does not show stat points. A field no read of the sheet was

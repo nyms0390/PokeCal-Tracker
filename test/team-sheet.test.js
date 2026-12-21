@@ -98,9 +98,9 @@ test('a form in brackets names the form, and male is the plain species', () => {
   assert.equal(male.sets[3].species, 'Indeedee');
 });
 
-test('reads of one player are merged, the most common reading of a field winning', () => {
+test('reads of one showing are merged, the most common reading of a field winning', () => {
   const bad = { ...JUDE, player: 'JUDELEE', mons: JUDE.mons.map((m, i) => (i === 0 ? { ...m, item: 'Leftovers' } : m)) };
-  const sheets = sheetsFromReads(lex, [JUDE, bad, JUDE, LIAM]);
+  const sheets = sheetsFromReads(lex, [{ ...JUDE, t: 1 }, { ...bad, t: 3 }, { ...JUDE, t: 5 }, { ...LIAM, t: 9 }]);
   assert.equal(sheets.length, 2);
   assert.equal(sheets[0].reads, 3);
   assert.equal(sheets[0].sets[0].item, 'Floettite');
@@ -111,14 +111,23 @@ test('two players whose names read a letter or two apart keep their own sheets',
   assert.deepEqual(sheets.map((s) => [s.reads, s.sets[0].species]), [[1, 'Floette'], [2, 'Glimmora']]);
 });
 
+test('two teams sharing five species stay two sheets, and a sheet shown again joins its first showing', () => {
+  const swap = (r, i, m) => ({ ...r, mons: r.mons.map((x, j) => (j === i ? m : x)) });
+  // Same side, one after the other (the desk shows both players on the right half), five species in common.
+  const twin = { ...swap(JUDE, 5, LIAM.mons[0]), player: 'ALEX', side: 'left' };
+  const sheets = sheetsFromReads(lex, [{ ...JUDE, t: 1 }, { ...JUDE, t: 3 }, { ...twin, t: 20 }, { ...twin, t: 22 }, { ...twin, t: 24 }, { ...JUDE, t: 600 }]);
+  assert.deepEqual(sheets.map((s) => [s.player, s.reads, s.sets[5].species]), [['JUDE LEE', 3, 'Rillaboom'], ['ALEX', 3, 'Glimmora']]);
+});
+
 test('a reading the snapper was sure of beats more reads it was not sure of', () => {
   const misread = (m) => ({ ...JUDE, mons: JUDE.mons.map((x, i) => (i === 2 ? m(x) : x)) });
-  const item = sheetsFromReads(lex, [misread((x) => ({ ...x, item: 'Leftov' })), misread((x) => ({ ...x, item: 'Leftov' })), JUDE])[0].sets[2];
+  const at = (r, t) => ({ ...r, t });
+  const item = sheetsFromReads(lex, [at(misread((x) => ({ ...x, item: 'Leftov' })), 1), at(misread((x) => ({ ...x, item: 'Leftov' })), 3), at(JUDE, 5)])[0].sets[2];
   assert.equal(item.item, 'Life Orb');
   assert.deepEqual(item.unsure, []);
   // A species misread the same way twice: the card's other fields come from the read that named it right.
-  const sp = sheetsFromReads(lex, [misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })),
-    misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })), JUDE])[0].sets[2];
+  const sp = sheetsFromReads(lex, [at(misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })), 1),
+    at(misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })), 3), at(JUDE, 5)])[0].sets[2];
   assert.equal(sp.species, 'Kingambit');
   assert.deepEqual(sp.moves, ['Kowtow Cleave', 'Swords Dance', 'Sucker Punch', 'Protect']);
   assert.deepEqual(sp.unsure, []);
@@ -195,6 +204,13 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
   assert.ok(sets(withSheet).every((c) => c.spread.startsWith('Adamant:') && c.item === 'Focus Sash' && c.state.ability?.name === 'Poison Touch'));
   assert.deepEqual(withSheet.verdicts.find((x) => x.species === 'Sneasler').sheet, ['item', 'ability', 'nature']);
   assert.match(formatReview(withSheet), /Item, ability and nature from the open team sheet/);
+  // A Mega form: the sheet's base-form ability is not its own; only the nature carries over.
+  const mega = [...log(null)].map((e) => (e.species === 'Sneasler' ? { ...e, species: 'Kangaskhan-Mega' } : e.active?.opp ? { ...e, active: { ...e.active, opp: { left: { species: 'Kangaskhan-Mega', hp: { pct: 100 } } } } } : e));
+  mega[0] = { ...mega[0], oppSheet: 'Kangaskhan @ Kangaskhanite\nAbility: Scrappy\nLevel: 50\nAdamant Nature\n- Fake Out' };
+  mega[2] = { ...mega[2], move: 'Double-Edge' };
+  const kanga = reviewLog(ctx, mega, { teamPaste: team }).verdicts.find((x) => x.species === 'Kangaskhan-Mega');
+  assert.deepEqual(kanga.sheet, ['nature']);
+  assert.ok([...kanga.fitting, ...kanga.best].every((c) => c.state.ability?.name === 'Parental Bond' && c.spread.startsWith('Adamant:')));
   const noItem = reviewLog(ctx, log(sheet.replace(' @ Focus Sash', '')), { teamPaste: team });
   assert.match(formatReview(noItem), /\nAbility and nature from the open team sheet/);
 });
