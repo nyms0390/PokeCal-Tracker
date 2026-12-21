@@ -32,11 +32,15 @@ export const MODELS = {
 };
 export const DEFAULT_MODEL = 'ppocrv6-small';
 
+// The user cache folder everything downloaded goes under.
+export function cacheDir() {
+  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'poke-cal-tracker');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'poke-cal-tracker');
+  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'poke-cal-tracker');
+}
+
 export function modelsDir() {
-  if (process.env.POKECAL_MODELS) return process.env.POKECAL_MODELS;
-  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'poke-cal-tracker', 'models');
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'poke-cal-tracker', 'models');
-  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'poke-cal-tracker', 'models');
+  return process.env.POKECAL_MODELS ?? join(cacheDir(), 'models');
 }
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');

@@ -15,6 +15,7 @@ A battle tracker for Pokémon Champions doubles. It reads a recording or a live 
 | Part | Files | Status |
 | --- | --- | --- |
 | Portable reader | `track.mjs`, `reader/` (ffmpeg source, gates ported from fasttrack, line splitting, PP-OCRv6 recogniser on ONNX Runtime, model download) | Windows, Linux, macOS |
+| Icon matcher | `reader/icons.mjs` (which Pokémon a plate or team select icon shows; sprites downloaded by `npm run icons`), `tools/icon-check.mjs` (what it reads from still frames) | measured on stills; not yet called by `track.mjs` |
 | Reader checks | `tools/` (reread, gate-parity, reread-crops, conf-hist, lines-debug, log-diff) | compare against the Apple Vision runs |
 | Crop boxes and detectors | `profiles/*.json` (`ipad-zh`, `broadcast-en`), `choose-signature.json` | portable data |
 | Parser | `parse.mjs`, `templates.mjs`, `templates-en.mjs`, `lexicon.mjs` | portable Node, keep as is |
@@ -48,7 +49,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 ## Rules
 
 - Work on a branch (no `claude/` in the name) and open a draft PR. The owner merges. Never push to `main`.
-- Recordings, frame dumps, `out*/` and `sessions/` folders and downloaded model files stay out of git (`.gitignore`).
+- Recordings, frame dumps, `out*/` and `sessions/` folders, downloaded model files and downloaded Pokémon icons stay out of git (`.gitignore`; models and icons go to the user cache folder).
 - Keep the parser, the turn-log format and `review.mjs` as they are unless the owner asks. Accuracy must not drop: score any reader change against the truth files (`npm run track -- <video> --truth …`) and, where there is no truth, against the Apple Vision results in `fixtures/` (`tools/reread.mjs`, `tools/log-diff.mjs`).
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
