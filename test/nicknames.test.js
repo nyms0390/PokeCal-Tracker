@@ -129,6 +129,21 @@ test('the reader given the team (--team) logs a nickname from its header under t
   assert.deepEqual(log[0].nicknames, { you: { 呱呱: 'Politoed' } });
 });
 
+// M-20261221-01: a paste saved on Windows has CRLF line ends.
+test('a team paste with Windows line ends names the nickname just the same', () => {
+  const log = parseEdited('ipad-ladder-1', politoedAs('呱呱'), ['--team', { file: TEAM.replaceAll('\n', '\r\n') }]);
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+  assert.deepEqual(log[0].nicknames, { you: { 呱呱: 'Politoed' } });
+});
+
+// M-20261221-01: a nickname that is another species' name. The Mega line still says what the Pokémon is.
+test('a nickname that is the name of another species is logged as what its Mega line says', () => {
+  const log = parseEdited('ipad-ladder-1', golisopodAs('皮卡丘'));
+  assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
+  assert.deepEqual(log[0].nicknames, { you: { 皮卡丘: 'Golisopod' } });
+  assert.ok(!log.some((e) => /Pikachu/.test(JSON.stringify(bare(e)))));
+});
+
 const ctx = loadContext();
 const event = (e) => ({ conf: 'sure', ...e });
 const SET = 'Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';
@@ -179,4 +194,14 @@ test('a Mega the log could not tell apart (Raichu X or Y) is listed as such, not
   const review = reviewLog(ctx, log.slice(log.findIndex((e) => e.type === 'match' && e.game === 2)));
   assert.deepEqual(review.unidentified, [{ side: 'opp', name: 'Raichu-Mega', readings: 1, reason: 'form' }]);
   assert.match(formatReview(review), /Raichu-Mega \(1 reading\): the log does not say which of its Mega forms/);
+});
+
+test('review reads a team paste with Windows line ends like any other', () => {
+  const crlf = (text) => text.replaceAll('\n', '\r\n');
+  const byNick = reviewLog(ctx, nicknamedLog('呱呱'), { teamPaste: crlf(`呱呱 (Politoed) (M) @ ${SET}`) });
+  const plain = reviewLog(ctx, nicknamedLog('呱呱'), { teamPaste: `呱呱 (Politoed) (M) @ ${SET}` });
+  assert.deepEqual(byNick.unidentified, []);
+  assert.equal(byNick.verdicts[0].checks[0].assumed, false);
+  assert.equal(byNick.verdicts[0].fitting.length, plain.verdicts[0].fitting.length);
+  assert.deepEqual(byNick.own.map((o) => [o.species, o.source]), plain.own.map((o) => [o.species, o.source]));
 });

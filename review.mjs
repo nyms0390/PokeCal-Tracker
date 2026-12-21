@@ -99,6 +99,9 @@ function resolvesItem(ctx, name) {
   return name !== 'none' && ctx.itemLookup.has(normalizeId(name));
 }
 
+// A paste's sets, one block each. Line ends from any system (a paste saved on Windows has CRLF).
+const pasteBlocks = (text) => String(text ?? '').replace(/\r\n?/g, '\n').split(/\n\s*\n/);
+
 // A paste block's first line: "Species @ Item", or "Nickname (Species) (M) @ Item".
 function pasteHeader(ctx, block) {
   const header = block.trim().split('\n')[0];
@@ -112,7 +115,7 @@ function pasteHeader(ctx, block) {
 // Splits a team paste into sets keyed by species id (base species too, for Megas).
 export function parseTeamPaste(ctx, text) {
   const sets = new Map();
-  for (const block of String(text ?? '').split(/\n\s*\n/)) {
+  for (const block of pasteBlocks(text)) {
     const entry = pasteHeader(ctx, block)?.entry;
     if (!entry) continue;
     sets.set(entry.id, block.trim());
@@ -126,9 +129,9 @@ export function parseTeamPaste(ctx, text) {
 // The nicknames a team paste gives: nickname -> species name.
 export function teamNicknames(ctx, text) {
   const names = new Map();
-  for (const block of String(text ?? '').split(/\n\s*\n/)) {
+  for (const block of pasteBlocks(text)) {
     const h = pasteHeader(ctx, block);
-    if (h?.nickname && !entryOf(ctx, h.nickname)) names.set(h.nickname, h.entry.name);
+    if (h?.nickname) names.set(h.nickname, h.entry.name);
   }
   return names;
 }

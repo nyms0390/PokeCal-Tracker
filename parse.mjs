@@ -72,11 +72,11 @@ function megaNicknames(sentences) {
 // The team as a Showdown paste (--team): a header "Nickname (Species) (M) @ Item" names one of the player's own.
 function teamNicknames(paste) {
   const found = {};
-  for (const block of paste.split(/\n\s*\n/)) {
+  for (const block of paste.replace(/\r\n?/g, '\n').split(/\n\s*\n/)) {
     const header = block.trim().split('\n')[0].replace(/@.*$/, '').replace(/\((?:M|F)\)\s*$/, '').trim();
     const named = /^(.+)\(([^()]+)\)\s*$/.exec(header);
     const sp = named && match(lex.pokemon, named[2].trim());
-    if (sp?.dist !== 0 || !named[1].trim() || match(lex.pokemon, named[1].trim())?.dist === 0) continue;
+    if (sp?.dist !== 0 || !named[1].trim()) continue;
     // The log names a Pokémon as the game's text does, by its base species (Floette for a paste's Floette-Eternal).
     const base = match(lex.pokemon, lex.allPokemon.find((q) => q.name === sp.name)?.baseSpecies ?? '');
     found[named[1].trim()] = base?.dist === 0 ? base.name : sp.name;
@@ -237,13 +237,11 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 
   // ---------- known species so far (for fuzzy preference) ----------
   const known = { you: preview.you.map((p) => p.species), opp: [] };
-  // Every name read from the screen goes through here: a known nickname is its species, unless the text is
-  // exactly a catalog name.
+  // Every name read from the screen goes through here. A known nickname is its species even when the nickname
+  // is another species' name: the Mega line or the team said what it is.
   const usedNicknames = { you: {}, opp: {} };
   const resolve = (side, text, prefer = known[side]) => {
-    const byName = match(lex.pokemon, text, { prefer });
-    if (byName?.dist === 0) return byName;
-    return byNickname(side, text) ?? byName;
+    return byNickname(side, text) ?? match(lex.pokemon, text, { prefer });
   };
   const byNickname = (side, text) => {
     const n = nicknameOf(nicknames[side], text);
