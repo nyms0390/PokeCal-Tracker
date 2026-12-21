@@ -166,7 +166,9 @@ export function teamPaste(team) {
     `${s.species}${s.item ? ` @ ${s.item}` : ''}`,
     ...(s.ability ? [`Ability: ${s.ability}`] : []),
     'Level: 50',
-    ...(s.sp && ok(s, 'sp') && ok(s, 'nature') ? [`SPs: ${STATS.filter((k) => s.sp[k]).map((k) => `${s.sp[k]} ${LABEL[k]}`).join(' / ') || '0 HP'}`] : []),
+    // A set with stat points is taken as exact (review.mjs, as --team), where a missing item or ability means none:
+    // so stat points only with the item and ability settled too.
+    ...(s.sp && ['sp', 'nature', 'item', 'ability'].every((f) => ok(s, f)) ? [`SPs: ${STATS.filter((k) => s.sp[k]).map((k) => `${s.sp[k]} ${LABEL[k]}`).join(' / ') || '0 HP'}`] : []),
     ...(s.nature && ok(s, 'nature') ? [`${s.nature} Nature`] : []),
     ...s.moves.filter(Boolean).map((m) => `- ${m}`),
   ].join('\n')).join('\n\n');

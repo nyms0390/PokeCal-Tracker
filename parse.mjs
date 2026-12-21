@@ -1375,9 +1375,9 @@ if (ownTeams.length) {
     const seen = used.length ? used : preview;
     const held = (x) => (seen.length ? assignSheets([x], { you: seen, opp: [] }, baseOf).you : x);
     const fit = asSheets.filter(held);
-    // Of those, the last one opened before the game started, else the first one after (a game that starts at the
-    // recording's start).
-    const start = m.t ?? 0;
+    // Of those, the last one opened before the game started, else the first one after.
+    // The game starts at its team preview, or at its first battle line when no preview was read.
+    const start = Math.max(m.t ?? 0, ...(m.yourTeam ? [] : r.events.slice(1, 2).map((e) => e.t ?? 0)));
     const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
     if (!you || /^SPs:/m.test(m.yourTeam ?? '')) continue;
     // A Pokémon the sheet left out (its species not settled) keeps its team preview line.

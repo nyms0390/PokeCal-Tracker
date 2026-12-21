@@ -268,6 +268,8 @@ try {
     }
     if (teamGate && rec) {
       const tab = teamTab(f);
+      // The team menu lists your six like the team select screen: not a team preview, so not read as one.
+      if (tab) jobs = jobs.filter((j) => !j[0].startsWith('preview'));
       if (teamGate.next(tab, t)) {
         const t0 = performance.now();
         line.teamScreen = await readTeamTab(rec, f, tab);

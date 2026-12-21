@@ -308,6 +308,38 @@ test('a team sheet opened again with changed sets replaces the earlier one for t
   }
 });
 
+test('with no team preview read, the game starts at its first battle line: a sheet opened again before it wins', () => {
+  // The same recording with its team preview unread (as on a player-view video that starts at the team menu).
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'))
+    .map((r) => (r.regions ? { ...r, regions: Object.fromEntries(Object.entries(r.regions).filter(([k]) => !k.startsWith('preview'))) } : r));
+  const changed = structuredClone(LADDER_STATUS);
+  changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
+  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 11], [changed, 11.05]]
+    .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
+  const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    assert.match(readLog(out)[0].yourTeam, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP \/ 8 Def \/ 24 SpA\n/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a set whose item or ability was not read gets no stat points, so the review does not take it as exact', () => {
+  for (const field of ['item', 'ability']) {
+    const a = structuredClone(ABILITY);
+    a.mons[1][field] = '%%';
+    const [team] = teamsFromReads(lex, [{ ...a, t: 0 }, { ...STATUS, t: 4 }]);
+    const garchomp = teamPaste(team).split('\n\n')[1];
+    assert.match(garchomp, /^Garchomp/);
+    assert.doesNotMatch(garchomp, /SPs:/, field);
+    assert.match(garchomp, /Jolly Nature/);
+  }
+});
+
 test('a set the team sheet left out keeps its team preview line', () => {
   const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
   const unread = structuredClone(LADDER_ABILITY);
