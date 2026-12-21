@@ -24,7 +24,7 @@ export const TEMPLATES = [
   { kind: 'leads', re: /^Go! (?<who>.+?) and (?<who2>.+?)!/, resolves: false },
   // "…is reacting to Liam's Omni Ring!" (the own player's name may be Japanese and OCR to junk)
   r('mega-trigger', `^${W}${S} (?<item>[A-Za-z ]+?) is reacting to (?<player>.*?)(?:${S})? \\S* ?Ring!`),
-  r('mega', `^${W} has Mega Evolved`),
+  r('mega', `^${W} has Mega Evolved(?: into Mega (?<form>[^!.]+))?`),
   r('move', `^${W} used ${MOVE}!`),
   r('faint', `^${W} fainted${E}`),
   r('withdraw-opp', /^(?<player>.+?) withdrew (?<who>[^!]+)!/),
