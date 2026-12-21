@@ -1,13 +1,15 @@
 // The sessions folder: one folder per import.
 //   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, ocr.jsonl?, source.<ext>?, …}
-// turn-log.original.jsonl is the turn log as it was before the first correction; it is there only while the
-// log differs from what was imported or read.
+// turn-log.original.jsonl is the turn log as it was before the first correction. The log counts as corrected
+// while it differs from that copy; undoing the corrections removes the copy.
 // session.json holds { id, title, source, created, error? }. Nothing here knows about running work (ui/jobs.mjs).
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
+
+const FIRST_LINE_BYTES = 4096; // more than the reader's first line ever holds
 
 // JSON Lines as rows. Blank lines are skipped; an error names the line as the file numbers it.
 export const parseLines = (text) => text.split('\n').flatMap((l, i) => {
@@ -37,6 +39,9 @@ export function createSessions(sessionsDir) {
   };
   const file = (id, name) => join(dir(id), name);
   const save = (m) => writeFileSync(file(m.id, 'session.json'), JSON.stringify(m, null, 1));
+  const readLog = (id) => parseLines(readFileSync(file(id, 'turn-log.jsonl'), 'utf8'));
+  const same = (a, b) => readFileSync(a).equals(readFileSync(b));
+  const edited = (id) => existsSync(file(id, 'turn-log.original.jsonl')) && !same(file(id, 'turn-log.original.jsonl'), file(id, 'turn-log.jsonl'));
 
   return {
     dir,
@@ -44,7 +49,7 @@ export function createSessions(sessionsDir) {
     exists: (id) => existsSync(file(id, 'session.json')),
     hasLog: (id) => existsSync(file(id, 'turn-log.jsonl')),
     meta: (id) => JSON.parse(readFileSync(file(id, 'session.json'), 'utf8')),
-    readLog: (id) => parseLines(readFileSync(file(id, 'turn-log.jsonl'), 'utf8')),
+    readLog,
     ids: () => readdirSync(sessionsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(sessionsDir, d.name, 'session.json'))).map((d) => d.name),
 
     create(title, source) {
@@ -63,11 +68,20 @@ export function createSessions(sessionsDir) {
     games(id) {
       const { mtimeMs, size } = statSync(file(id, 'turn-log.jsonl'));
       const stamp = `${mtimeMs}:${size}`;
-      if (summaries.get(id)?.stamp !== stamp) summaries.set(id, { stamp, games: summarize(this.readLog(id)) });
+      if (summaries.get(id)?.stamp !== stamp) summaries.set(id, { stamp, games: summarize(readLog(id)) });
       return summaries.get(id).games;
     },
 
-    edited: (id) => existsSync(file(id, 'turn-log.original.jsonl')),
+    // Corrected: the log differs from the kept first version. (A kept copy equal to the log is what a
+    // correction interrupted before the log was replaced leaves; it is not a correction.)
+    edited,
+    // The screen (profile) a video was read as: the reader names it on the first line of its output.
+    readAs(id) {
+      try {
+        const fd = openSync(file(id, 'ocr.jsonl'), 'r'), buf = Buffer.alloc(FIRST_LINE_BYTES);
+        try { return JSON.parse(buf.toString('utf8', 0, readSync(fd, buf, 0, buf.length, 0)).split('\n', 1)[0]).profile ?? null; } finally { closeSync(fd); }
+      } catch { return null; }
+    },
     // Names the turn log's exact content, so a page can say which version it is correcting.
     rev: (id) => createHash('sha256').update(readFileSync(file(id, 'turn-log.jsonl'))).digest('hex').slice(0, 16),
 
@@ -82,7 +96,7 @@ export function createSessions(sessionsDir) {
 
     // Brings back the turn log from before the first correction.
     revertLog(id) {
-      if (!this.edited(id)) throw new HttpError(400, 'This turn log has no corrections to undo.');
+      if (!edited(id)) throw new HttpError(400, 'This turn log has no corrections to undo.');
       renameSync(file(id, 'turn-log.original.jsonl'), file(id, 'turn-log.jsonl'));
     },
 
