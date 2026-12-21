@@ -131,7 +131,9 @@ export function teamNicknames(ctx, text) {
   const names = new Map();
   for (const block of pasteBlocks(text)) {
     const h = pasteHeader(ctx, block);
-    if (h?.nickname) names.set(h.nickname, h.entry.name);
+    // "Floette (Floette-Eternal)" repeats the species or its base species: that is its name, not a nickname.
+    const own = h?.nickname ? entryOf(ctx, h.nickname) : null;
+    if (h?.nickname && !(own && [h.entry.id, entryOf(ctx, h.entry.baseSpecies)?.id].includes(own.id))) names.set(h.nickname, h.entry.name);
   }
   return names;
 }

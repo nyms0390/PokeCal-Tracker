@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
 
 const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ctx = loadContext();
 const readLog = (path) => readFileSync(path, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 // A saved fixture with some of its on-screen text changed, read again by the parser.
@@ -114,6 +115,16 @@ test('a team paste that names a form logs the same species and Mega form as the 
   assert.ok(!log.some((e) => /Eternal/.test(`${e.species} ${e.form} ${e.in} ${e.out}`)));
 });
 
+test('a paste header that repeats the species or its base species is not a nickname', () => {
+  const paste = 'Floette (Floette-Eternal) @ Floettite\nAbility: Flower Veil\n- Protect\n';
+  const log = parseEdited('floette-window2', (text) => text, ['--team', { file: paste }]);
+  assert.ok(log.filter((e) => e.type === 'match').every((m) => !m.nicknames));
+  const game = log.slice(log.findIndex((e) => e.type === 'match' && e.game === 2), log.findIndex((e) => e.type === 'match' && e.game === 3));
+  const text = formatReview(reviewLog(ctx, game, { teamPaste: paste }));
+  assert.doesNotMatch(text, /Read without the team/);
+  assert.equal(text, formatReview(reviewLog(ctx, game, { teamPaste: paste.replace('Floette (Floette-Eternal)', 'Floette-Eternal') })));
+});
+
 test('run-track.mjs refuses a --team with no file before reading the video', () => {
   assert.throws(() => execFileSync(process.execPath, ['run-track.mjs', 'no-such-video.mp4', join(tmpdir(), 'pokecal-none'), '--team'], { cwd: trackerDir, stdio: 'pipe' }),
     (err) => /--team needs a team paste file/.test(String(err.stderr)));
@@ -144,7 +155,6 @@ test('a nickname that is the name of another species is logged as what its Mega 
   assert.ok(!log.some((e) => /Pikachu/.test(JSON.stringify(bare(e)))));
 });
 
-const ctx = loadContext();
 const event = (e) => ({ conf: 'sure', ...e });
 const SET = 'Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';
 const nicknamedLog = (name) => [

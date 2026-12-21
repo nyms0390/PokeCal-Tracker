@@ -79,7 +79,11 @@ function teamNicknames(paste) {
     if (sp?.dist !== 0 || !named[1].trim()) continue;
     // The log names a Pokémon as the game's text does, by its base species (Floette for a paste's Floette-Eternal).
     const base = match(lex.pokemon, lex.allPokemon.find((q) => q.name === sp.name)?.baseSpecies ?? '');
-    found[named[1].trim()] = base?.dist === 0 ? base.name : sp.name;
+    const species = base?.dist === 0 ? base.name : sp.name;
+    // "Floette (Floette-Eternal)" repeats the species: that is its name, not a nickname.
+    const own = match(lex.pokemon, named[1].trim());
+    if (own?.dist === 0 && [species, sp.name].includes(own.name)) continue;
+    found[named[1].trim()] = species;
   }
   return found;
 }
