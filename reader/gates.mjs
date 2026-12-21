@@ -23,15 +23,17 @@ export function loadProfile(path) {
     chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
-    readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {},
+    icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {},
   };
 }
 
 export function allProfiles(dir) {
-  return readdirSync(dir).filter((f) => f.endsWith('.json') && !f.includes('.choose.')).map((f) => loadProfile(join(dir, f)));
+  return readdirSync(dir).filter((f) => f.endsWith('.json') && !f.includes('.choose.')).sort().map((f) => loadProfile(join(dir, f)));
 }
 export function pickProfile(dir, name, aspect) {
   if (name && name !== 'auto') return loadProfile(name.endsWith('.json') ? name : join(dir, `${name}.json`));
+  // Two profiles of one shape (broadcast-en and player-zh are both 16:9): the first by name is kept, so a 16:9
+  // picture is read as a broadcast unless the player view is asked for by name.
   const all = allProfiles(dir);
   return all.reduce((a, b) => (Math.abs(b.aspect - aspect) < Math.abs(a.aspect - aspect) ? b : a));
 }

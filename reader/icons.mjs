@@ -206,7 +206,7 @@ export function matchIcon(library, f, [x, y, drawn]) {
 }
 
 // ---------- where the icons are ----------
-// Positions as shares of the frame height (the screen keeps its shape, so x too), measured on a 1280×720 frame.
+// Positions measured on a 1280×720 frame (refW × ref).
 // size: the icon's square. plates: the four HP plates. previewOwn/previewOpp: the team select screen's two columns,
 // six rows `previewStep` apart.
 export const LAYOUTS = {
@@ -215,14 +215,16 @@ export const LAYOUTS = {
     size: 72 / 720,
     plates: { opp_left: [728, 30], opp_right: [978, 30], you_left: [46, 618], you_right: [296, 618] },
     previewOwn: [331, 97], previewOpp: [1079, 97], previewStep: 84,
-    ref: 720,
+    ref: 720, refW: 1280,
   },
 };
 
 // A layout's boxes for a frame of this size: { opp_left: [x, y, drawn], …, preview_own_1…6, preview_opp_1…6 }.
 export function slotBoxes(layout, width, height) {
-  const k = height / layout.ref, drawn = Math.round(layout.size * height);
-  const at = ([x, y]) => [Math.round(x * k), Math.round(y * k), drawn];
+  // x by the width and y by the height, as the profile's text boxes are (reader/gates.mjs rect): on a picture that
+  // is not exactly the layout's shape the icon places stay beside the plate text.
+  const ky = height / layout.ref, kx = width / layout.refW, drawn = Math.round(layout.size * height);
+  const at = ([x, y]) => [Math.round(x * kx), Math.round(y * ky), drawn];
   const boxes = Object.fromEntries(Object.entries(layout.plates).map(([name, xy]) => [name, at(xy)]));
   for (const [side, [x, y]] of [['own', layout.previewOwn], ['opp', layout.previewOpp]]) {
     for (let i = 0; i < 6; i++) boxes[`preview_${side}_${i + 1}`] = at([x, y + i * layout.previewStep]);
@@ -230,7 +232,34 @@ export function slotBoxes(layout, width, height) {
   return boxes;
 }
 
+// ---------- the reader's use ----------
+// What goes on a sample's ocr.jsonl line under `icons`. regions: the regions this sample reads. The four plate
+// icons are looked at when any plate is read (the reader reads them together), the opponent's six on the team select screen when its list (preview_own) is read, so
+// icons cost nothing on other samples. Only confident matches are written:
+// { opp_left: { species, shiny, score, margin, alike? }, … }; `alike` only when the picture is shared.
+// A live frame carries the game picture's place in the capture (cx, cy, cw, ch).
+export function readIcons(library, layout, f, regions) {
+  const plates = regions.some((name) => name in layout.plates), preview = regions.includes('preview_own');
+  if (!plates && !preview) return {};
+  const out = {};
+  for (const [slot, [x, y, drawn]] of Object.entries(slotBoxes(layout, f.cw || f.width, f.ch || f.height))) {
+    // The own six are not looked at: nothing reads them yet (the own team list is not parsed), and they are half the cost.
+    if (!(slot.startsWith('preview_') ? preview && slot.startsWith('preview_opp_') : plates)) continue;
+    const m = matchIcon(library, f, [x + (f.cx || 0), y + (f.cy || 0), drawn]);
+    if (m.confident) out[slot] = { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin, ...(m.alike.length ? { alike: m.alike } : {}) };
+  }
+  return out;
+}
+
 // ---------- download ----------
+// Written when a download ran to its end: a folder without it (a first download that was cut off) is not a whole
+// library, and matching against part of one makes wrong matches look certain.
+const COMPLETE = '.complete';
+const stamp = (names) => `${SOURCE.commit} ${new Set(names.map(spriteId)).size}`;
+// names: the catalog names the folder should cover. A folder from another sprite commit or a smaller catalog is not whole.
+export function iconsComplete(names, dir = iconsDir()) {
+  try { return readFileSync(join(dir, COMPLETE), 'utf8').trim() === stamp(names); } catch { return false; }
+}
 const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
 
 // Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped, and
@@ -254,8 +283,15 @@ export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process
       got++;
     }
   };
+  // One failure ends the download: the other workers stop at their next file and are waited for, so nothing is
+  // still writing or holding the process open when the caller carries on without icons.
   const queue = [...ids];
-  await Promise.all(Array.from({ length: 12 }, async () => { while (queue.length) await one(queue.shift()); }));
+  let failed = null;
+  await Promise.all(Array.from({ length: 12 }, async () => {
+    while (queue.length && !failed) { try { await one(queue.shift()); } catch (e) { failed ??= e; } }
+  }));
+  if (failed) throw failed;
+  writeFileSync(join(dir, COMPLETE), `${stamp(names)}\n`);
   log(`icons in ${dir}: ${got} downloaded, ${had} already there, ${missing.length} catalog names have no sprite`);
   return { dir, got, had, missing };
 }

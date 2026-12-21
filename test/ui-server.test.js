@@ -307,7 +307,7 @@ test('the names the editor suggests come from the PokéCal catalog', async () =>
 
 test('the screens a video can be read as are listed, and one can be asked for by name', async () => {
   const profiles = await (await fetch(`${base}/api/profiles`)).json();
-  assert.deepEqual(profiles.map((p) => [p.name, p.language]).sort(), [['broadcast-en', 'en'], ['ipad-zh', 'zh-TW']]);
+  assert.deepEqual(profiles.map((p) => [p.name, p.language]).sort(), [['broadcast-en', 'en'], ['ipad-zh', 'zh-TW'], ['player-zh', 'zh-TW']]);
   for (const p of profiles) assert.ok(p.aspect > 1, p.name);
 
   const clip = join(sessionsDir, '..', `pokecal-clip-${process.pid}.mp4`);
