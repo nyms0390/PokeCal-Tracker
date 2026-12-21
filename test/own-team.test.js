@@ -207,29 +207,34 @@ test('reads that tie on a field settle nothing: the field is left out, and the s
   assert.doesNotMatch(teamPaste(team).split('\n\n')[1], /Sitrus Berry|Soft Sand|SPs:/);
 });
 
-test('a 狀態 showing goes with one team only: sets changed and shown again get no stat points from the old one', () => {
+test('one visit to the menu is one team: a field two showings read differently is left out, with that set\'s stat points', () => {
   const changed = structuredClone(ABILITY);
   changed.mons[1].item = '文柚果';
+  // Flipped back 15 s later with Garchomp's item read (or changed) differently: its item and stat points are not known.
   const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...changed, t: 20 }]);
-  assert.equal(teams.length, 2);
-  assert.equal(teamPaste(teams[0]), FISKE);
-  assert.equal(teams[1].sets[1].item, 'Sitrus Berry');
-  assert.ok(teams[1].sets.every((x) => x.sp === null));
-  // Flipping back to 能力 with nothing changed: the same sets, still with their stat points.
-  const again = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...ABILITY, t: 20 }]);
-  assert.deepEqual(again.map(teamPaste), [FISKE, FISKE]);
+  assert.equal(teams.length, 1);
+  assert.equal(teams[0].sets[1].item, null);
+  const blocks = teamPaste(teams[0]).split('\n\n');
+  assert.doesNotMatch(blocks[1], /SPs:|Soft Sand|Sitrus Berry/);
+  assert.deepEqual(blocks.filter((x, i) => i !== 1), FISKE.split('\n\n').filter((x, i) => i !== 1));
+  // A move read differently on the flip back: that move is left out, the stat points stay.
+  const tomb = structuredClone(ABILITY);
+  tomb.mons[1].moves[2] = '岩石封鎖';
+  const [one] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...STATUS, t: 6 }, { ...tomb, t: 14 }]);
+  assert.equal(teamPaste(one), FISKE.replace('- Dragon Claw\n- Rock Slide\n', '- Dragon Claw\n'));
+  // A later visit (2 minutes on) with only 能力 shown, changed or not: no stat points from the earlier visit.
+  const later = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...ABILITY, t: 125 }]);
+  assert.equal(later.length, 2);
+  assert.equal(teamPaste(later[0]), FISKE);
+  assert.ok(later[1].sets.every((x) => x.sp === null));
 });
 
-test('flipping back to 能力 with one field read differently is still the same sets, and keeps the stat points', () => {
+test('flipping back to 能力 with one read tied is still the same sets, with the stat points', () => {
   const misread = structuredClone(ABILITY);
   misread.mons[1].item = '文柚果';
-  const reads = [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...ABILITY, t: 4 }, { ...STATUS, t: 7 }, { ...STATUS, t: 9 },
-    { ...ABILITY, t: 13 }, { ...misread, t: 15 }];
-  const teams = teamsFromReads(lex, reads);
-  // The flip-back's tied item is filled from the first showing; both showings carry the stat points.
-  assert.deepEqual(teams.map(teamPaste), [FISKE, FISKE]);
-  // Shown again 2 minutes later, 能力 only: the same sets, still with their stat points.
-  assert.deepEqual(teamsFromReads(lex, [...reads, { ...ABILITY, t: 140 }]).map(teamPaste), [FISKE, FISKE, FISKE]);
+  const teams = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...ABILITY, t: 2 }, { ...ABILITY, t: 4 }, { ...STATUS, t: 7 }, { ...STATUS, t: 9 },
+    { ...ABILITY, t: 13 }, { ...misread, t: 15 }]);
+  assert.deepEqual(teams.map(teamPaste), [FISKE]);
 });
 
 test('two cards read as the same species are both left out (a team never holds one twice)', () => {
@@ -330,11 +335,12 @@ test('a team sheet that does not hold the species you used stays off the game', 
   }
 });
 
-test('a team sheet opened again with changed sets replaces the earlier one for the games after it', () => {
+test('a team sheet reopened within the same visit with a set changed gives that set no stat points', () => {
   const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
   const changed = structuredClone(LADDER_STATUS);
   changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
-  // Opened at the start, then again (Politoed's points changed) before the game's team preview at 12.25 s.
+  // Opened at the start, then again 11 s later (Politoed's points changed) before the game's team preview at 12.25 s:
+  // one visit, whose two 狀態 showings disagree on Politoed.
   const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 11], [changed, 11.05]]
     .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
   const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
@@ -343,7 +349,9 @@ test('a team sheet opened again with changed sets replaces the earlier one for t
     const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
     writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
     execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
-    assert.match(readLog(out)[0].yourTeam, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP \/ 8 Def \/ 24 SpA\n/);
+    const team = readLog(out)[0].yourTeam;
+    assert.match(team, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n/);
+    assert.match(team, /^Raichu @ Raichunite Y\nAbility: Lightning Rod\nLevel: 50\nSPs: 32 HP \/ 2 SpA \/ 32 Spe\n/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -355,7 +363,7 @@ test('with no team preview read, the game starts at its first battle line: a she
     .map((r) => (r.regions ? { ...r, regions: Object.fromEntries(Object.entries(r.regions).filter(([k]) => !k.startsWith('preview'))) } : r));
   const changed = structuredClone(LADDER_STATUS);
   changed.mons[4] = stats([197, 85, 103, 147, 120, 90], [32, 0, 8, 24, 0, 0], 'spa', 'atk');
-  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 11], [changed, 11.05]]
+  const lines = [[LADDER_ABILITY, 0], [LADDER_STATUS, 0.05], [LADDER_ABILITY, 70], [changed, 70.05]]
     .map(([teamScreen, t], i) => ({ frame: `x${i}`, i: 0, t, choose: false, regions: {}, teamScreen }));
   const all = [...rows.slice(1), ...lines].sort((a, b) => a.t - b.t);
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
