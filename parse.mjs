@@ -1361,8 +1361,8 @@ if (sheets.length) {
 }
 // Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened at the start of a
 // recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
-// one stands for the games after it. It replaces a team preview's items (it has them too), not a paste with stat
-// points.
+// one stands for the games after it. It replaces a team preview's lines (it has their items too) but those of
+// Pokémon it left out, and never a paste with stat points.
 const ownTeams = teamsFromReads(lex, rows.filter((r) => r.teamScreen).map((r) => ({ ...r.teamScreen, t: r.t })));
 if (ownTeams.length) {
   const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
@@ -1379,7 +1379,11 @@ if (ownTeams.length) {
     // recording's start).
     const start = m.t ?? 0;
     const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
-    if (you && !/^SPs:/m.test(m.yourTeam ?? '')) m.yourTeam = teamPaste(you.team);
+    if (!you || /^SPs:/m.test(m.yourTeam ?? '')) continue;
+    // A Pokémon the sheet left out (its species not settled) keeps its team preview line.
+    const onSheet = new Set(you.sets.map((x) => baseOf(x.species)));
+    const kept = (m.yourTeam ?? '').split(/\n\s*\n/).filter((b) => b.trim() && !onSheet.has(baseOf(b.split(' @ ')[0].trim())));
+    m.yourTeam = [teamPaste(you.team), ...kept].filter(Boolean).join('\n\n');
   }
 }
 const events = results.flatMap((r) => r.events);

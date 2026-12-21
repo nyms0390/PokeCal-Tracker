@@ -85,14 +85,17 @@ function statusCards(sh) {
   });
 }
 
+// Every nature once: the 20 that raise one stat and lower another, and one neutral (they all give the same stats).
+const NATURES = [...Object.values(NATURE).flatMap((o) => Object.values(o)), 'Serious'];
 const statOf = (p, k, sp, nature) => calculateStat({ base: p.baseStats[k], stat: k, sp, nature });
 
 // A card's two tabs together -> a set. unsure lists what is left out of the paste.
 function setOf(lex, a, s) {
   const unsure = [];
   if (!a.species) return { species: null, unsure: ['species'] };
-  const nature = s && s.up && s.down && s.up !== s.down ? NATURE[s.up][s.down] : s && !s.up && !s.down ? 'Serious' : null;
-  if (s && !nature) unsure.push('nature');
+  const arrows = s && s.up && s.down && s.up !== s.down ? NATURE[s.up][s.down] : s && !s.up && !s.down ? 'Serious' : null;
+  // How many of the shown stats a form gives with the read stat points and a nature.
+  const fitWith = (q, n) => STATS.filter((k) => s.stats[k].value != null && statOf(q, k, s.stats[k].sp ?? 0, n) === s.stats[k].value).length;
   // The form: every non-Mega form under this name; the one the shown stats fit, then the one whose ability and
   // moves fit. Forms the same in battle (same base stats and types: Maushold-Four, Tatsugiri's, Sinistcha's) are
   // one; a tie between forms that differ (Rotom's, by type) leaves the species unsure.
@@ -104,13 +107,25 @@ function setOf(lex, a, s) {
     const kin = forms.find((f) => same(f.p, p));
     if (kin) kin.alike.push(p); else forms.push({ p, alike: [p] });
   }
-  const fits = (f) => (s && nature ? STATS.filter((k) => s.stats[k].value != null && statOf(f.p, k, s.stats[k].sp ?? 0, nature) === s.stats[k].value).length : 0);
+  const fits = (f) => (s ? Math.max(...NATURES.map((n) => fitWith(f.p, n))) : 0);
   const learns = (f) => Math.max(...f.alike.map((p) => a.moves.filter((m) => m && p.moves?.includes(id(m))).length + (a.ability && p.abilities?.includes(a.ability) ? 1 : 0)));
   const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x));
   const p = ranked[0]?.p;
   const tied = ranked.filter((q) => fits(q) === fits(ranked[0]) && learns(q) === learns(ranked[0]));
   if (!p || tied.length > 1) unsure.push('species');
   const species = p?.name ?? a.species;
+  // The nature: the arrows, checked against the stats. The one nature the stats fit best (all six, or five with
+  // one stat misread) wins over arrows missed or misread; arrows the stats don't single out are kept only if they
+  // fit as well as any.
+  let nature = arrows;
+  if (s && p) {
+    const score = new Map(NATURES.map((n) => [n, fitWith(p, n)]));
+    const best = Math.max(...score.values());
+    const top = NATURES.filter((n) => score.get(n) === best);
+    if (top.length === 1 && best >= 5) nature = top[0];
+    else if (!top.includes(arrows)) nature = null;
+  }
+  if (s && !nature) unsure.push('nature');
   let sp = null;
   if (s && nature && p) {
     sp = {};

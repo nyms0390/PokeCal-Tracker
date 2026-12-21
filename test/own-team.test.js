@@ -162,6 +162,25 @@ test('a stat and its stat point that disagree leave the stat points out, whichev
   }
 });
 
+test('the nature is the one the shown stats fit when an arrow is missed or misread', () => {
+  const off = structuredClone(STATUS);
+  off.mons[0].up = null; off.mons[0].down = null;
+  off.mons[1].down = 'atk';
+  const [team] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.equal(teamPaste(team), FISKE);
+  // Arrows missed and a stat misread too: the nature five stats fit, and no stat points.
+  off.mons[0].stats.spe.value = '157';
+  const [worse] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.deepEqual(worse.sets[0].unsure, ['sp']);
+  assert.match(teamPaste(worse), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\nTimid Nature\n- Heat Wave/);
+  // Arrows that no stat bears out, with two stats misread: no nature.
+  off.mons[0].up = 'atk'; off.mons[0].down = 'def';
+  off.mons[0].stats.spa.value = '150';
+  const [none] = teamsFromReads(lex, [{ ...ABILITY, t: 0 }, { ...off, t: 4 }]);
+  assert.deepEqual(none.sets[0].unsure, ['nature']);
+  assert.match(teamPaste(none), /^Charizard @ Charizardite Y\nAbility: Solar Power\nLevel: 50\n- Heat Wave/);
+});
+
 test('forms the same in battle (Maushold, Tatsugiri, Sinistcha, Toxtricity) are named by the species; Rotom\'s are not', () => {
   const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
   const card = (sp, ab, item, moves) => ({ species: zh(lex.pokemon, sp), ability: zh(lex.abilities, ab), item: zh(lex.items, item), moves: moves.map((m) => zh(lex.moves, m)) });
@@ -284,6 +303,25 @@ test('a team sheet opened again with changed sets replaces the earlier one for t
     writeFileSync(inPath, [rows[0], ...all].map((r) => JSON.stringify(r)).join('\n') + '\n');
     execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
     assert.match(readLog(out)[0].yourTeam, /Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nSPs: 32 HP \/ 8 Def \/ 24 SpA\n/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a set the team sheet left out keeps its team preview line', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const unread = structuredClone(LADDER_ABILITY);
+  unread.mons[4].species = '';
+  const sheetLines = [unread, LADDER_STATUS].map((teamScreen, i) => ({ frame: `x${i}`, i: 0, t: 0.05 * i, choose: false, regions: {}, teamScreen }));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...sheetLines, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const team = readLog(out)[0].yourTeam;
+    assert.match(team, /^Raichu @ Raichunite Y\nAbility: Lightning Rod\n/);
+    assert.match(team, /(^|\n\n)Politoed @ Sitrus Berry(\n\n|$)/);
+    assert.equal(team.split(/\n\n/).length, 6);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
