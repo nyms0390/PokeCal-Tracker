@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { SHEET, SheetGate, sheetBoxes, sheetSide } from '../reader/sheet.mjs';
 import { loadLexicon } from '../lexicon.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from '../team-sheet.mjs';
-import { loadContext, reviewLog } from '../review.mjs';
+import { formatReview, loadContext, reviewLog } from '../review.mjs';
 
 const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lex = loadLexicon();
@@ -106,6 +106,24 @@ test('reads of one player are merged, the most common reading of a field winning
   assert.equal(sheets[0].sets[0].item, 'Floettite');
 });
 
+test('two players whose names read a letter or two apart keep their own sheets', () => {
+  const sheets = sheetsFromReads(lex, [JUDE, { ...LIAM, player: 'JUDE LEO' }, { ...LIAM, player: '' }]);
+  assert.deepEqual(sheets.map((s) => [s.reads, s.sets[0].species]), [[1, 'Floette'], [2, 'Glimmora']]);
+});
+
+test('a reading the snapper was sure of beats more reads it was not sure of', () => {
+  const misread = (m) => ({ ...JUDE, mons: JUDE.mons.map((x, i) => (i === 2 ? m(x) : x)) });
+  const item = sheetsFromReads(lex, [misread((x) => ({ ...x, item: 'Leftov' })), misread((x) => ({ ...x, item: 'Leftov' })), JUDE])[0].sets[2];
+  assert.equal(item.item, 'Life Orb');
+  assert.deepEqual(item.unsure, []);
+  // A species misread the same way twice: the card's other fields come from the read that named it right.
+  const sp = sheetsFromReads(lex, [misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })),
+    misread((x) => ({ ...x, species: 'KLINGKLANG', ability: 'Def', moves: ['Kow', 'Swo', 'Suc', 'Pro'] })), JUDE])[0].sets[2];
+  assert.equal(sp.species, 'Kingambit');
+  assert.deepEqual(sp.moves, ['Kowtow Cleave', 'Swords Dance', 'Sucker Punch', 'Protect']);
+  assert.deepEqual(sp.unsure, []);
+});
+
 test('a field no read was sure of is left out of the paste, a misread species with its whole set', () => {
   const garbled = { ...JUDE, mons: JUDE.mons.map((m, i) => (i === 0 ? { ...m, item: 'Rcky lleit Xq' } : i === 1 ? { ...m, species: 'QWZXK' } : m)) };
   const [sheet] = sheetsFromReads(lex, [garbled]);
@@ -124,6 +142,8 @@ test('sheets go to the sides by the species each side used, even when the teams 
     { you: 'JUDE LEE', opp: 'LIAM SMITH' });
   assert.deepEqual(Object.fromEntries(Object.entries(assignSheets(sheets, { you: ['Glimmora'], opp: ['Sneasler', 'Garchomp'] }, base)).map(([k, v]) => [k, v?.player])),
     { you: 'LIAM SMITH', opp: 'JUDE LEE' });
+  // A sheet from another match that shares only Incineroar with the side is not that side's.
+  assert.equal(assignSheets(sheets, { you: ['Incineroar', 'Amoonguss', 'Tornadus'], opp: [] }, base).you, null);
   // Nothing in common with either side: no sheet.
   assert.deepEqual(assignSheets(sheets, { you: ['Pikachu'], opp: [] }, base), { you: null, opp: null });
 });
@@ -173,5 +193,8 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
   const withSheet = reviewLog(ctx, log(sheet), { teamPaste: team });
   assert.ok(sets(withSheet).length > 0);
   assert.ok(sets(withSheet).every((c) => c.spread.startsWith('Adamant:') && c.item === 'Focus Sash' && c.state.ability?.name === 'Poison Touch'));
-  assert.equal(withSheet.verdicts.find((x) => x.species === 'Sneasler').sheet, true);
+  assert.deepEqual(withSheet.verdicts.find((x) => x.species === 'Sneasler').sheet, ['item', 'ability', 'nature']);
+  assert.match(formatReview(withSheet), /Item, ability and nature from the open team sheet/);
+  const noItem = reviewLog(ctx, log(sheet.replace(' @ Focus Sash', '')), { teamPaste: team });
+  assert.match(formatReview(noItem), /\nAbility and nature from the open team sheet/);
 });

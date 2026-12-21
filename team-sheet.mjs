@@ -81,36 +81,53 @@ export function snapRead(lex, read) {
   });
 }
 
-const playerKey = (s) => key(s).replace(/[0-9]/g, '');
 const mode = (xs) => {
   const n = new Map();
   for (const x of xs) if (x != null) n.set(x, (n.get(x) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 };
+const FIELDS = ['species', 'ability', 'nature', 'move1', 'move2', 'move3', 'move4', 'item'];
+const valueOf = (set, f) => (f.startsWith('move') ? set.moves[+f.slice(4) - 1] : set[f]);
+// Two reads show the same sheet when at least four of their six species agree. Names are not compared: two
+// players' names can be a letter or two apart, and a name can read empty.
+const SAME_SHEET = 4;
+const sameSheet = (a, b) => {
+  const left = a.map((s) => s.species);
+  let n = 0;
+  for (const s of b) { const i = left.indexOf(s.species); if (i >= 0) { n++; left.splice(i, 1); } }
+  return n >= SAME_SHEET;
+};
 
-// Every read of every sheet -> one sheet per player. Reads of the same player (same name, letters only, within
-// two edits) are merged field by field, the most common value winning; a field is unsure only if every read of
-// it was.
+// Every read of every sheet -> one sheet per player. Reads of the same sheet are merged card by card: the species
+// most reads were sure of wins, then each other field is voted among the reads that gave that species, counting
+// only the reads sure of that field when there are any. A field stays unsure when no read behind the winning
+// value was sure of it.
 export function sheetsFromReads(lex, reads) {
   const groups = [];
   for (const r of reads) {
-    const k = playerKey(r.player);
-    const g = groups.find((x) => (k && x.key && levenshtein(k, x.key) <= 2) || (!k && !x.key && x.side === r.side));
-    if (g) g.reads.push(r);
-    else groups.push({ key: k, side: r.side, reads: [r] });
+    const snapped = snapRead(lex, r);
+    const g = groups.find((x) => sameSheet(x.snapped[0], snapped));
+    if (g) { g.reads.push(r); g.snapped.push(snapped); } else groups.push({ side: r.side, reads: [r], snapped: [snapped] });
   }
   return groups.map((g) => {
-    const snapped = g.reads.map((r) => snapRead(lex, r));
-    const sets = snapped[0].map((_, i) => {
-      const all = snapped.map((s) => s[i]);
-      const pick = (f) => mode(all.map((s) => s[f]));
-      const sure = (f) => all.some((s) => !s.unsure.includes(f));
-      const set = { species: pick('species'), ability: pick('ability'), nature: pick('nature'),
-        moves: [0, 1, 2, 3].map((j) => mode(all.map((s) => s.moves[j]))), item: pick('item') };
-      set.unsure = ['species', 'ability', 'nature', 'move1', 'move2', 'move3', 'move4', 'item'].filter((f) => !sure(f));
-      return set;
+    const sets = g.snapped[0].map((_, i) => {
+      const all = g.snapped.map((s) => s[i]);
+      const vote = (cards, f) => {
+        const sure = cards.filter((c) => !c.unsure.includes(f));
+        const value = mode((sure.length ? sure : cards).map((c) => valueOf(c, f)));
+        return { value, sure: sure.length > 0 };
+      };
+      const sp = vote(all, 'species');
+      const cards = all.filter((c) => c.species === sp.value);
+      const set = { species: sp.value, moves: [], unsure: sp.sure ? [] : ['species'] };
+      for (const f of FIELDS.slice(1)) {
+        const v = vote(cards, f);
+        if (f.startsWith('move')) set.moves.push(v.value); else set[f] = v.value;
+        if (!v.sure) set.unsure.push(f);
+      }
+      return { species: set.species, ability: set.ability, nature: set.nature, moves: set.moves, item: set.item, unsure: set.unsure };
     });
-    return { player: mode(g.reads.map((r) => r.player.trim()).filter(Boolean)) ?? '', side: g.side, reads: g.reads.length, t: g.reads[0].t ?? null, sets };
+    return { player: mode(g.reads.map((r) => String(r.player ?? '').trim()).filter(Boolean)) ?? '', side: g.side, reads: g.reads.length, t: g.reads[0].t ?? null, sets };
   });
 }
 
@@ -129,8 +146,10 @@ export function sheetPaste(sheet) {
 
 // Which sheet belongs to which side of a game. Both sides are placed together: the pair of sheets (or none) whose
 // species match the most Pokémon each side used (base species, so Megas and forms count); among equals, the pair
-// whose sheets claim fewer of the Pokémon the other side used. A sheet goes to a side only if that side used at
-// least one of its species. Two teams often share a species (Incineroar), so one side alone can't decide.
+// whose sheets claim fewer of the Pokémon the other side used. A sheet goes to a side only if it holds every
+// species that side used (one may be missing once the side used four, for a misread name), so a sheet from
+// another match in the same recording is not placed for a shared Incineroar. Two teams often share a species,
+// so one side alone can't decide.
 // seen: { you: [species], opp: [species] } as used in the game; base(name) -> its base species.
 export function assignSheets(sheets, seen, base = (n) => n) {
   const used = { you: new Set((seen.you ?? []).map(base)), opp: new Set((seen.opp ?? []).map(base)) };
@@ -138,8 +157,9 @@ export function assignSheets(sheets, seen, base = (n) => n) {
   const fit = (sheet, side) => {
     const sp = new Set(sheet.sets.map((s) => base(s.species)));
     const mine = [...used[side]].filter((x) => sp.has(x)).length;
+    const missing = used[side].size - mine;
     const theirs = [...used[other[side]]].filter((x) => sp.has(x) && !used[side].has(x)).length;
-    return mine ? { mine, theirs } : null;
+    return mine && missing <= (used[side].size >= 4 ? 1 : 0) ? { mine, theirs } : null;
   };
   let best = { you: null, opp: null }, bestMine = 0, bestTheirs = 0;
   const options = [null, ...sheets];

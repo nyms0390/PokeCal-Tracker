@@ -272,7 +272,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const sheet = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
       const item = entry.id !== base.id ? null : sheet.item ?? reveal.item ?? null;
       const candidates = opponentCandidates(ctx, entry.name, { item, ability: sheet.ability ?? reveal.ability, nature: sheet.nature });
-      opp.set(entry.id, { species: entry.name, candidates, checks: [], sheet: Boolean(sheet.nature || sheet.ability) });
+      // What the sheet fixed, for the report: a Mega form's item is left to the listed sets.
+      const fromSheet = [entry.id === base.id && sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
+      opp.set(entry.id, { species: entry.name, candidates, checks: [], sheet: fromSheet });
     }
     return opp.get(entry.id);
   };
@@ -560,7 +562,10 @@ export function formatReview(review) {
   if (!review.verdicts.length) lines.push('No Speed or damage readings to check.', '');
   for (const v of review.verdicts) {
     lines.push(`### ${v.species}`, '');
-    if (v.sheet) lines.push('Item, ability and nature from the open team sheet; the sheet does not show stat points, so those are what is checked.', '');
+    if (v.sheet?.length) {
+      const named = v.sheet.length > 1 ? `${v.sheet.slice(0, -1).join(', ')} and ${v.sheet.at(-1)}` : v.sheet[0];
+      lines.push(`${named[0].toUpperCase()}${named.slice(1)} from the open team sheet; the sheet does not show stat points, so those are what is checked.`, '');
+    }
     const counted = v.checks.filter((c) => !c.assumed).length;
     if (!counted) {
       lines.push('Every reading for this Pokémon depends on one of your sets, which are assumed, so nothing is ruled out. Pass `--team`.');
