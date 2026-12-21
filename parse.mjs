@@ -9,6 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm } from './lexicon.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
+import { teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -1338,22 +1339,43 @@ const shared = (side, i) => {
 const withShared = games.map((_, i) => ({ you: { ...shared('you', i), ...perGame[i].you }, opp: { ...shared('opp', i), ...perGame[i].opp } }));
 const gained = (i) => ['you', 'opp'].some((side) => Object.keys(withShared[i][side]).length > Object.keys(perGame[i][side]).length);
 if (games.some((_, i) => gained(i))) results = parseAll((i) => withShared[i]);
+// The species each side used in a game, as named in its events.
+function usedIn(r) {
+  const seen = { you: new Set(), opp: new Set() };
+  for (const e of r.events) {
+    if (e.side && seen[e.side]) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') seen[e.side].add(e[f]);
+    if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) seen[side].add(a.species);
+  }
+  return { you: [...seen.you], opp: [...seen.opp] };
+}
 // Open team sheets (broadcasts): every read of the recording, merged per player, then placed in each game by the
 // species each side used there. A best-of-three shows the sheets once, before game 1, and keeps the teams.
 const sheets = sheetsFromReads(lex, rows.filter((r) => r.sheet).map((r) => ({ ...r.sheet, t: r.t })));
 if (sheets.length) {
-  const baseOf = new Map(lex.allPokemon.map((p) => [p.name, p.baseSpecies ?? p.name]));
-  const base = (n) => baseOf.get(n) ?? n;
   for (const r of results) {
-    const seen = { you: new Set(), opp: new Set() };
-    for (const e of r.events) {
-      if (e.side && seen[e.side]) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') seen[e.side].add(e[f]);
-      if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) seen[side].add(a.species);
-    }
-    const own = assignSheets(sheets, { you: [...seen.you], opp: [...seen.opp] }, base);
+    const own = assignSheets(sheets, usedIn(r), baseOf);
     const m = r.events[0];
     if (own.you && !m.yourTeam) m.yourTeam = sheetPaste(own.you);
     if (own.opp) m.oppSheet = sheetPaste(own.opp);
+  }
+}
+// Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened once at the start of a
+// recording or live run, it stands for every game whose own species it holds. It replaces a team preview's items
+// (it has them too), not a paste with stat points.
+const ownTeams = teamsFromReads(lex, rows.filter((r) => r.teamScreen).map((r) => ({ ...r.teamScreen, t: r.t })));
+if (ownTeams.length) {
+  const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
+  for (const r of results) {
+    const m = r.events[0];
+    // A game the reader saw none of your Pokémon in (a cut recording): the team select's species stand in.
+    const used = usedIn(r).you;
+    const preview = (m.yourTeam ?? '').split(/\n\s*\n/).map((b) => b.split(' @ ')[0].trim()).filter(Boolean);
+    const seen = used.length ? used : preview;
+    // Nothing read of your team at all: the last team sheet opened before the next game starts.
+    const next = results[results.indexOf(r) + 1]?.events[0]?.t ?? Infinity;
+    const { you } = seen.length ? assignSheets(asSheets, { you: seen, opp: [] }, baseOf)
+      : { you: asSheets.filter((x) => (x.team.t ?? 0) < next).at(-1) ?? null };
+    if (you && !/^SPs:/m.test(m.yourTeam ?? '')) m.yourTeam = teamPaste(you.team);
   }
 }
 const events = results.flatMap((r) => r.events);

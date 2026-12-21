@@ -22,5 +22,6 @@
   },
   "singleLine": ["opp_left", "opp_right", "you_left", "you_right", "opp_left_hp", "opp_right_hp", "you_left_hp", "you_right_hp"],
   "icons": "player-16x9",
+  "teamScreen": true,
   "ownHp": "hp"
 }
