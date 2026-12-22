@@ -24,7 +24,7 @@ export function loadProfile(path) {
   return {
     name: j.name, path, dir: dirname(path), aspect: aspectOf(j), refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
     language: j.language, msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
-    chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
+    chooseLabel: ch.label ?? null, chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
     icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {}, sheet: Boolean(j.sheet), teamScreen: Boolean(j.teamScreen),
@@ -157,12 +157,14 @@ export class Sampler {
     this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
   }
 
-  next(f, t) {
+  // `labelSeen`: for a profile whose choose screen has a label to read (chooseLabel in read.mjs), whether it was there.
+  // It decides instead of the score.
+  next(f, t, labelSeen) {
     const { P } = this;
     const jobs = [];
     const feat = chooseFeature(P, f);
     const score = sum(feat) >= this.minTotal ? pearson(feat, this.mean) : -1;
-    const choose = score > this.threshold;
+    const choose = labelSeen ?? score > this.threshold;
     if (choose) { this.chooseSamples++; this.chooseRun++; } else { this.chooseRun = 0; this.runReads = 0; }
     if (choose && this.chooseRun >= 2 && this.runReads < this.plateReads && t - this.lastPlateT >= this.plateGap) {
       this.runReads++; this.lastPlateT = t;

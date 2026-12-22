@@ -150,3 +150,5 @@ The owner asked for live sources other than OBS, such as an app's window on the 
 - Not in the mockups: Game area while live shows the box in place of the video, with Done and Cancel.
 - `profiles/*.json` have a `label`, the name the Game area step shows. The other lists still show the profile's name.
 - Live assist over the video is not built.
+
+The owner's first try on his Mac (2026-12-22) failed on all three captures. Two causes are fixed here. A menu taken for the choose screen started turn 1: before any battle text, such a screen now counts only once HP is read on its plates. And the Switch player view told its choose screen by the strokes of the word COMMAND at one exact place, so a game box 4 px off missed it, and a lit wall edge at that place passed for it (measured on three public videos). It now reads the word, in a box with room around it (`choose.label` in the profile). Still open: the iPad's choose screen was never recognised in a ten-minute battle; the game's screens have probably changed since the template was learned.

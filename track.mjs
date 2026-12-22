@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
 import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
-import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
+import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { readTeamTab, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
@@ -277,7 +277,8 @@ try {
     }
     lastT = t;
     const g0 = performance.now();
-    const s = sampler.next(f, t);
+    // Reading the label costs about 10 ms, and only on a sample with text strokes at its place.
+    const s = sampler.next(f, t, rec && P.chooseLabel ? await seesChooseLabel(rec, P, f) : undefined);
     stats.gateMs += performance.now() - g0;
     stats.samples++;
     if (s.choose) stats.choose++;

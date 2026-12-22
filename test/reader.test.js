@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { splitLines } from '../reader/lines.mjs';
 import { loadProfile, pickProfile, rect, Sampler } from '../reader/gates.mjs';
+import { seesChooseLabel } from '../reader/read.mjs';
 
 const profiles = fileURLToPath(new URL('../profiles/', import.meta.url));
 
@@ -69,4 +70,19 @@ test('a 16:9 picture is still read as a broadcast unless the player view is aske
   const P = pickProfile(profiles, 'player-zh', 16 / 9);
   assert.deepEqual([P.name, P.icons, P.language], ['player-zh', 'player-16x9', 'zh-TW']);
   assert.equal(loadProfile(`${profiles}broadcast-en.json`).icons, null);
+});
+
+test('the player view\'s choose screen is told by the word COMMAND, not by strokes at its place', async () => {
+  const P = loadProfile(`${profiles}player-zh.json`), [x, y, w, h] = P.chooseLabel.box;
+  const rec = (text) => ({ read: async (ls) => ls.map(() => ({ text, conf: 0.9 })) }); // stands in for the OCR model
+  const blank = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
+  const drawn = (dx, dy) => { const f = frameWithLines(P.refW, P.refH, [[x + 12 + dx, y + 16 + dy, w - 26, 20]]); f.data.forEach((v, i) => { if (v === 30) f.data[i] = 20; }); return f; };
+  for (const text of ['COMMAND', 'COMMANO', 'C0MMAND', 'OMMAND']) assert.equal(await seesChooseLabel(rec(text), P, drawn(0, 0)), true, text);
+  // A game box some pixels off, and what else can stand there: a wall edge, another word, nothing.
+  for (const [dx, dy] of [[-9, 0], [9, 0], [0, -9], [0, 9]]) assert.equal(await seesChooseLabel(rec('COMMAND'), P, drawn(dx, dy)), true, `${dx},${dy}`);
+  for (const text of ['', '一', 'WIN', 'COMBO']) assert.equal(await seesChooseLabel(rec(text), P, drawn(0, 0)), false, text);
+  assert.equal(await seesChooseLabel(rec('COMMAND'), P, blank), false);
+
+  const s = new Sampler(P);
+  assert.deepEqual([false, true, true, false].map((seen, i) => s.next(drawn(0, 0), i / 4, seen)).map((r) => [r.choose, r.jobs.some((j) => j[0] === 'opp_left')]), [[false, false], [true, false], [true, true], [false, false]]);
 });
