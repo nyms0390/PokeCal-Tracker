@@ -1,5 +1,6 @@
 {
   "name": "ipad-zh",
+  "label": "iPad, Traditional Chinese",
   "about": "Pokémon Champions on iPad, zh-TW UI, screen recording (2360×1640). The values fasttrack.swift had built in.",
   "aspect": 1.439,
   "ref": [2360, 1640],

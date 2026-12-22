@@ -5,6 +5,7 @@
 //   node track.mjs <video> [--profile auto|ipad-zh|broadcast-en|<path.json>] [--fps 4] [--from s] [--to s]  > ocr.jsonl
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
+//   node track.mjs --live --url <http://127.0.0.1:…>   the app's stream of a window shared from the browser (ui/frames.mjs)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
 //       --stall s: give up when the source sends no picture for s seconds (default 30)
 //       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
@@ -51,6 +52,11 @@ if (live) {
   if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
   else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
   else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
+  else if (opt('--url')) {
+    input = { url: opt('--url') }; liveWindow = 'the shared window';
+    // The stream is on this machine: ffmpeg must not ask a proxy from the environment for it.
+    process.env.no_proxy = [process.env.no_proxy, new URL(input.url).hostname].filter(Boolean).join(',');
+  }
   else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
 } else {
   const v = opt('--learn-choose-video') ?? args[0];
@@ -99,7 +105,7 @@ function nonBlackBox(f) {
 }
 async function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const open = () => { const a = inputArgs(inp); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
+  const open = () => { const a = inputArgs(inp, { probe: true }); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
   let r = await open();
   // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
   const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;

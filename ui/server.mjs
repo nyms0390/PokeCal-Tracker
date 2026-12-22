@@ -15,7 +15,7 @@ import { baseOf } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
-import { captureChoices, defaultCaptures } from './captures.mjs';
+import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { clockSeconds, youtubeUrl } from './youtube.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
@@ -25,15 +25,16 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/edit.js': 'public/edit.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/edit.js': 'public/edit.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
+const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
 
 // The screens the reader knows (profiles/<name>.json): which game screen and language a video shows.
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), language: p.language ?? null, aspect: p.aspect ?? null, teamScreen: p.teamScreen === true };
+  return { name: f.replace(/\.json$/, ''), label: p.label ?? null, language: p.language ?? null, aspect: p.aspect ?? null, teamScreen: p.teamScreen === true };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {
@@ -72,18 +73,19 @@ function speciesIn(events) {
   return names;
 }
 
-const body = (req) => new Promise((res, rej) => {
+const bytes = (req, max) => new Promise((res, rej) => {
   const chunks = []; let size = 0;
-  req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { rej(new HttpError(413, 'The file is too large.')); req.destroy(); } else chunks.push(c); });
-  req.on('end', () => res(Buffer.concat(chunks).toString('utf8')));
+  req.on('data', (c) => { size += c.length; if (size > max) { rej(new HttpError(413, 'The file is too large.')); req.destroy(); } else chunks.push(c); });
+  req.on('end', () => res(Buffer.concat(chunks)));
   req.on('error', rej);
 });
+const body = async (req) => (await bytes(req, MAX_BODY)).toString('utf8');
 
 // captures: where live captures come from, as { list, args } (ui/captures.mjs).
 // ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, captures = defaultCaptures } = {}) {
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures } = {}) {
   const sessions = createSessions(sessionsDir);
-  const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs });
+  const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs });
 
   // A session as the pages see it: its job while one runs, else done (a turn log is there) or failed.
   function status(id) {
@@ -181,14 +183,29 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   // A live capture: read until it is stopped. One at a time, since each reads in real time.
   async function importLive(data) {
     const profile = askedProfile(data?.profile);
-    const choice = (await captureList()).find((c) => c.id === data?.source);
+    // A window or screen the page shares is picked in the browser: the page sends its pictures once this has answered.
+    const shared = data?.source === SHARED;
+    const choice = shared ? { label: 'Shared window' } : (await captureList()).find((c) => c.id === data?.source);
     if (!choice) throw new HttpError(400, data?.source ? 'That source is not connected any more. Pick another one.' : 'Pick what to capture first.');
     if (jobs.capturing()) throw new HttpError(409, 'A live capture is already running. Stop it before starting another.');
     const now = new Date(), two = (n) => String(n).padStart(2, '0');
     const title = `Live ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
-    const m = sessions.create(title, { kind: 'live', name: choice.label, ...(profile ? { profile } : {}) });
-    jobs.capture(m, captures.args(choice.source, sessions.dir(m.id)), profile);
+    const m = sessions.create(title, { kind: 'live', name: choice.label, ...(shared ? { shared } : {}), ...(profile ? { profile } : {}) });
+    const source = shared ? { url: `http://127.0.0.1:${server.address().port}/api/logs/${encodeURIComponent(m.id)}/frames` } : choice.source;
+    jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { shared });
     return status(m.id);
+  }
+
+  function feedOf(id) {
+    const feed = jobs.feed(id);
+    if (!feed) throw new HttpError(409, 'This live capture is not running any more.');
+    return feed;
+  }
+  async function takeFrame(id, req) {
+    feedOf(id);
+    const jpeg = await bytes(req, MAX_FRAME);
+    if (!feedOf(id).push(jpeg)) throw new HttpError(400, 'Expected a JPEG picture.');
+    return { ok: true };
   }
 
   async function stopLive(id) {
@@ -248,6 +265,13 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       const s = status(id);
       return { json: s.state === 'done' || s.state === 'live' ? await full(id) : s };
     }
+    const frames = p.match(/^\/api\/logs\/([^/]+)\/(frame|frames)$/);
+    if (frames && frames[2] === 'frame' && req.method === 'POST') return { json: await takeFrame(decodeId(frames[1]), req) };
+    if (frames && frames[2] === 'frames' && req.method === 'GET') {
+      // For the reader on this machine only. Browsers say where a request comes from; ffmpeg does not.
+      if (req.headers['sec-fetch-site']) throw new HttpError(403, 'Only the reader can open this.');
+      return { feed: feedOf(decodeId(frames[1])) };
+    }
     const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
@@ -272,7 +296,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       if (typeof data?.url !== 'string') throw new HttpError(400, 'Expected JSON with a "url".');
       return { json: importYouTube(data, data.profile), status: 201 };
     }
-        if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('profile'), req), status: 201 };
+    if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('profile'), req), status: 201 };
     throw new HttpError(404, 'Not found.');
   }
 
@@ -286,7 +310,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       const origin = req.headers.origin;
       if (req.method !== 'GET' && origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new HttpError(403, 'Cross-site request refused.');
       const out = await route(req, new URL(req.url, 'http://127.0.0.1'));
-      if (out.file) send(200, MIME[extname(out.file)] ?? 'application/octet-stream', readFileSync(out.file));
+      if (out.feed) out.feed.attach(res);
+      else if (out.file) send(200, MIME[extname(out.file)] ?? 'application/octet-stream', readFileSync(out.file));
       else send(out.status ?? 200, 'application/json; charset=utf-8', JSON.stringify(out.json));
     } catch (e) {
       const status = e.status ?? 500;

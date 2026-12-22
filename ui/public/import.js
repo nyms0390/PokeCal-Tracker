@@ -1,5 +1,8 @@
 // Import page: three sources in, a turn log out. Talks to ui/server.mjs.
 import { $, el, say, api, clock } from './shared.js';
+import { battlePage } from './battle.js';
+import * as share from './share.js';
+import { areaEditor, guessArea, nearestProfile } from './game-area.js';
 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : 'end'}` : '');
@@ -68,11 +71,12 @@ function logRow(s) {
 }
 
 const SHOW_JOB_AFTER_MS = 300; // an import answers only when it is done; show its job card meanwhile
-let timer;
+let timer, left = false; // left: this document has become the Battle page
 async function refresh() {
   clearTimeout(timer);
   let logs;
   try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
+  if (left) return;
   const busy = (s) => ['running', 'copying', 'downloading', 'parsing', 'live'].includes(s.state);
   const running = logs.filter(busy);
   const rest = logs.filter((s) => !busy(s));
@@ -100,16 +104,21 @@ async function importFile(file) {
 // The screen chosen for the next video: a profile's name, or '' to let the reader pick.
 const profile = () => $('[data-video-profile]').value;
 const LANGUAGE = { en: 'English', 'zh-TW': 'Traditional Chinese' };
-api('/api/profiles').then((all) => {
+let profiles = [];
+const profilesKnown = api('/api/profiles').then((all) => {
+  profiles = all;
   for (const select of document.querySelectorAll('[data-profiles]')) select.append(...all.map((p) => el('option', { value: p.name, textContent: `${p.name} (${LANGUAGE[p.language] ?? p.language ?? 'any language'})` })));
 }, () => {});
 
 // What can be captured now. Asked again when the page gets the focus back, so a device plugged in or an OBS
 // camera started meanwhile shows up; the choice made stays while its device is still there.
+const SHARED = { id: 'shared', label: 'A window or screen on this computer' }; // the browser's own picker chooses it
 let listed = null;
 async function listCaptures() {
+  if (left) return;
   let choices = [], problem = 'No capture device found';
-  try { choices = await api('/api/captures'); } catch (e) { problem = e.message; }
+  try { choices = [...(share.canShare() ? [SHARED] : []), ...await api('/api/captures')]; } catch (e) { problem = e.message; }
+  if (left) return;
   const found = JSON.stringify([choices, choices.length ? '' : problem]);
   if (found === listed) return;
   listed = found;
@@ -117,7 +126,16 @@ async function listCaptures() {
   select.replaceChildren(...(choices.length ? choices.map((c) => el('option', { value: c.id, textContent: c.label })) : [el('option', { value: '', textContent: problem })]));
   if (choices.some((c) => c.id === chosen)) select.value = chosen;
   select.disabled = $('[data-live-start]').disabled = !choices.length;
+  showSource();
 }
+// A shared window is chosen first and its screen after that, beside the picture.
+function showSource() {
+  const shared = $('[data-captures]').value === SHARED.id;
+  $('[data-live-profile]').hidden = shared;
+  $('[data-share-hint]').hidden = !shared;
+  $('[data-live-start]').textContent = shared ? 'Choose what to share…' : 'Start live';
+}
+$('[data-captures]').addEventListener('change', showSource);
 listCaptures();
 window.addEventListener('focus', listCaptures);
 
@@ -125,12 +143,75 @@ $('[data-live-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
   say('');
   const { source, profile: screen } = Object.fromEntries(new FormData(e.target));
+  if (source === SHARED.id) { chooseWindow(); return; }
   const button = $('[data-live-start]');
   button.disabled = true;
   try {
     const made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, profile: screen }) });
     location.href = `./replay.html?id=${encodeURIComponent(made.id)}`;
   } catch (err) { say(err.message); button.disabled = false; }
+});
+
+// ---------- sharing a window: pick it, check the game area, start ----------
+let corrected = false, box = null, chosen = false; // chosen: the screen was picked by a person, now or last time
+
+function showSetup(on) {
+  $('[data-setup]').hidden = !on;
+  for (const s of ['[data-sources]', '[data-jobs]', '[data-logs-card]']) $(s).hidden = on;
+  $('[data-intro]').textContent = on ? 'Live capture' : 'Any source in, a turn log out.';
+}
+const setupProfile = () => profiles.find((p) => p.name === $('[data-setup-profile]').value);
+function fitToScreen() {
+  const area = guessArea(share.source().video, setupProfile().aspect);
+  corrected = false;
+  share.setGameArea(area, setupProfile().aspect);
+}
+const offerScreen = () => { const { width, height } = share.source(); $('[data-setup-profile]').value = nearestProfile(profiles, width / height).name; };
+async function chooseWindow() {
+  say('');
+  try {
+    if (!await share.pick()) return;
+    await profilesKnown;
+    const { width, height } = share.source(), was = share.remembered();
+    const select = $('[data-setup-profile]');
+    select.replaceChildren(...profiles.map((p) => el('option', { value: p.name, textContent: p.label ?? p.name })));
+    chosen = profiles.some((p) => p.name === was.profile);
+    if (chosen) select.value = was.profile; else offerScreen();
+    box = null;
+    // The last box fits only a picture of the same shape.
+    const same = was.area && was.profile === select.value && Math.abs(was.shape / (width / height) - 1) < 0.01;
+    if (same) { corrected = true; share.setGameArea(was.area); } else fitToScreen();
+    box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
+    showSetup(true);
+    $('[data-setup-start]').focus();
+  } catch (e) { say(e.message); }
+}
+$('[data-setup-profile]').addEventListener('change', () => { chosen = true; fitToScreen(); });
+$('[data-setup-again]').addEventListener('click', chooseWindow);
+$('[data-setup-cancel]').addEventListener('click', () => { say(''); showSetup(false); share.endShare(); });
+share.onShareChange(() => {
+  if (left || $('[data-setup]').hidden) return;
+  if (!share.sharing()) { showSetup(false); say('Sharing ended before the capture started.'); return; }
+  // A window can change size while it is looked at, most often right after it was picked.
+  const { width, height } = share.source();
+  if (!chosen && !corrected && $('[data-setup-profile]').value !== nearestProfile(profiles, width / height).name) { offerScreen(); fitToScreen(); return; }
+  if (!corrected) box?.set(share.gameArea());
+});
+
+$('[data-setup-form]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  say('');
+  const start = $('[data-setup-start]'), screen = setupProfile().name;
+  start.disabled = true;
+  share.remember(screen);
+  try {
+    const becomeIt = await battlePage();
+    const made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen }) });
+    share.feed(made.id);
+    left = true;
+    clearTimeout(timer);
+    await becomeIt(made.id);
+  } catch (err) { say(err.message); start.disabled = false; }
 });
 
 async function importVideoPath(path) {

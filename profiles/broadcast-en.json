@@ -1,5 +1,6 @@
 {
   "name": "broadcast-en",
+  "label": "Tournament broadcast, English",
   "about": "Play! Pokémon tournament broadcast (YouTube 720p, English, spectator view from one player's side). The game feed fills the 1280×720 frame under the overlays (player cams, team sidebars, TOTAL TIME). No move list and no field banner: turns come from the 'Trainers are choosing actions' line.",
   "aspect": 1.778,
   "ref": [1280, 720],

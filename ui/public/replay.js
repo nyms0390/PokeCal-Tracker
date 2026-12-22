@@ -5,6 +5,8 @@ import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';
 
 import { $, el, say, api, clock } from './shared.js';
+import * as share from './share.js';
+import { areaEditor, showArea } from './game-area.js';
 
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
 const STATUS = { slp: 'SLP', brn: 'BRN', par: 'PAR', frz: 'FRZ', psn: 'PSN', tox: 'TOX' };
@@ -65,7 +67,7 @@ function drawArrow(focus) {
   const svg = $('[data-arrow]'), label = $('[data-move-label]'), stage = $('[data-stage]');
   for (const line of svg.querySelectorAll('line')) line.remove(); // the arrowhead marker in replay.html stays
   label.hidden = true;
-  if (!focus.move) return;
+  if (!focus.move || $('[data-field-view]').hidden) return;
   const box = stage.getBoundingClientRect();
   const centre = (ref) => { const r = stage.querySelector(`[data-ref="${ref}"]`)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top, h: r.height, w: r.width } : null; };
   const from = focus.actor ? centre(focus.actor) : null;
@@ -110,9 +112,10 @@ const atEnd = () => at >= replay.steps.length - 1;
 const atNewest = () => atEnd() && (!live() || gameIndex === games.length - 1);
 function forward() {
   if (atNewest()) return false;
-  if (atEnd()) showGame(gameIndex + 1, 0, { keepPlaying: true }); else { at += 1; render(); }
+  if (atEnd()) showGame(gameIndex + 1, 0); else { at += 1; render(); }
   return true;
 }
+const messageOf = (step) => (step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || stepText(step));
 let shown = {}; // what the step list and the turn ticks were last built for
 function render() {
   const step = replay.steps[at];
@@ -126,7 +129,7 @@ function render() {
     ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: `${x}: ${s === 'you' ? 'yours' : 'theirs'}` }))),
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
-  $('[data-message]').textContent = step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || stepText(step);
+  $('[data-message]').textContent = messageOf(step);
   const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
 
@@ -144,34 +147,47 @@ function render() {
       return b;
     }));
   }
-  // While correcting, the editor stands in place of the current step, so the list follows every step.
-  if (shown.replay !== replay || shown.turnIndex !== step.turnIndex || editing || shown.editing) {
-    $('[data-steps]').replaceChildren(...inTurn.map((s) => {
+  // While correcting, the editor stands in place of the current step, so the list follows every step. A live capture
+  // lists every turn of the game under its heading, so the list fills up and never starts empty at a new turn.
+  const all = live();
+  if (shown.replay !== replay || shown.all !== all || (!all && shown.turnIndex !== step.turnIndex) || editing || shown.editing) {
+    let turn = null;
+    $('[data-steps]').replaceChildren(...(all ? replay.steps : inTurn).flatMap((s) => {
       if (editing && s.index === at) return el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false) }));
-      const words = el('span', { textContent: stepText(s) });
+      const words = el('span', { textContent: `${stepText(s)}${all && s.event.type === 'turn' ? ' begins' : ''}` });
       // A step a person changed or added says so.
       if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: 'edited' }));
       const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), words);
       b.dataset.index = s.index;
       b.addEventListener('click', () => { b.blur(); go(s.index); });
-      return el('li', {}, b);
+      const head = all && s.turnIndex !== turn ? el('li', { className: 'turn-head', textContent: s.turn ? `Turn ${s.turn}` : 'Before turn 1' }) : null;
+      turn = s.turnIndex;
+      return [head, el('li', {}, b)].filter(Boolean);
     }));
   }
-  shown = { replay, turnIndex: step.turnIndex, editing };
+  shown = { replay, turnIndex: step.turnIndex, editing, all };
   $('[data-edit]').setAttribute('aria-pressed', String(editing));
   $('[data-edit]').hidden = live(); // a log that is still being written can't be corrected
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
-  $('[data-steps] [aria-current], [data-steps] .editor')?.scrollIntoView({ block: 'nearest' });
+  const current = $('[data-steps] [aria-current], [data-steps] .editor');
+  if (current && live()) keepInPanel(current); else current?.scrollIntoView({ block: 'nearest' });
 
   const play = $('[data-act="play"]');
-  play.textContent = playing ? 'Pause' : !atNewest() ? 'Play' : live() ? 'Live' : 'Replay';
-  play.disabled = live() && !playing && atNewest();
+  play.textContent = playing ? 'Pause' : atNewest() ? 'Replay' : 'Play';
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
+  renderLive();
   drawArrow(step.focus);
+}
+
+// Scrolls the step panel, not the page: a live capture adds steps while the person looks at something else.
+function keepInPanel(node) {
+  const panel = node.closest('.steps'), a = node.getBoundingClientRect(), b = panel.getBoundingClientRect(), gap = 16, head = 48; // head: the turn's heading above it
+  if (a.bottom + gap > b.bottom) panel.scrollTop += a.bottom + gap - b.bottom;
+  else if (a.top - head < b.top) panel.scrollTop -= b.top - a.top + head;
 }
 
 function stop() { playing = false; clearTimeout(timer); }
@@ -189,11 +205,12 @@ const actions = {
   next: () => { stop(); if (!forward()) render(); },
   play: () => {
     if (playing) { stop(); render(); return; }
-    if (live() && atNewest()) return; // nothing newer to play
+    if (live()) { actions.live(); return; }
     editing = false; // playing and correcting don't go together
     if (atNewest()) at = 0;
     playing = true; render(); schedule();
   },
+  live: () => { if (live() && replay) showGame(games.length - 1, Infinity); },
   speed: () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; render(); schedule(); },
 };
 for (const b of document.querySelectorAll('[data-act]')) b.addEventListener('click', () => actions[b.dataset.act]());
@@ -251,8 +268,8 @@ for (const b of document.querySelectorAll('[data-revert]')) {
 // stat points are exact.
 const SOURCE = { 'team-screen': 'From the in-game team sheet', 'open-sheet': 'From the open team sheet', preview: 'From team preview' };
 // Screens (profiles) that read your own team sheet; until they are known a paste is named by what it holds.
-let ownSheetProfiles = new Set();
-const profilesKnown = api('/api/profiles').then((all) => { ownSheetProfiles = new Set(all.filter((p) => p.teamScreen).map((p) => p.name)); }, () => {});
+let profiles = [], ownSheetProfiles = new Set();
+const profilesKnown = api('/api/profiles').then((all) => { profiles = all; ownSheetProfiles = new Set(all.filter((p) => p.teamScreen).map((p) => p.name)); }, () => {});
 function showTeam(match) {
   const text = match?.yourTeam;
   const v = teamView(text, { ownSheet: ownSheetProfiles.has(match?.profile) });
@@ -278,8 +295,8 @@ function showTeam(match) {
   }));
 }
 
-function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
-  if (!keepPlaying) stop(); // the step already waited for comes when it was due
+function showGame(index, stepIndex = 0) {
+  stop();
   gameIndex = index;
   replay = buildReplay(games[index].events, games[index].match);
   at = Math.max(0, Math.min(replay.steps.length - 1, stepIndex));
@@ -294,7 +311,7 @@ function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
   }));
   showTeam(games[index].match);
   $('[data-title]').textContent = `${log.title}, ${label(games[index], index)}`;
-  document.title = `${log.title} · Replay · PokéCal Tracker`;
+  document.title = `${log.title} · Battle · PokéCal Tracker`;
   if (!replay.steps.length) { $('[data-replay]').hidden = true; say('This game has no events to replay.'); return; }
   say('');
   $('[data-replay]').hidden = false;
@@ -303,23 +320,135 @@ function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
 
 const LIVE_POLL_MS = 1000;
 let liveTimer;
-// What the page says about the capture itself, beside the battle.
-function showLive() {
-  for (const sel of ['[data-live]', '[data-live-source]', '[data-live-stop]']) $(sel).hidden = !live();
-  $('[data-behind]').hidden = !(live() && log.behind != null);
-  if (!live()) return;
-  $('[data-live-source]').textContent = log.source.name;
-  $('[data-behind]').textContent = `${Number(log.behind ?? 0).toFixed(1)} s behind`;
-  const stop = $('[data-live-stop]');
-  stop.disabled = log.stopping;
-  stop.textContent = log.stopping ? 'Stopping…' : 'Stop';
+const BEHIND_S = 5; // the log is normally 1 to 3 s behind the game; only more than this is worth a word
+const QUIET_MS = 120_000; // no battle for this long: the game area may be wrong
+let view = 'video'; // what the person wants to see at the newest step of a shared window: 'video' or 'field'
+let fixing = null; // while the game area is being corrected: { area }, null until a corner was moved
+let asking = null; // while "Stop capture?" is asked: { leaveTo }
+let openedAt = Date.now();
+const feedingThis = () => live() && share.feeding() === log.id;
+
+// A set of nodes built again only when what they show has changed, so that a button keeps its focus between updates.
+const built = new Map();
+function rebuild(host, key, build) {
+  if (built.get(host) === key) return;
+  built.set(host, key);
+  build();
+}
+const button = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
+
+// The parts of the page that are about the capture: its state, the picture, what is awaited, and the way to stop it.
+function renderLive() {
+  const on = live(), q = (name) => $(`[data-${name}]`);
+  q('replay').classList.toggle('live', on);
+  const newest = !replay || atNewest();
+  for (const name of ['live', 'live-tools']) q(name).hidden = !on;
+  q('stop-question').hidden = !(on && asking);
+  q('behind').hidden = !(on && newest && log.behind > BEHIND_S);
+  for (const name of ['play', 'speed']) $(`[data-act="${name}"]`).hidden = on;
+  $('[data-act="live"]').hidden = !on || newest;
+  $('[data-act="next"]').hidden = on && newest;
+  q('controls').hidden = on && !replay;
+  q('steps-head').hidden = on;
+  // The field conditions stand beside the turn in a replay; live, the tools are there and the conditions go below.
+  if (on) q('bench').before(q('field')); else q('turn').parentElement.insertBefore(q('field'), q('live-tools'));
+  const box = q('message-box'), note = q('message-note'), actions = q('message-actions');
+  if (!on) {
+    fixing = asking = null;
+    q('picture').hidden = true; q('field-view').hidden = false; note.hidden = true;
+    box.classList.remove('warn');
+    rebuild(q('picture'), '', () => q('picture').replaceChildren());
+    rebuild(actions, '', () => actions.replaceChildren());
+    return;
+  }
+
+  const mine = feedingThis(), lost = log.source.shared && !log.stopping && (mine ? !share.sharing() : log.paused);
+  if (lost) fixing = null;
+  if (asking) q('live-tools').hidden = true;
+  const pill = q('live');
+  pill.className = `pill ${lost ? 'warning' : newest ? 'danger' : ''}`;
+  pill.textContent = lost ? 'Paused' : newest ? 'LIVE' : 'Battle continues';
+  q('behind').textContent = `${Math.round(log.behind ?? 0)} s behind`;
+  q('live-stop').disabled = log.stopping;
+  q('live-stop').hidden = lost; // Finish says it
+  q('live-stop-text').textContent = log.stopping ? 'Stopping…' : 'Stop capture';
+  q('view').hidden = !mine || lost;
+  q('area').hidden = !mine || lost || !newest;
+
+  const last = replay?.steps[at].event;
+  const over = newest && last?.type === 'end';
+  if (!replay) q('turn').textContent = 'No battle yet';
+  else if (over) q('turn').textContent = `Game ${games[gameIndex].match?.game ?? gameIndex + 1} · ${last.draw ? 'draw' : last.winner === 'you' ? 'won' : last.winner === 'opp' ? 'lost' : 'over'}`;
+
+  // The picture, or the field. An earlier turn has only the field: the video is not kept.
+  const showsVideo = newest && (mine || !replay) && (view === 'video' || !replay || !!fixing);
+  for (const b of document.querySelectorAll('[data-view-as]')) b.setAttribute('aria-pressed', String((b.dataset.viewAs === 'video') === showsVideo));
+  $('[data-view-as="field"]').disabled = !replay;
+  q('picture').hidden = !showsVideo;
+  q('field-view').hidden = showsVideo;
+  if (showsVideo) {
+    const area = share.gameArea();
+    const what = lost || !mine ? (lost ? 'No picture' : log.picture ? `Reading ${log.source.name}` : `Waiting for a picture from ${log.source.name}…`) : null;
+    rebuild(q('picture'), what ?? `${shareCount} ${fixing ? 'fix' : JSON.stringify(area)}`, () => {
+      if (what) q('picture').replaceChildren(el('p', { className: 'no-picture', textContent: what }));
+      else if (fixing) areaEditor(q('picture'), share.view(), fixing.area ?? area, (next) => { fixing.area = next; });
+      else showArea(q('picture'), share.view(), area);
+    });
+  }
+
+  const say = (text, { warn = false, buttons = [] } = {}) => {
+    if (q('message').textContent !== text) q('message').textContent = text;
+    box.classList.toggle('warn', warn);
+    rebuild(actions, buttons.map(([label]) => label).join('|'), () => actions.replaceChildren(...buttons.map(([label, act, cls]) => button(label, act, cls))));
+  };
+  note.hidden = !(!newest && mine && !lost && view === 'video');
+  note.textContent = 'Earlier turns have no video';
+  if (log.stopping) say('Stopping. The last text is being read.');
+  else if (fixing) say('Is only the game in the box? Drag a corner to fix it.', { buttons: [['Done', endFixing, 'primary'], ['Cancel', () => { fixing = null; renderLive(); }]] });
+  else if (lost) say('Sharing ended. Your turn log is kept.', { warn: true, buttons: [['Share again', shareAgain, 'primary'], ['Finish', () => endCapture()]] });
+  else if (!replay && !log.picture) say('Waiting for a picture');
+  else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say('Nothing read yet. In a battle already? Check the box.', { warn: true, buttons: [['Check game area', startFixing]] });
+  else if (!replay) say('Waiting for a battle. Queue up, and the steps start by themselves.');
+  else if (over) say('Waiting for the next game');
+  else say(newest && last.type === 'turn' ? 'Choosing moves' : messageOf(replay.steps[at]));
+  if (!replay) {
+    q('field').replaceChildren(); q('bench').replaceChildren();
+    q('steps').replaceChildren(el('li', { className: 'empty-state', textContent: 'Steps appear here once a battle starts.' }));
+  }
+}
+
+let shareCount = 0; // which share the picture on the page is of
+share.onShareChange(() => { shareCount += 1; if (live()) renderLive(); });
+function startFixing() { fixing = { area: null }; renderLive(); }
+// Done without moving a corner leaves the area what it was, a guess or not.
+function endFixing() {
+  const { area } = fixing;
+  fixing = null;
+  if (area) { share.setGameArea(area); share.remember(log.source.profile); } else renderLive();
+}
+$('[data-area]').addEventListener('click', () => { if (fixing) { fixing = null; renderLive(); } else startFixing(); });
+for (const b of document.querySelectorAll('[data-view-as]')) {
+  b.addEventListener('click', () => { view = b.dataset.viewAs; fixing = null; if (view === 'video' && replay && !atNewest()) actions.live(); else if (replay) render(); else renderLive(); });
+}
+
+// The same capture goes on: its reader has been shown the last picture meanwhile.
+async function shareAgain() {
+  try {
+    if (!await share.pick()) return;
+    // The capture can end while the picker is open; then nothing takes the pictures.
+    if (!feedingThis()) { share.endShare(); return; }
+    const { width, height } = share.source();
+    share.refitGameArea(profiles.find((p) => p.name === log.source.profile)?.aspect ?? width / height);
+    log.paused = false;
+    renderLive();
+  } catch (e) { say(e.message); }
 }
 // Takes the newest state of a live capture: grown, unchanged or ended.
 function useLive(next) {
   const grew = !log || next.rev !== log.rev;
-  const was = replay && { game: gameIndex, event: replay.steps[at].event, at, following: atNewest() && !playing };
+  const was = replay && { game: gameIndex, event: replay.steps[at].event, at, following: atNewest() };
   log = next;
-  showLive();
+  if (!live() && share.feeding()) share.endShare(); // the reader is gone, so nothing takes the pictures
   if (log.state === 'failed') { $('[data-picker]').hidden = $('[data-replay]').hidden = true; say(log.message); return; }
   if (grew || !live()) {
     games = splitGames(log.events ?? []).filter((g) => g.events.length);
@@ -328,15 +457,13 @@ function useLive(next) {
       const g = !was || was.following ? games.length - 1 : Math.min(was.game, games.length - 1);
       // Reading on can add a step before the one shown, so that one is found again by its time and type.
       const same = was ? games[g].events.findIndex((e) => e.t === was.event.t && e.type === was.event.type && e.side === was.event.side && e.slot === was.event.slot) : -1;
-      showGame(g, !was || was.following ? games[g].events.length - 1 : same >= 0 ? same : was.at, { keepPlaying: live() });
+      showGame(g, !was || was.following ? games[g].events.length - 1 : same >= 0 ? same : was.at);
     }
   }
   if (live()) {
-    if (!games.length) {
-      $('[data-replay]').hidden = true;
-      $('[data-picker]').hidden = false;
-      $('[data-picker]').textContent = log.picture ? `Reading ${log.source.name}. The battle shows here with its first text.` : `Waiting for a picture from ${log.source.name}…`;
-    }
+    $('[data-replay]').hidden = false;
+    if (!games.length) document.title = `${log.title} · Battle · PokéCal Tracker`;
+    renderLive();
     liveTimer = setTimeout(watch, LIVE_POLL_MS);
     return;
   }
@@ -353,15 +480,35 @@ async function watch() {
   } catch (e) {
     say(e.message);
     // Deleted meanwhile: nothing more will come. Any other failure (the app restarting) is asked again.
-    if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; showLive(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-picker]').hidden = true; return; }
+    if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; share.endShare(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-replay]').hidden = true; return; }
     liveTimer = setTimeout(watch, LIVE_POLL_MS); }
 }
-$('[data-live-stop]').addEventListener('click', async () => {
+// Stopping ends the whole session, so it is asked about once. Leaving the page ends a shared window with it, so that
+// asks the same; a capture of a device goes on without the page.
+function ask(leaveTo = null) {
+  asking = { leaveTo };
+  renderLive();
+  $('[data-stop-no]').focus();
+}
+async function endCapture(leaveTo = null) {
+  asking = null;
   log.stopping = true;
-  showLive();
+  if (feedingThis()) share.endShare();
+  renderLive();
   try { await api(`/api/logs/${encodeURIComponent(log.id)}/stop`, { method: 'POST' }); } catch (e) { say(e.message); }
-  watch();
+  if (leaveTo) location.href = leaveTo; else watch();
+}
+$('[data-live-stop]').addEventListener('click', () => ask());
+$('[data-stop-no]').addEventListener('click', () => { asking = null; renderLive(); $('[data-live-stop]').focus(); });
+$('[data-stop-yes]').addEventListener('click', () => endCapture(asking?.leaveTo));
+document.addEventListener('click', (e) => {
+  const link = e.target.closest?.('a[href]');
+  if (!link || link.getAttribute('href').startsWith('#') || !feedingThis() || e.metaKey || e.ctrlKey || e.shiftKey || link.target) return;
+  e.preventDefault();
+  if (link.pathname !== location.pathname) ask(link.href); // the link to this very page has nowhere to go
 });
+window.addEventListener('beforeunload', (e) => { if (feedingThis()) e.preventDefault(); });
+window.addEventListener('pagehide', () => { if (feedingThis()) navigator.sendBeacon(`/api/logs/${encodeURIComponent(log.id)}/stop`); });
 
 async function start() {
   const id = params.get('id');

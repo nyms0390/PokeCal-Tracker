@@ -5,8 +5,8 @@ export const el = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c != null));
   return node;
 };
-const statusLine = $('[data-status]');
-export const say = (text) => { statusLine.textContent = text ?? ''; statusLine.hidden = !text; };
+// Looked up each time: Import can turn into the Battle page (battle.js), which has its own line.
+export const say = (text) => { const statusLine = $('[data-status]'); statusLine.textContent = text ?? ''; statusLine.hidden = !text; };
 
 export async function api(path, options) {
   const res = await fetch(path, options);

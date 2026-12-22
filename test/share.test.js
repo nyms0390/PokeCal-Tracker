@@ -1,0 +1,177 @@
+// Sharing a window from the browser as a live capture: the stream between the page and the reader (ui/frames.mjs), the
+// routes around it, and the guess for the game area (ui/public/game-area.js). The browser side was run by hand.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createServer, get as httpGet } from 'node:http';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from '../ui/server.mjs';
+import { createFeed } from '../ui/frames.mjs';
+import { defaultCaptures } from '../ui/captures.mjs';
+import { frames, FFMPEG } from '../reader/source.mjs';
+import { fitArea, litArea, moveCorner, nearestProfile } from '../ui/public/game-area.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const ocr = join(root, 'fixtures', 'live-1', 'ocr.jsonl');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, check, ms = 30000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await check(); if (v) return v; }
+  assert.fail(`timed out waiting for ${what}`);
+}
+// Not pictures, but they start as JPEGs do, which is all the app looks at.
+const picture = (text) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(text)]);
+
+// An app whose reader is a stand-in: `how` as in misbehaving-reader.mjs, or null for the saved match.
+async function app(how, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-share-'));
+  const asked = [];
+  const server = createApp({
+    sessionsDir: dir, ...options,
+    captures: { list: async () => { throw new Error('a shared window needs no device list'); }, args: (source, d) => { asked.push(source); return how ? [join(root, 'test', 'misbehaving-reader.mjs'), d, '--how', how] : ['--replay', ocr, d, '--speed', '40']; } },
+  });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    base, dir, asked,
+    get: async (id) => (await fetch(`${base}/api/logs/${id}`)).json(),
+    start: async (profile = 'player-zh') => (await fetch(`${base}/api/import/live`, { method: 'POST', body: JSON.stringify({ source: 'shared', profile }) })).json(),
+    frame: (id, body) => fetch(`${base}/api/logs/${id}/frame`, { method: 'POST', body }),
+    stop: async (id) => (await fetch(`${base}/api/logs/${id}/stop`, { method: 'POST' })).json(),
+    async close() { await server.stopJobs(); server.closeAllConnections(); await new Promise((res) => server.close(res)); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); },
+  };
+}
+
+test('a shared window is a live capture whose reader gets the pictures the page sends, the last one repeated', async () => {
+  const a = await app('silent');
+  try {
+    const { id, source } = await a.start();
+    assert.deepEqual(source, { kind: 'live', name: 'Shared window', shared: true, profile: 'player-zh' });
+    const { url } = a.asked[0];
+    assert.equal(url, `${a.base}/api/logs/${id}/frames`);
+    assert.deepEqual(defaultCaptures.args({ url }, 'out'), ['track', 'out', '--url', url]);
+
+    const res = await fetch(url);
+    assert.match(res.headers.get('content-type'), /^multipart\/x-mixed-replace;boundary=frame$/);
+    let got = '';
+    const reading = (async () => { for await (const chunk of res.body) got += Buffer.from(chunk).toString('latin1'); })();
+    const count = (name) => got.split(name).length - 1;
+    assert.equal((await a.frame(id, picture('first'))).status, 200);
+    await until('the first picture twice', () => count('first') >= 2);
+    await a.frame(id, picture('second'));
+    await until('the second picture', () => count('second') >= 1);
+    assert.match(got, /^--frame\r\nContent-Type: image\/jpeg\r\nContent-Length: 8\r\n\r\n\xff\xd8\xfffirst\r\n--frame/);
+    const firsts = count('first');
+    await until('the second picture again', () => count('second') >= 3);
+    assert.equal(count('first'), firsts);
+
+    // The stream ends with the capture, and nothing is taken afterwards.
+    await a.stop(id);
+    await reading;
+    assert.equal((await a.frame(id, picture('late'))).status, 409);
+    assert.equal((await fetch(url)).status, 409);
+  } finally { await a.close(); }
+});
+
+test('what is no picture, comes from another site, or reads the stream from a web page is refused', async () => {
+  const a = await app('silent');
+  try {
+    const { id } = await a.start();
+    assert.equal((await a.frame(id, 'hello')).status, 400);
+    assert.equal((await a.frame('nope', picture('x'))).status, 409);
+    assert.equal((await fetch(`${a.base}/api/logs/${id}/frame`, { method: 'POST', body: picture('x'), headers: { origin: 'https://example.com' } })).status, 403);
+    const status = await new Promise((res, rej) => { httpGet(`${a.base}/api/logs/${id}/frames`, { headers: { 'sec-fetch-site': 'cross-site' } }, (r) => { r.resume(); res(r.statusCode); }).on('error', rej); });
+    assert.equal(status, 403);
+    const res = await fetch(`${a.base}/api/import/live`, { method: 'POST', body: JSON.stringify({ source: 'shared', profile: 'nope' }) });
+    assert.equal(res.status, 400);
+    assert.equal(readdirSync(a.dir).length, 1);
+  } finally { await a.close(); }
+});
+
+test('a share that breaks off shows as paused and goes on in the same capture', async () => {
+  const a = await app(null, { sharePausedMs: 400 });
+  try {
+    const { id } = await a.start();
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    await until('the first turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    assert.equal((await a.get(id)).paused, false);
+    clearInterval(share);
+    await until('the pause', async () => (await a.get(id)).paused);
+    assert.equal((await a.get(id)).state, 'live');
+    await a.frame(id, picture('again'));
+    const s = await a.get(id);
+    assert.equal(s.paused, false);
+    assert.equal(s.state, 'live');
+  } finally { await a.close(); }
+});
+
+test('a share that never comes back ends the capture and keeps its log', async () => {
+  const a = await app(null, { shareGoneMs: 1500 });
+  try {
+    const { id } = await a.start();
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    await until('the first turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    clearInterval(share);
+    const s = await until('the end', async () => { const x = await a.get(id); return x.state !== 'live' && x; });
+    assert.equal(s.state, 'done');
+    assert.match(s.message, /no picture came from the shared window/);
+    assert.ok(s.events.some((e) => e.type === 'turn'));
+  } finally { await a.close(); }
+});
+
+test('the reader takes the stream as frames, through a break and a change of size', { skip: spawnSync(FFMPEG, ['-version']).status !== 0 && 'ffmpeg is not installed' }, async () => {
+  const jpeg = (color, size) => spawnSync(FFMPEG, ['-loglevel', 'error', '-f', 'lavfi', '-i', `color=${color}:s=${size}`, '-frames:v', '1', '-f', 'mjpeg', 'pipe:1']).stdout;
+  const red = jpeg('red', '320x180'), blue = jpeg('blue', '480x270');
+  const feed = createFeed();
+  const server = createServer((_req, res) => feed.attach(res));
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  try {
+    feed.push(red);
+    const seen = [], started = Date.now();
+    for await (const { data } of frames({ input: { url: `http://127.0.0.1:${server.address().port}/` }, fps: 4, width: 160, height: 90, realtime: true })) {
+      seen.push(data[0] > 150 && data[2] < 80 ? 'red' : data[2] > 150 && data[0] < 80 ? 'blue' : 'other');
+      if (seen.length === 8) feed.push(blue);
+      if (seen.at(-1) === 'blue' && seen.filter((c) => c === 'blue').length === 4) break;
+      assert.ok(seen.length < 40, `never turned blue: ${seen}`);
+    }
+    assert.ok(seen.filter((c) => c === 'red').length >= 8);
+    assert.ok(!seen.includes('other'), String(seen));
+    // About four a second: neither dropped nor piled up.
+    assert.ok(Date.now() - started > (seen.length / 4 - 1.5) * 1000);
+  } finally { feed.close(); server.closeAllConnections(); await new Promise((res) => server.close(res)); }
+});
+
+const near = (a, b) => { for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(a[k] - b[k]) < 0.005, `${k}: ${a[k]} is not ${b[k]}`); };
+test('the game area leaves out a title bar, black borders and the sides', () => {
+  const aspect = 16 / 9;
+  // A 1280x720 game under a 28 px title bar.
+  near(fitArea({ width: 1280, height: 748, aspect }), { x: 0, y: 28 / 748, w: 1, h: 720 / 748 });
+  // The game filling a 16:10 screen, black above and below.
+  const width = 160, height = 100, data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 5; y < 95; y++) for (let x = 0; x < width; x++) data[(y * width + x) * 4] = 200;
+  const lit = litArea({ data, width, height });
+  near(lit, { x: 0, y: 0.05, w: 1, h: 0.9 });
+  near(fitArea({ width: 1600, height: 1000, aspect, lit }), { x: 0, y: 0.05, w: 1, h: 0.9 });
+  // An iPad's shape in the middle of a wide picture.
+  near(fitArea({ width: 1920, height: 1080, aspect: 4 / 3 }), { x: 0.125, y: 0, w: 0.75, h: 1 });
+  // A dark scene says nothing about borders.
+  near(litArea({ data: new Uint8ClampedArray(width * height * 4), width, height }), { x: 0, y: 0, w: 1, h: 1 });
+});
+
+test('a corner moves alone and stays inside the picture, the box never closes', () => {
+  const area = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+  near(moveCorner(area, 'nw', 0.2, 0.3), { x: 0.2, y: 0.3, w: 0.7, h: 0.6 });
+  near(moveCorner(area, 'se', 2, 2), { x: 0.1, y: 0.1, w: 0.9, h: 0.9 });
+  near(moveCorner(area, 'ne', 0, 1), { x: 0.1, y: 0.8, w: 0.1, h: 0.1 });
+});
+
+test('the screen offered is the one of the nearest shape, the player\'s own view before a broadcast', async () => {
+  const a = await app('silent');
+  try {
+    const all = await (await fetch(`${a.base}/api/profiles`)).json();
+    assert.equal(nearestProfile(all, 1280 / 748).label, 'Switch, Traditional Chinese');
+    assert.equal(nearestProfile(all, 2360 / 1640).label, 'iPad, Traditional Chinese');
+  } finally { await a.close(); }
+});

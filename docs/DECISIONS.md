@@ -138,3 +138,15 @@ The owner: "Build the live capture in another thread". Built to the approved ske
 - A live capture runs until Stop, not until the first match ends as `npm run live` does, so one capture holds a ladder session.
 - Beside the sketch, the Live capture card also asks which screen the capture shows: a 16:9 player view is otherwise read as a broadcast.
 - Built in this step: the replay field as the live view. Not built: the game video in the page and the assist notes over it.
+
+## A window is shared from the browser, and live is watched on the Battle page (2026-12-22)
+
+The owner asked for live sources other than OBS, such as an app's window on the Mac, and whether every system needs its own picker. Told that the browser has one ("share your screen"), he said "Yes go ahead". He then asked for set-up and live view in one tab, for a UI/UX review of the mockup, and that Stop sit in the block with the game view. He found live under a tab named Replay weird, agreed to the name Battle, asked for an icon on Stop capture, and said "Build this way."
+
+- The browser's picker instead of a capture helper per system. The picture goes from the page to the app on the same computer and is not uploaded or saved.
+- The tab named Replay is now Battle: live while a capture runs, the replay afterwards. The Replay button beside a saved log keeps its name, and so do the file and its address (`replay.html`).
+- One tab, one capture: setting up in Import turns into the Battle page, and leaving it ends the capture after asking.
+- The live layout (no Play or speed, steps of every turn in one list, the delay shown only when it is long, Stop asks once) holds for captures of a device too, without the Video view.
+- Not in the mockups: Game area while live shows the box in place of the video, with Done and Cancel.
+- `profiles/*.json` have a `label`, the name the Game area step shows. The other lists still show the profile's name.
+- Live assist over the video is not built.
