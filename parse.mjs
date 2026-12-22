@@ -1080,9 +1080,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
 
   // Plates that came up during a turn (readers with `hpDuringTurn`): "side:species" -> its settled values in order,
-  // [{ v, t0: when the number left the value before, t }]. The plate goes by its name, not its place: the game can show
-  // a lone plate in the other slot. A value is settled when two samples in a row show it and the number then
-  // does not run on the same way; a number seen once is one passing by.
+  // [{ v, t0: when the number left the value before, t, path: the values it passed on its way, turn }]. The plate goes
+  // by its name, not its place: the game can show a lone plate in the other slot. A value is settled when two samples
+  // in a row show it and the number then does not run on the same way; a number seen once is one passing by, or, where
+  // the number turned round, possibly the low between a hit and a heal (`turn`).
   const settled = {};
   {
     const reads = {};
@@ -1101,24 +1102,35 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         if (last && last.v === r.v && r.t - last.t <= 1) { last.t = r.t; last.n++; } else runs.push({ v: r.v, t0: r.t, t: r.t, n: 1 });
       }
       settled[k] = [];
-      let moving = null; // when the number began to move
+      let path = [], from = null; // the values passed since the last settled one, and when they began
       runs.forEach((r, i) => {
         const before = runs[i - 1], after = runs[i + 1];
-        if (!before || r.t0 - before.t > 1) moving = null;
-        const runsOn = after && after.t0 - r.t <= 0.5 && before && r.t0 - before.t <= 0.5 && Math.sign(after.v - r.v) === Math.sign(r.v - before.v);
-        if (r.n < 2 || (r.n === 2 && runsOn)) { moving ??= r.t0; return; }
-        settled[k].push({ v: r.v, t0: moving ?? r.t0, t: r.t });
-        moving = null;
+        if (!before || r.t0 - before.t > 1) { path = []; from = null; }
+        const close = before && after && r.t0 - before.t <= 0.5 && after.t0 - r.t <= 0.5;
+        const on = close ? Math.sign(after.v - r.v) * Math.sign(r.v - before.v) : 0; // 1: runs on, -1: turns round
+        const passing = r.n < 2 || (r.n === 2 && on > 0);
+        if (passing && !(on < 0 && path.length)) { from ??= r.t0; path.push(r.v); return; }
+        settled[k].push({ v: r.v, t0: from ?? r.t0, t: r.t, path, turn: passing });
+        path = []; from = null;
       });
     }
   }
-  // The changes among a Pokémon's settled values from `t0` to `t1`, starting at `start`.
-  function stepsOf(k, start, t0, t1) {
+  const isHeal = (e) => ['heal', 'terrain'].includes(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? ''));
+  // The changes among a Pokémon's settled values from `t0` to `t1`, starting at `start`: { from, to, up, t }. A number seen
+  // rising to a value below the last one known (or falling to one above it) was not read after the change before:
+  // that one is listed too, with its end unknown (`to: null`).
+  function stepsOf(k, start, t0, t1, mine) {
     const steps = [];
     let v = start;
+    const lineNear = (up, t) => mine.some((e) => isHeal(e) === up && Math.abs(e.t - t) <= 4);
     for (const s of settled[k] ?? []) {
       if (s.t0 < t0 || s.t0 >= t1) continue;
-      if (s.v !== v) steps.push({ from: v, to: s.v, t: s.t0 });
+      if (s.turn && !lineNear(s.v < s.path[0], s.t)) continue; // a misread digit turns round as well: the line decides
+      const ups = s.path.map((x, i) => Math.sign((s.path[i + 1] ?? s.v) - x));
+      const way = ups.length && ups.every((u) => u === ups[0]) ? ups[0] : 0;
+      const missed = v != null && way && way !== Math.sign(s.v - v) && (s.path.length > 1 || lineNear(way > 0, s.t0));
+      if (missed) steps.push({ from: v, to: null, up: way < 0, t: s.t0 }, { from: null, to: s.v, up: way > 0, t: s.t0 });
+      else if (s.v !== v) steps.push({ from: v, to: s.v, up: v == null ? null : s.v > v, t: s.t0 });
       v = s.v;
     }
     return steps;
@@ -1126,12 +1138,11 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // Pairs a Pokémon's HP changes with its HP events, both in order: an event takes the change that starts nearest to
   // when its own would (a move's number runs down before its result line, other lines come as it moves) and goes the
   // right way. Returns event -> change; what has no partner is left out.
-  const HEALS = new Set(['heal', 'terrain']);
   function pairSteps(mine, steps) {
     const REACH = 8;
     const cost = (e, s) => {
-      const heals = HEALS.has(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? ''));
-      if (e.effect === 'immune' || (s.from != null && (s.to > s.from) !== heals)) return Infinity;
+      if (e.effect === 'immune' || (s.up != null && s.up !== isHeal(e))) return Infinity;
+      if (s.to == null) return e.t <= s.t + 2 ? REACH / 2 : Infinity;
       if (e.to != null && e.to !== s.to) return Infinity;
       const due = e.cause !== 'move' ? e.t : e.src === 'inferred' ? e.t + 2 : e.t - 2;
       const d = Math.abs(s.t - due);
@@ -1236,6 +1247,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       }
     });
     inTurn.sort((x, y) => x.t - y.t);
+    // A bare "A critical hit!" names nobody. Where the plates were read it goes to the foe of the last attack whose
+    // number ran down between that attack and the line, and stands for the KO of the faint line that follows.
+    for (const crit of inTurn.filter((e) => e.type === 'hp' && e.crit && !e.side)) {
+      const mv = turnMoves.filter((e) => e.t <= crit.t).at(-1);
+      const drop = (m) => (settled[`${m.side}:${m.species}`] ?? []).filter((s) => s.path[0] > s.v && s.t0 >= mv.t && s.t0 <= crit.t).at(-1)?.t0 ?? null;
+      const m = mv && mons.filter((x) => x.side !== mv.side && x.slot && x.t0 <= crit.t && drop(x) != null).sort((x, y) => drop(y) - drop(x))[0];
+      if (!m) continue;
+      Object.assign(crit, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
+      addTarget(m.side, m.slot, mv);
+      const next = turnMoves.find((e) => e.t > crit.t)?.t ?? tEnd;
+      const ko = inTurn.find((e) => e.type === 'hp' && e.cause === 'move' && !e.effect && e.to === 0 && e.t > crit.t && e.t < next && e.side === m.side && base0(e.species) === m.species);
+      if (ko) {
+        crit.to = 0;
+        for (const list of [events, inTurn]) list.splice(list.indexOf(ko), 1);
+      }
+    }
     // A single-target attack with no result line: the one foe whose HP dropped with nothing else to explain it.
     const hitterFor = (m, tStop) => {
       const c = turnMoves.filter((e) => e.side !== m.side && e.slot && !e.targets.length && e.t >= m.t0 && e.t < tStop
@@ -1253,10 +1280,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const k = `${m.side}:${m.species}`;
       if (end != null) lastKnown[k] = end; else if (out && !mine.length && m.start != null) lastKnown[k] = m.start;
       // An unattributed crit ("擊中了要害！" after a move with no named target) goes to the one mon that lost HP.
-      const steps = stepsOf(k, m.start, m.t0, Math.min(tStop, tOver));
+      // A recording that starts mid-game: a Pokémon not seen before had lost HP already if its plate comes up standing
+      // still below the 100% it would start with.
+      const firstSeen = game?.partial && m.fresh && settled[k]?.find((s) => s.t0 >= m.t0 && s.t0 < Math.min(tStop, tOver));
+      if (firstSeen && !firstSeen.path.length) m.start = firstSeen.v;
+      const steps = stepsOf(k, m.start, m.t0, Math.min(tStop, tOver), mine);
       const seen = end ?? steps.at(-1)?.to ?? null;
       const orphan = after.find((e) => e.type === 'hp' && e.crit && !e.side);
-      if (orphan && seen != null && m.start != null && seen < m.start && !mine.some((e) => e.cause === 'move')) {
+      const ownSide = orphan && Object.keys(settled).length && orphan.attacker?.startsWith(`${m.side}.`);
+      if (orphan && !ownSide && seen != null && m.start != null && seen < m.start && !mine.some((e) => e.cause === 'move')) {
         Object.assign(orphan, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
         const mv = inTurn.find((e) => e.type === 'move' && `${e.side}.${e.slot}` === orphan.attacker);
         if (mv && !mv.targets.includes(`${m.side}.${m.slot}`)) mv.targets.push(`${m.side}.${m.slot}`);
@@ -1265,20 +1297,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       // The changes the plates showed during the turn, each with its event. One without an event is a hit that printed
       // nothing: the attack before it did it, unless that attack had another target.
       const pairs = pairSteps(mine, steps);
-      const read = new Map([...pairs].map(([e, s]) => [e, s.to]));
+      const read = new Map([...pairs].filter(([, s]) => s.to != null).map(([e, s]) => [e, s.to]));
       const eventOf = new Map([...pairs].map(([e, s]) => [s, e]));
+      const moveAt = (s) => turnMoves.filter((e) => e.t <= s.t).at(-1);
+      // The hits of a multi-hit move are one change: drops in a row under one attack join the one that has its event.
+      const join = (s, o) => {
+        const e = o && eventOf.get(o);
+        if (s.up !== false || o?.up !== false || s.to == null || o.to == null || e?.cause !== 'move' || moveAt(s) !== moveAt(o)) return false;
+        read.set(e, Math.min(read.get(e), s.to));
+        eventOf.set(s, e);
+        return true;
+      };
+      for (let j = steps.length - 2; j >= 0; j--) if (!eventOf.has(steps[j])) join(steps[j], steps[j + 1]);
       steps.forEach((s, j) => {
-        if (eventOf.has(s)) return;
-        const hurt = s.from != null && s.to < s.from;
-        const mv = turnMoves.filter((e) => e.t <= s.t).at(-1);
-        // The hits of a multi-hit move, with one result line: one change.
-        const near = [steps[j - 1], steps[j + 1]].find((o) => o && o.to < o.from && eventOf.get(o)?.cause === 'move' && turnMoves.filter((e) => e.t <= o.t).at(-1) === mv);
-        if (hurt && near) {
-          const e = eventOf.get(near);
-          read.set(e, Math.min(read.get(e), s.to));
-          eventOf.set(s, e);
-          return;
-        }
+        if (eventOf.has(s) || join(s, steps[j - 1])) return;
+        const hurt = s.up === false;
+        const mv = moveAt(s);
         const me = `${m.side}.${m.slot}`;
         const by = hurt && mv && s.t - mv.t <= 8 && mv.side !== m.side && mv.slot && !mv.targets.some((x) => x !== me)
           && SINGLE_TARGET.has(mv.tgt) && MOVE_DATA.get(mv.move)?.category !== 'Status' ? mv : null;
@@ -1289,7 +1323,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           side: m.side, slot: m.slot, species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
         emit(hit);
         mine.splice(at < 0 ? mine.length : at, 0, hit);
-        read.set(hit, s.to);
+        if (s.to != null) read.set(hit, s.to);
         eventOf.set(s, hit);
       });
       // A knocked-out Pokémon's last number can be missed or misread by one.
@@ -1330,8 +1364,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (part.length) solve(part, m, v, end);
       else if (end != null && end !== v) {
         const last = mine.at(-1);
-        // The number was still running when the plate went away: the choose screen has where it stopped.
-        if (Math.abs(end - v) <= 2 && last.from != null && Math.sign(end - v) === Math.sign(v - last.from)) last.to = end;
+        const way = Math.sign(v - last.from);
+        // The number was still running when the plate went away, or the plate was misread (a hit that stops above what it
+        // read, with no heal after it): the choose screen has where it stopped.
+        if (last.from != null && ((Math.abs(end - v) <= 2 && Math.sign(end - v) === way) || (way < 0 && end > v && end < last.from))) last.to = end;
         else emit({ type: 'hp', t: tEnd - 0.01, src: 'ocr', conf: 'unsure', raw: 'choose-screen diff', side: m.side, slot: m.slot,
           species: curName(m.side, m.species), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
       }
@@ -1409,6 +1445,7 @@ function winScreens(frames) {
   const ts = frames.filter((f) => lines(f, 'result').some((l) => /^W.?N/.test(l.text.trim()))).map((f) => f.t);
   return ts.filter((t, i) => ts[i + 1] - t <= 1 && !(t - ts[i - 1] <= 5));
 }
+const PLATES = ['you_left', 'you_right', 'opp_left', 'opp_right'];
 const TEAM_SIZE = 4, IDLE = 60, PAIR = 15;
 function splitGames(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
@@ -1457,7 +1494,10 @@ function splitGames(frames) {
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
-    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
+    // A plate can come up seconds after its message (over 5 s after some attacks) and then has to settle.
+    const lastPlate = lastMsg && frames.filter((f) => f.t <= lastMsg.last + 8 && !f.choose && PLATES.some((p) => lines(f, `${p}_hp`).length)).at(-1);
+    const quiet = lastMsg && Math.max(lastMsg.last, lastPlate?.t ?? 0) + 3;
+    const to = Math.min(g.end ? g.end.last + 1 : quiet ?? Infinity, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
   });

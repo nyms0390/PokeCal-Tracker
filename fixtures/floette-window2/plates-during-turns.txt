@@ -1,0 +1,93 @@
+# HP plates that came up between choose screens in the Gdańsk broadcast (window2.ts), as the reader's plate boxes and
+# recogniser read them at 4 samples a second on 2026-12-22, clipped names and highlight replays (after 1475) included.
+# start second, place (you/opp left/right), name as read, then HP % per sample; 60x27 is 27 samples in a row.
+24.75 yr eroa 48
+25 yr Incineroar 48x15
+37.75 yl Floette 100 87 71 60x27
+46.25 or Glimmora 91 87 84 82x3
+59 yl te 60
+59.25 yl Floette 57 53 48x4
+61.25 yr eroar 48
+61.5 yr Incineroar 45 40 36 35x3
+107.5 yr Rillaboom 100x16
+122.25 yl Floette 42 31 17 15x29
+126 or Glimmora 82 78 75 72x3
+134.75 or Glimmora 72 74 76 78x3
+138.25 yl Floette 15 16 19 21 22x2
+142.5 yl Floette 20 15 10 9x3
+144.5 yr boom 00
+144.75 yr Rillaboom 97 92 87x4
+189.75 or Glimmora 77 74 71x20
+200 yl Floette 8 4 1 0x9
+208.25 or Glimmora 71 72 74 75 76x2
+211.75 yr Rillaboom 87 88 90 92 93x2
+213.25 yr ma 3
+216 yr Rillaboom 92 87 83 81x3
+510 or Glimmora 100 97 95 94x22
+566 yr Incineroar 98 88 77 71x17
+572.75 yr Incineroar 71 56 27 1 0x15
+581.25 or Glimmora 94 90 86 84x3
+587.25 ol Whimsicott 100 69 33 14x16
+587.25 or Glimmora 84 70 53 45x16
+651.75 yl Floette 94 73 49 42x27
+660.25 or Glimmora 45 43 39 36x3
+666 ol Indeedee 100 64 29 2x16
+666 or Glimmora 36 23 10 0x16
+674.5 yl Floette 42 38 34 30x3
+723.5 yl Floette 30
+723.5 yr Sneasler 100
+723.5 ol Indeedee 2
+723.5 or Floette 100
+748.75 yl Floette 29 23 18 16x6
+748.75 yr Rillaboom 98 84 72 67x6
+751 yl R 5
+753.5 yl Floette 16 9 3 0x8
+753.5 yr Rillaboom 67 45 26 15x8
+759.5 ol Indeedee 2 3 5 7 8x2
+763 yr - 15
+763.25 yr Rillaboom 15 18 20 21x3
+797.25 yl Sneasler 100
+797.25 yr Rillaboom 21
+797.25 ol Indeedee 8
+797.25 or Floette 100
+808.75 ol Indeedee 8 5 2 0x7
+814.5 yr Rillaboom 21 23 26 27x3
+865.25 or Floette 94 53 17 0x15
+873 ol Whimsicott 14 17 19 20x3
+876.5 yr Rillaboom 27 29 31 33x3
+890 yr m 3
+891.5 ol Whimsicott 20 12 5 0x15
+1083.25 yl Sneasler 100 78 52 30 29x8
+1083.25 yr Incineroar 100 88 75 64x9
+1088 or Floette 100 58 23 0x15
+1120.5 yl Sneasler 29 31 33 35x3
+1191 yr Rillaboom 100 85 61 43 42x7
+1195.75 ol Glimmora 100 74 33 2 0x26
+1241.25 yl Incineroar 64 57 50 45x15 51 60 68 69x2
+1254 yr Sneasler 35 27 13 0x16
+1264.75 or - 100
+1265 or Indeedee 85 46 12 5x19
+1268 yl Incineroar 69 62 53 48x3
+1293.5 or Indeedee 4 2 0x8
+1303 yr Rillaboom 42 34 23 12x10
+1312 ol Whimsicott 100 87 63 42 41x35 44 46 47x3
+1318.75 yl Incineroar 48 44 38 33x3
+1325 yr Rillaboom 12 14 16 18x3
+1328.5 yl Incineroar 33 35 37 39x3
+1345.75 yr Rillaboom 15 8 2 0x9
+1354.5 ol Whimsicott 47 34 18 1 0x18
+1475.5 or Glimmora 100 96 93 91x7
+1481 yl Floette 9 6 3 0
+1482.75 yr Incineroar 71 45 16 0x3
+1486.75 ol Indeedee 94 59 19 2x2
+1486.75 or Glimmora 34 21 6 0x2
+1490.75 yl Floette 15 8 2 0
+1490.75 yr Rillaboom 64 42 24 15
+1494.25 ol Indeedee 8 5 2 0
+1497.25 or Floette 100 64 23 0x3
+1503 or Floette 100 69 25 0x2
+1509.75 ol Glimmora 100 79 38 2 0
+1514.75 yr Sneasler 29 17 4 0
+1516.5 or Indeedee 5 3 1 0x3
+1519 yr Rillaboom 18 12 5 0x2
+1522 ol Whimsicott 37 20 1 0
