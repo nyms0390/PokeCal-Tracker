@@ -118,16 +118,10 @@ The owner: "Broadcast sheet completed, now self team sheet on ladder. Can I open
 The owner asked for a workflow that, when a PR is opened, synchronized or reopened, sends a mail from his Gmail account to Muse's mailbox to trigger its review, using Python's `smtplib`.
 
 - `.github/workflows/muse-review-mail.yml` signs in to Gmail with an app password kept in the repository secret `GMAIL_APP_PASSWORD`. Without the secret the check fails and says so, so a missing mail is noticed.
+- Changed the same day to run only from main. A review comment pointed out that `pull_request` runs the workflow file from the PR's branch with the Gmail app password, which opens the whole mailbox, not only sending. The owner: "Okay switch it." The trigger is now `pull_request_target`, so the file on main always runs, a change to the mail takes effect once merged, and PRs that conflict with main are mailed too (the last point below described the first version). Not covered: someone who can push a branch could add a workflow, or give this one another trigger, and read the secret. Closing that needs the secret in a GitHub environment limited to main, which a private repository gets only on a paid plan.
 - Drafts are mailed too, since PRs here open as drafts. Every push sends another mail.
 - Not mailed: PRs from forks or Dependabot (GitHub gives those runs no secrets), and pushes to a PR that conflicts with its base (GitHub does not start `pull_request` workflows for those).
 
-## The Muse mail workflow runs only from main (2026-12-22)
-
-A review comment pointed out that `pull_request` runs the workflow file from the PR's branch with the Gmail app password, which opens the whole mailbox, not only sending. The owner: "Okay switch it."
-
-- The trigger is `pull_request_target`, so the file on main always runs. The job uses nothing from the PR but its event data. A change to the mail takes effect once merged.
-- PRs that conflict with main are now mailed too. PRs from forks and Dependabot are still not mailed.
-- Not covered: someone who can push a branch could add a workflow, or give this one another trigger, and read the secret. Closing that needs the secret in a GitHub environment limited to main, which a private repository gets only on a paid plan.
 
 ## A YouTube link as an Import source, and your team in Replay (2026-12-22)
 
