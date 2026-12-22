@@ -37,3 +37,12 @@ test('a choose screen with its plates read starts a turn, also when no battle te
   assert.deepEqual(turns(parse([msg(0.5, ''), choose(3), choose(3.25, PLATES), choose(3.5, PLATES), msg(9, '愛管侍使出了看我嘛！')])), [3]);
   assert.deepEqual(turns(parse([msg(0.5, ''), choose(3), choose(3.25, PLATES), choose(3.5, PLATES)])), [3]);
 });
+
+test('an HP read without its slash or percent sign still shows a battle, and a menu number does not', () => {
+  const plates = (hp) => ({ ...PLATES, opp_left_hp: '', opp_right_hp: '', you_left_hp: '', you_right_hp: '', ...hp });
+  const first = (hp) => turns(parse([msg(0.5, ''), choose(3), choose(3.25, plates(hp)), choose(3.5, plates(hp))]));
+  // The slash comes back as a digit, as a letter, or not at all; a hurt Pokémon has no equal halves to go by.
+  for (const own of ['1777177', '177n77', '177177', '1207177']) assert.deepEqual(first({ you_left_hp: own }), [3], own);
+  assert.deepEqual(first({ opp_left_hp: '100' }), [3]);
+  for (const other of ['49,400VP', '3', 'No.12']) assert.deepEqual(first({ opp_left_hp: other }), [], other);
+});

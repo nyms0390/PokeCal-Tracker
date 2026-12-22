@@ -305,7 +305,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const isBattle = (s) => TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves);
     const firstBattle = Math.min(sendOut?.t ?? Infinity, sentences.find(isBattle)?.t ?? Infinity);
     const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
-    const hpRead = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => /\d\s*[/%]/.test(l.text)))).map((f) => f.t);
+    // The "/" or "%" is often misread, as a digit or a letter, or lost: then two digits with at most one letter are HP.
+    const readsAsHp = (text) => /\d\s*[/%]/.test(text) || ((text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1);
+    const hpRead = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => readsAsHp(l.text)))).map((f) => f.t);
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
       if (!game?.partial && sendOut && f.t < sendOut.t) continue;
