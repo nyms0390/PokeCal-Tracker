@@ -1,0 +1,58 @@
+name: Muse review mail
+
+# Mails Muse from the owner's Gmail when a pull request is opened, reopened or gets new commits; the mail starts Muse's
+# review. Needs the repository secret GMAIL_APP_PASSWORD: a Google app password for nyms0390@gmail.com
+# (https://myaccount.google.com/apppasswords), not the account's own password.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# Nothing is checked out and the GitHub token is not used.
+permissions: {}
+
+jobs:
+  mail:
+    name: Mail Muse
+    # GitHub gives no secrets to runs from forks or Dependabot, so those could only fail.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the mail
+        shell: python
+        env:
+          MAIL_FROM: nyms0390@gmail.com
+          MAIL_TO: nyms@muse.ai
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          import json, os, smtplib, ssl, sys
+          from email.message import EmailMessage
+
+          password = os.environ["GMAIL_APP_PASSWORD"]
+          if not password:
+              sys.exit("::error::The repository secret GMAIL_APP_PASSWORD is not set, so Muse was not mailed.")
+
+          # The title and branch are read from the event file, never pasted into this script by the workflow.
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              event = json.load(f)
+          pr, repo = event["pull_request"], event["repository"]["full_name"]
+
+          mail = EmailMessage()
+          mail["From"] = os.environ["MAIL_FROM"]
+          mail["To"] = os.environ["MAIL_TO"]
+          mail["Subject"] = f"Review {repo} PR #{pr['number']}: {pr['title']}"
+          mail.set_content(
+              f"Please review this pull request.\n\n"
+              f"Repository: {repo}\n"
+              f"Pull request: {pr['html_url']}\n"
+              f"Title: {pr['title']}\n"
+              f"Event: {event['action']}\n"
+              f"Draft: {'yes' if pr['draft'] else 'no'}\n"
+              f"Branch: {pr['head']['ref']} into {pr['base']['ref']}\n"
+              f"Commit: {pr['head']['sha']}\n"
+          )
+
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, context=ssl.create_default_context()) as smtp:
+              smtp.login(mail["From"], password)
+              smtp.send_message(mail)
+          print(f"Mailed {mail['To']} about PR #{pr['number']} ({event['action']}, {pr['head']['sha'][:7]}).")
