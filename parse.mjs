@@ -31,6 +31,14 @@ const CJK = /[㐀-鿿]/g;
 const cjkCount = (s) => (s.match(CJK) ?? []).length;
 const letters = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
 const lines = (f, region) => f.regions[region] ?? [];
+// The "/" or "%" is often misread, as a digit or a letter, or lost: then two digits with at most one letter are HP.
+const readsAsHp = (text) => /\d\s*[/%]/.test(text) || ((text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1);
+// The choose frames of screens with HP read on their plates; a menu taken for the choose screen has none.
+const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
+function framesWithHp(chooseFrames) {
+  const read = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => readsAsHp(l.text)))).map((f) => f.t);
+  return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
+}
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
 // "Attack, Defense and Speed" / "攻擊、防禦" / "攻擊防禦" (no separator) -> the stat names.
@@ -304,14 +312,11 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     // started in the menus, and one of those can look like the choose screen too.
     const isBattle = (s) => TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves);
     const firstBattle = Math.min(sendOut?.t ?? Infinity, sentences.find(isBattle)?.t ?? Infinity);
-    const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
-    // The "/" or "%" is often misread, as a digit or a letter, or lost: then two digits with at most one letter are HP.
-    const readsAsHp = (text) => /\d\s*[/%]/.test(text) || ((text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1);
-    const hpRead = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => readsAsHp(l.text)))).map((f) => f.t);
+    const withHp = new Set(framesWithHp(chooseFrames));
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
       if (!game?.partial && sendOut && f.t < sendOut.t) continue;
-      if (f.t < firstBattle && !hpRead.some((t) => t >= f.t && t - f.t <= RUN_GAP_S)) continue;
+      if (f.t < firstBattle && !withHp.has(f)) continue;
       const msgsBetween = sentences.filter((s) => s.t > lastChoose && s.t < f.t && isBattle(s));
       if (!turns.length || msgsBetween.length) turns.push({ n: turns.length + 1, t: f.t, frames: [] });
       turns.at(-1).frames.push(f);
@@ -345,9 +350,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const clear = raw.match(CLEAR_HP);
       if (clear && +clear[1] < +clear[2]) return null; // hurt: "77/177" is no full 77
       // full-HP read: A sep A (sep read as a digit) or A/A
-      if (groups.length === 2 && groups[1].endsWith(groups[0])) return { cur: +groups[0], max: +groups[0], learned: true };
+      if (groups.length === 2 && groups[1].endsWith(groups[0]) && groups[1].length <= groups[0].length + 1) return { cur: +groups[0], max: +groups[0], learned: true };
       const n = digits.length;
-      if (n % 2 === 1 && n >= 5) {
+      if (groups.length !== 2 && n % 2 === 1 && n >= 5) {
         const k = (n - 1) / 2;
         if (digits.slice(0, k) === digits.slice(k + 1)) return { cur: +digits.slice(0, k), max: +digits.slice(k + 1), learned: true };
       }
@@ -1331,7 +1336,11 @@ function splitGames(frames) {
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
-    const to = Math.min(g.end ? g.end.last + 1 : lastMsg ? lastMsg.last + 3 : Infinity, games[i + 1]?.from ?? Infinity);
+    // In the last game the choose screens after that message count too, once their HP is read: live, it is the game being played, and its
+    // newest turn would otherwise wait for the next message.
+    let last = lastMsg?.last ?? Infinity;
+    if (i === games.length - 1) for (const { t: c } of framesWithHp(frames.filter((f) => f.choose))) if (c > last && c - last < IDLE) last = c;
+    const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
   });

@@ -68,6 +68,23 @@ test('a maximum learned from a hurt Pokémon invents no hit, and a later full re
   // One read of 77/177 (77 is also the end of 177) is no full HP: it neither replaces the maximum nor gives one.
   const tail = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), choose(20), choose(20.25, { ...PLATES, you_left_hp: '77/177' })]);
   assert.deepEqual(tail.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 77, max: 177 });
+  for (const raw of ['77 7177', '7 7177']) {
+    const noisy = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: raw }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '60/177' })]);
+    assert.deepEqual(noisy.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 60, max: 177 }, raw);
+  }
   assert.equal(parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, undefined);
   assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 77, max: 177 });
+});
+
+test('live, a turn is there as soon as its choose screen is, not only after the next battle message', () => {
+  const at = (t) => [0, 0.25, 0.5].map((d) => choose(t + d, PLATES));
+  const start = [msg(0.5, ''), msg(2, 'H派出了烈咬陸鯊和仆刀將軍！'), msg(5, '上吧！愛管侍和雷吉鐸拉戈！'), msg(9, '對手的烈咬陸鯊使出了守住！'), ...at(17), msg(30, '對手的烈咬陸鯊使出了守住！')];
+  // The log as it stands just after the second choose screen, 10 s after the last message.
+  const now = parse([...start, ...at(40)]).filter((e) => e.type === 'turn');
+  assert.deepEqual(now.map((e) => [e.t, e.active.you.left.hp]), [[17, { cur: 177, max: 177 }], [40, { cur: 177, max: 177 }]]);
+  // Without HP on its plates it may be a menu after a battle whose result line was missed.
+  const menu = [0, 0.25, 0.5].map((d) => choose(40 + d, EMPTY));
+  assert.deepEqual(turns(parse([...start, ...menu])), [17]);
+  // A screen a minute or more after the last sign of the battle isn't part of it.
+  assert.deepEqual(turns(parse([...start, ...at(95)])), [17]);
 });
