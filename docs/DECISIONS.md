@@ -112,6 +112,14 @@ The owner: "Broadcast sheet completed, now self team sheet on ladder. Can I open
 - The tabs are found by their absolute colours, measured on one video. A capture that shifts colours (brightness, saturation or hue) finds no tab, so the sheet is silently not read; nothing is read wrongly.
 - Measured on one video's two tabs (Fiske's team, 1280×720): all six sets with exact stat points from the stills, and from a video made of them at 1280×720 and 1920×1080 (at 960×540 one encoding gave the same paste, another lost one ability and with it that set's stat points). Not measured: a real recording or live capture of the owner's, the iPad screen (needs frames), and nicknames (team select lists your six in the sheet's order, which could name them; not built).
 
+## Opening or pushing to a pull request mails Muse for a review (2026-12-22)
+
+The owner asked for a workflow that, when a PR is opened, synchronized or reopened, sends a mail from his Gmail account to Muse's mailbox to trigger its review, using Python's `smtplib`.
+
+- `.github/workflows/muse-review-mail.yml` signs in to Gmail with an app password kept in the repository secret `GMAIL_APP_PASSWORD`. Without the secret the check fails and says so, so a missing mail is noticed.
+- Drafts are mailed too, since PRs here open as drafts. Every push sends another mail.
+- Not mailed: PRs from forks or Dependabot (GitHub gives those runs no secrets), and pushes to a PR that conflicts with its base (GitHub does not start `pull_request` workflows for those).
+
 
 ## A YouTube link as an Import source, and your team in Replay (2026-12-22)
 
