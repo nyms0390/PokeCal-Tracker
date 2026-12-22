@@ -112,3 +112,11 @@ The owner: "Broadcast sheet completed, now self team sheet on ladder. Can I open
 - The tabs are found by their absolute colours, measured on one video. A capture that shifts colours (brightness, saturation or hue) finds no tab, so the sheet is silently not read; nothing is read wrongly.
 - Measured on one video's two tabs (Fiske's team, 1280×720): all six sets with exact stat points from the stills, and from a video made of them at 1280×720 and 1920×1080 (at 960×540 one encoding gave the same paste, another lost one ability and with it that set's stat points). Not measured: a real recording or live capture of the owner's, the iPad screen (needs frames), and nicknames (team select lists your six in the sheet's order, which could name them; not built).
 
+
+## Live capture starts from Import and is watched in Replay (2026-12-22)
+
+The owner: "Build the live capture in another thread". Built to the approved sketch (2026-12-20): a Device choice and Start live on Import, Replay in live mode, Stop.
+
+- A live capture runs until Stop, not until the first match ends as `npm run live` does, so one capture holds a ladder session.
+- Beside the sketch, the Live capture card also asks which screen the capture shows: a 16:9 player view is otherwise read as a broadcast.
+- Built in this step: the replay field as the live view. Not built: the game video in the page and the assist notes over it.

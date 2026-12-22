@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
-import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
+import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
 import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
@@ -81,8 +81,11 @@ function nonBlackBox(f) {
 }
 function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const a = inputArgs(inp);
-  const r = spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 });
+  const open = () => { const a = inputArgs(inp); return spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 }); };
+  let r = open();
+  // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
+  const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
+  if (rate) { inp.options = ['-framerate', String(rate)]; r = open(); }
   const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
   if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
   return { width: w, height: h };
@@ -218,6 +221,7 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
 if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - programStart))).unref();
 
 const loopStart = performance.now();
+let failure = null;
 const src = frames({ input, fps, width, height, realtime: live, onProcess: (p) => { ffProc = p; } });
 try {
   for await (const f0 of src) {
@@ -311,8 +315,10 @@ try {
     idx++;
   }
 } catch (e) {
-  if (!stopping) { log(`track: ${e.message}`); process.exitCode = 1; }
+  if (!stopping) { failure = e.message; process.exitCode = 1; }
 }
+// A device or screen has no end of its own: one that stopped sending pictures was unplugged or closed.
+if (live && !input.file && !stopping && !failure) { failure = 'the capture stopped sending pictures'; process.exitCode = 1; }
 await flush(true);
 // A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
 out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
@@ -322,5 +328,6 @@ const cpuS = (cpu.user + cpu.system) / 1e6;
 log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).toFixed(1)} per s), ${stats.choose} choose; ${stats.reads} reads, ${stats.lines} lines; `
   + `gates ${(stats.gateMs / 1000).toFixed(1)} s, ${iconLibrary ? `${stats.icons} icons in ${(stats.iconMs / 1000).toFixed(1)} s, ` : ''}OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
+if (failure) log(`track: ${failure}`); // last, so whoever shows the end of stderr shows the reason
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
 await rec?.release();

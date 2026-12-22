@@ -100,6 +100,10 @@ function mark(selector, current, ariaCurrent) {
   }
 }
 
+// Live: the log is still growing. The page stays on the newest step while it is on it; stepping back leaves it
+// there until the end is reached again.
+const live = () => log?.state === 'live';
+const atEnd = () => at >= replay.steps.length - 1;
 let shown = {}; // what the step list and the turn ticks were last built for
 function render() {
   const step = replay.steps[at];
@@ -146,13 +150,15 @@ function render() {
   }
   shown = { replay, turnIndex: step.turnIndex, editing };
   $('[data-edit]').setAttribute('aria-pressed', String(editing));
+  $('[data-edit]').hidden = live(); // a log that is still being written can't be corrected
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
   $('[data-steps] [aria-current], [data-steps] .editor')?.scrollIntoView({ block: 'nearest' });
 
   const play = $('[data-act="play"]');
-  play.textContent = playing ? 'Pause' : at >= replay.steps.length - 1 ? 'Replay' : 'Play';
+  play.textContent = playing ? 'Pause' : !atEnd() ? 'Play' : live() ? 'Live' : 'Replay';
+  play.disabled = live() && !playing && atEnd();
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
   $('[data-act="next"]').disabled = at >= replay.steps.length - 1;
   $('[data-act="speed"]').textContent = `${speed}×`;
@@ -175,6 +181,7 @@ const actions = {
   next: () => go(at + 1),
   play: () => {
     if (playing) { stop(); render(); return; }
+    if (live() && atEnd()) return; // nothing newer to play
     editing = false; // playing and correcting don't go together
     if (at >= replay.steps.length - 1) at = 0;
     playing = true; render(); schedule();
@@ -254,19 +261,79 @@ function showGame(index, stepIndex = 0) {
   render();
 }
 
+const LIVE_POLL_MS = 1000;
+let liveTimer;
+// What the page says about the capture itself, beside the battle.
+function showLive() {
+  for (const sel of ['[data-live]', '[data-live-source]', '[data-live-stop]']) $(sel).hidden = !live();
+  $('[data-behind]').hidden = !(live() && log.behind != null);
+  if (!live()) return;
+  $('[data-live-source]').textContent = log.source.name;
+  $('[data-behind]').textContent = `${Number(log.behind ?? 0).toFixed(1)} s behind`;
+  const stop = $('[data-live-stop]');
+  stop.disabled = log.stopping;
+  stop.textContent = log.stopping ? 'Stopping…' : 'Stop';
+}
+// Takes the newest state of a live capture: grown, unchanged or ended.
+function useLive(next) {
+  const grew = !log || next.rev !== log.rev;
+  const was = replay && { game: gameIndex, event: replay.steps[at].event, at, playing, following: atEnd() && !playing && gameIndex === games.length - 1 };
+  log = next;
+  showLive();
+  if (log.state === 'failed') { $('[data-picker]').hidden = $('[data-replay]').hidden = true; say(log.message); return; }
+  if (grew || !live()) {
+    games = splitGames(log.events ?? []).filter((g) => g.events.length);
+    if (games.length) {
+      $('[data-picker]').hidden = true;
+      const g = !was || was.following ? games.length - 1 : Math.min(was.game, games.length - 1);
+      // Reading on can add a step before the one shown, so that one is found again by its time and type.
+      const same = was ? games[g].events.findIndex((e) => e.t === was.event.t && e.type === was.event.type && e.side === was.event.side && e.slot === was.event.slot) : -1;
+      showGame(g, !was || was.following ? games[g].events.length - 1 : same >= 0 ? same : was.at);
+      if (was?.playing) { playing = true; render(); schedule(); }
+    }
+  }
+  if (live()) {
+    if (!games.length) {
+      $('[data-replay]').hidden = true;
+      $('[data-picker]').hidden = false;
+      $('[data-picker]').textContent = log.picture ? `Reading ${log.source.name}. The battle shows here with its first text.` : `Waiting for a picture from ${log.source.name}…`;
+    }
+    liveTimer = setTimeout(watch, LIVE_POLL_MS);
+    return;
+  }
+  // Ended: from here on it is a turn log like any other.
+  if (!games.length) { $('[data-picker]').hidden = true; nothingToReplay(); say(log.message ?? log.hint ?? 'No battle was read.'); }
+  else if (log.message) say(`The capture ended early: ${log.message}`);
+}
+async function watch() {
+  clearTimeout(liveTimer);
+  try {
+    const next = await api(`/api/logs/${encodeURIComponent(params.get('id'))}`);
+    if (live()) say('');
+    useLive(next);
+  } catch (e) { say(e.message); liveTimer = setTimeout(watch, LIVE_POLL_MS); }
+}
+$('[data-live-stop]').addEventListener('click', async () => {
+  log.stopping = true;
+  showLive();
+  try { await api(`/api/logs/${encodeURIComponent(log.id)}/stop`, { method: 'POST' }); } catch (e) { say(e.message); }
+  watch();
+});
+
 async function start() {
   const id = params.get('id');
   try {
     if (!id) {
-      const logs = (await api('/api/logs')).filter((s) => s.state === 'done');
+      const logs = (await api('/api/logs')).filter((s) => s.state === 'done' || s.state === 'live');
       const picker = $('[data-picker]');
       picker.hidden = false;
       picker.replaceChildren(...(logs.length
-        ? [el('h2', { textContent: 'Pick a turn log' }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.title })))]
+        ? [el('h2', { textContent: 'Pick a turn log' }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? `${s.title} · live now` : s.title })))]
         : [el('p', { textContent: 'No turn logs yet.' }), el('a', { className: 'button', href: './', textContent: 'Import one' })]));
       return;
     }
     log = await api(`/api/logs/${encodeURIComponent(id)}`);
+    if (live()) { const first = log; log = undefined; useLive(first); return; }
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);
     if (nothingToReplay()) return;

@@ -3,7 +3,7 @@
 //   node ui/server.mjs [--port 4173] [--sessions <dir>] [--max-upload-gb 8] [--no-open]      (npm start)
 // This file answers HTTP requests and says what each import does. The sessions folder is ui/sessions.mjs and
 // running work is ui/jobs.mjs. None of them holds tracker logic: Import runs the same scripts the command
-// line does (parse.mjs for a saved OCR file, run-track.mjs for a video).
+// line does (parse.mjs for a saved OCR file, run-track.mjs for a video, live.mjs for a live capture).
 // No dependencies beyond Node's built-in modules.
 import { createServer as httpServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ import { baseOf } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
+import { captureChoices, defaultCaptures } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
@@ -77,7 +78,8 @@ const body = (req) => new Promise((res, rej) => {
   req.on('error', rej);
 });
 
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
+// captures: where live captures come from, as { list, args } (ui/captures.mjs).
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, captures = defaultCaptures }) {
   const sessions = createSessions(sessionsDir);
   const jobs = createJobs({ sessions, maxUploadBytes });
 
@@ -85,21 +87,22 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
   function status(id) {
     const m = sessions.meta(id);
     const job = jobs.view(id);
+    if (job?.state === 'live') return { ...m, message: null, ...job, games: sessions.hasLog(id) ? sessions.games(id) : [] };
     if (job) return { ...m, message: null, ...job };
     if (sessions.hasLog(id)) {
       const games = sessions.games(id);
-      return { ...m, state: 'done', message: null, games, edited: sessions.edited(id), ...(m.source?.kind === 'video' && !games.length ? { hint: emptyHint(id, m) } : {}) };
+      return { ...m, state: 'done', games, edited: sessions.edited(id), message: m.error ?? null, ...(['video', 'live'].includes(m.source?.kind) && !games.length ? { hint: emptyHint(id, m) } : {}) };
     }
     // No job and no turn log: the reader failed, or the app was stopped before this one finished.
     return { ...m, state: 'failed', message: m.error ?? 'Stopped before it finished.' };
   }
 
-  // Why a video that was read to the end shows no battle: most often it was read as the wrong screen.
+  // Why a video that was read to the end, or a live capture, shows no battle: most often it was read as the wrong screen.
   function emptyHint(id, m) {
     const readAs = sessions.readAs(id);
     if (!readAs) return 'No battle text was read.';
     const others = profiles().map((p) => p.name).filter((n) => n !== readAs);
-    return `No battle text was read. It was read as ${readAs}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the video shows another screen or language, read it again as ${others.join(' or ')}.` : ''}`;
+    return `No battle text was read. It was read as ${readAs}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the ${m.source.kind === 'live' ? 'capture' : 'video'} shows another screen or language, ${m.source.kind === 'live' ? 'start it' : 'read it'} again as ${others.join(' or ')}.` : ''}`;
   }
 
   const list = () => sessions.ids()
@@ -154,10 +157,36 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     return status(m.id);
   }
 
-  // A finished session with its events and what the Replay page needs to draw them.
+  async function captureList() {
+    try { return captureChoices(await captures.list()); } catch (e) {
+      throw new HttpError(400, e.code === 'ENOENT' ? 'ffmpeg is not installed, or not on the PATH. The README says how to install it.' : `The capture devices could not be listed: ${e.message}`);
+    }
+  }
+
+  // A live capture: read until it is stopped. One at a time, since each reads in real time.
+  async function importLive(data) {
+    const profile = askedProfile(data?.profile);
+    const choice = (await captureList()).find((c) => c.id === data?.source);
+    if (!choice) throw new HttpError(400, data?.source ? 'That source is not connected any more. Pick another one.' : 'Pick what to capture first.');
+    if (jobs.capturing()) throw new HttpError(409, 'A live capture is already running. Stop it before starting another.');
+    const now = new Date(), two = (n) => String(n).padStart(2, '0');
+    const title = `Live ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+    const m = sessions.create(title, { kind: 'live', name: choice.label, ...(profile ? { profile } : {}) });
+    jobs.capture(m, captures.args(choice.source, sessions.dir(m.id)), profile);
+    return status(m.id);
+  }
+
+  async function stopLive(id) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    if (!await jobs.endCapture(id)) throw new HttpError(409, 'This live capture is not running any more.');
+    return status(id);
+  }
+
+  // A finished or live session with its events and what the Replay page needs to draw them.
   async function full(id, extra = {}) {
-    const events = sessions.readLog(id);
-    return { ...status(id), ...extra, rev: sessions.rev(id), events, pokemon: await pokemonInfo(speciesIn(events)) };
+    const has = sessions.hasLog(id); // a live capture has none until its first text
+    const events = has ? sessions.readLog(id) : [];
+    return { ...status(id), ...extra, rev: has ? sessions.rev(id) : null, events, pokemon: await pokemonInfo(speciesIn(events)) };
   }
   const finished = (id) => {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
@@ -195,23 +224,29 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD }) {
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
     if (req.method === 'GET' && p === '/api/limits') return { json: { maxUploadBytes } };
     if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
+    if (req.method === 'GET' && p === '/api/captures') return { json: (await captureList()).map(({ id, label }) => ({ id, label })) };
     if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
       const id = decodeId(one[1]);
       if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
       const s = status(id);
-      return { json: s.state === 'done' ? await full(id) : s };
+      return { json: s.state === 'done' || s.state === 'live' ? await full(id) : s };
     }
-    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert)$/);
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
+      if (act[2] === 'stop') return { json: await stopLive(id) };
       if (act[2] === 'revert') return { json: await revert(id) };
       let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
       return { json: await edit(id, data) };
     }
     if (one && req.method === 'DELETE') { await remove(decodeId(one[1])); return { json: { ok: true } }; }
     if (req.method === 'POST' && p === '/api/import/file') return { json: await importFile(url.searchParams.get('name') ?? 'turn-log.jsonl', await body(req)), status: 201 };
+    if (req.method === 'POST' && p === '/api/import/live') {
+      let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
+      return { json: await importLive(data), status: 201 };
+    }
     if (req.method === 'POST' && p === '/api/import/video') {
       let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
       if (typeof data?.path !== 'string') throw new HttpError(400, 'Expected JSON with a "path".');

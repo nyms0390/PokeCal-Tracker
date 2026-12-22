@@ -1,0 +1,165 @@
+// Live capture as an Import source: the real live driver (live.mjs) and parser behind the app's server, fed by a
+// saved live match instead of a capture device (live.mjs --replay), since CI has no capture device or OCR model.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from '../ui/server.mjs';
+import { offeredRate, parseDevices } from '../reader/source.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const ocr = join(root, 'fixtures', 'live-1', 'ocr.jsonl');
+const jsonl = (file) => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => { const e = JSON.parse(l); delete e.video; return e; });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, check, ms = 30000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await check(); if (v) return v; }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+let server, base, sessionsDir, devices;
+before(async () => {
+  sessionsDir = mkdtempSync(join(tmpdir(), 'pokecal-live-'));
+  devices = [{ device: 'Webcam' }, { device: 'OBS Virtual Camera' }, { device: 'Broken' }, { screen: '0' }];
+  server = createApp({
+    sessionsDir,
+    captures: {
+      list: async () => devices,
+      // "Broken" is a reader that ends at once with a reason; anything else plays the saved match 40 times faster.
+      args: (source, dir) => (source.device === 'Broken' ? [join(root, 'test', 'fixtures-broken-reader.mjs'), dir] : ['--replay', ocr, dir, '--speed', '40']),
+    },
+  });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  await server.stopJobs();
+  await new Promise((res) => server.close(res));
+  rmSync(sessionsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+const get = async (path) => (await fetch(base + path)).json();
+const post = (path, body) => fetch(base + path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const remove = (id) => fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
+
+test('the capture sources are listed, OBS first', async () => {
+  assert.deepEqual(await get('/api/captures'), [
+    { id: 'device:OBS Virtual Camera', label: 'OBS Virtual Camera' },
+    { id: 'device:Webcam', label: 'Webcam' },
+    { id: 'device:Broken', label: 'Broken' },
+    { id: 'screen:0', label: 'Whole screen' },
+  ]);
+});
+
+test('a live capture can be watched while it runs, and stopping it keeps the turn log', async () => {
+  const res = await post('/api/import/live', { source: 'device:OBS Virtual Camera', profile: 'ipad-zh' });
+  assert.equal(res.status, 201);
+  const { id, state, source } = await res.json();
+  assert.equal(state, 'live');
+  assert.deepEqual(source, { kind: 'live', name: 'OBS Virtual Camera', profile: 'ipad-zh' });
+
+  // The replay page sees the battle grow before anything is stopped.
+  const early = await until('the first turn', async () => { const s = await get(`/api/logs/${id}`); return s.events?.some((e) => e.type === 'turn') && s; });
+  assert.equal(early.state, 'live');
+  assert.ok(early.pokemon && early.rev);
+  const later = await until('a later turn', async () => { const s = await get(`/api/logs/${id}`); return s.events.length > early.events.length && s; });
+  assert.equal(later.state, 'live');
+  assert.equal((await get('/api/logs')).find((s) => s.id === id).games.length, 1);
+
+  // Neither a second capture nor a correction while it runs.
+  const second = await post('/api/import/live', { source: 'device:Webcam' });
+  assert.equal(second.status, 409);
+  assert.match((await second.json()).error, /already running/);
+  assert.equal((await post(`/api/logs/${id}/edit`, { rev: later.rev, op: 'delete', index: 1 })).status, 409);
+
+  // All of the match is in, then Stop: the log is the one the command line gives, and it can be corrected.
+  await until('the end of the match', async () => (await get(`/api/logs/${id}`)).events.some((e) => e.type === 'end'));
+  const stopped = await post(`/api/logs/${id}/stop`);
+  assert.equal(stopped.status, 200);
+  assert.equal((await stopped.json()).state, 'done');
+  assert.deepEqual(jsonl(join(sessionsDir, id, 'turn-log.jsonl')), jsonl(join(root, 'fixtures', 'live-1', 'turn-log.jsonl')));
+  assert.deepEqual(readdirSync(join(sessionsDir, id)).filter((f) => /next/.test(f)), []);
+  const done = await get(`/api/logs/${id}`);
+  assert.equal((await post(`/api/logs/${id}/edit`, { rev: done.rev, op: 'delete', index: 1 })).status, 200);
+  assert.equal((await post(`/api/logs/${id}/stop`)).status, 409);
+  await remove(id);
+});
+
+test('deleting a running capture stops it and removes its folder', async () => {
+  const { id } = await (await post('/api/import/live', { source: 'screen:0' })).json();
+  await until('the reader', () => existsSync(join(sessionsDir, id, 'ocr.jsonl')));
+  assert.equal((await remove(id)).status, 200);
+  assert.equal(existsSync(join(sessionsDir, id)), false);
+  assert.deepEqual(await get('/api/logs'), []);
+});
+
+test('a capture that cannot start says why in the list', async () => {
+  const { id } = await (await post('/api/import/live', { source: 'device:Broken' })).json();
+  const s = await until('the failure', async () => { const x = await get(`/api/logs/${id}`); return x.state === 'failed' && x; });
+  assert.equal(s.message, 'no picture after 30 s (is the game showing in the capture?)');
+  await remove(id);
+});
+
+test('a source that is not connected, or an unknown screen, is refused and leaves nothing behind', async () => {
+  for (const body of [{ source: 'device:Gone' }, { source: '--file' }, {}, null]) assert.equal((await post('/api/import/live', body)).status, 400, JSON.stringify(body));
+  assert.equal((await post('/api/import/live', { source: 'device:Webcam', profile: 'nope' })).status, 400);
+  assert.equal((await post('/api/logs/nope/stop')).status, 404);
+  assert.deepEqual(readdirSync(sessionsDir), []);
+});
+
+test('closing the app ends the capture and keeps what it read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-live-close-'));
+  const app = createApp({ sessionsDir: dir, captures: { list: async () => devices, args: (_s, d) => ['--replay', ocr, d, '--speed', '40'] } });
+  await new Promise((res) => app.listen(0, '127.0.0.1', res));
+  const url = `http://127.0.0.1:${app.address().port}`;
+  try {
+    const { id } = await (await fetch(`${url}/api/import/live`, { method: 'POST', body: '{"source":"device:Webcam"}' })).json();
+    await until('a turn', () => existsSync(join(dir, id, 'turn-log.jsonl')) && jsonl(join(dir, id, 'turn-log.jsonl')).some((e) => e.type === 'turn'));
+    await app.stopJobs();
+    assert.equal((await (await fetch(`${url}/api/logs/${id}`)).json()).state, 'done');
+  } finally {
+    await new Promise((res) => app.close(res));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('the live driver ends by itself when the app that started it is gone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-live-orphan-'));
+  try {
+    const child = spawn(process.execPath, [join(root, 'live.mjs'), '--replay', ocr, dir, '--speed', '40', '--matches', '0', '--quiet', '--stop-on-stdin-end'], { stdio: ['pipe', 'ignore', 'inherit'] });
+    const closed = new Promise((res) => child.once('close', res));
+    await until('a turn log', () => existsSync(join(dir, 'turn-log.jsonl')));
+    child.stdin.destroy();
+    assert.equal(await Promise.race([closed, sleep(10000).then(() => { child.kill('SIGKILL'); return 'still running'; })]), 0);
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('ffmpeg device listings give the video sources only', () => {
+  assert.deepEqual(parseDevices(`[AVFoundation indev @ 0x7f8] AVFoundation video devices:
+[AVFoundation indev @ 0x7f8] [0] FaceTime HD Camera
+[AVFoundation indev @ 0x7f8] [1] OBS Virtual Camera
+[AVFoundation indev @ 0x7f8] [2] Capture screen 0
+[AVFoundation indev @ 0x7f8] AVFoundation audio devices:
+[AVFoundation indev @ 0x7f8] [0] MacBook Pro Microphone
+[in#0 @ 0x600] Error opening input: Input/output error`, 'avfoundation'), [{ device: 'FaceTime HD Camera' }, { device: 'OBS Virtual Camera' }, { screen: '0' }]);
+  assert.deepEqual(parseDevices(`[dshow @ 0001] "Integrated Camera" (video)\r
+[dshow @ 0001]   Alternative name "@device_pnp_\\\\?\\usb#vid"\r
+[dshow @ 0001] "OBS Virtual Camera" (none)\r
+[dshow @ 0001] "Microphone (Realtek)" (audio)\r
+dummy: Immediate exit requested`, 'dshow'), [{ device: 'Integrated Camera' }, { device: 'OBS Virtual Camera' }]);
+  assert.deepEqual(parseDevices(`[dshow @ 01] DirectShow video devices (some may be both video and audio devices)
+[dshow @ 01]  "Capture Card"
+[dshow @ 01]     Alternative name "@device_sw"
+[dshow @ 01] DirectShow audio devices
+[dshow @ 01]  "Line In"`, 'dshow'), [{ device: 'Capture Card' }]);
+});
+
+test('a device that refuses the default frame rate is asked for one it offers', () => {
+  const refusal = (modes) => `[avfoundation @ 0x1] Selected framerate (29.970030) is not supported by the device.\n[avfoundation @ 0x1] Supported modes:\n${modes.map((m) => `[avfoundation @ 0x1]   1920x1080@[${m}]fps`).join('\n')}\nInput/output error`;
+  assert.equal(offeredRate(refusal(['30.000030 30.000030', '60.000240 60.000240'])), 30);
+  assert.equal(offeredRate(refusal(['1.000000 60.000000'])), 30);
+  assert.equal(offeredRate(refusal(['25.000000 25.000000', '50.000000 50.000000'])), 50);
+  assert.equal(offeredRate('[avfoundation @ 0x1] Video device not found'), null);
+});

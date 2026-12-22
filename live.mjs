@@ -12,9 +12,13 @@
 //        node live.mjs --replay <ocr.jsonl> <outdir> [--speed 10]   feeds a saved ocr.jsonl at its own timing
 //        (× speed) instead of capturing, to check the console and the auto-stop offline
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests
+//        --stop-on-stdin-end: stop when standard input ends. The app stops a run this way: it works on Windows, which
+//        has no polite signal, and an app that crashed ends the input too, so no capture is left running.
 //        --matches N: stop 3 s after the Nth match ends (default 1); --matches 0 runs until Ctrl-C
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
+import { Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
@@ -23,7 +27,8 @@ const quiet = argv.includes('--quiet') || !!process.env.POKECAL_QUIET;
 // --matches N: stop after N matches end (default 1); 0 keeps going until Ctrl-C, for a ladder session.
 const mi = argv.indexOf('--matches');
 const matchLimit = mi >= 0 ? Number(argv[mi + 1]) : 1;
-const [bin, out, ...rest] = (replay ? argv.slice(1) : argv).filter((a, i, all) => a !== '--quiet' && a !== '--matches' && all[i - 1] !== '--matches');
+const stopOnStdinEnd = argv.includes('--stop-on-stdin-end');
+const [bin, out, ...rest] = (replay ? argv.slice(1) : argv).filter((a, i, all) => a !== '--quiet' && a !== '--stop-on-stdin-end' && a !== '--matches' && all[i - 1] !== '--matches');
 const here = fileURLToPath(new URL('.', import.meta.url));
 // Replay feeder: prints the saved lines at t / speed s, then keeps running like a capture until stopped (gives up 30 s on).
 const FEED = `const [p, k] = process.argv.slice(1), rows = require('fs').readFileSync(p, 'utf8').trim().split('\\n');
@@ -44,11 +49,22 @@ const child = replay
     // The portable reader (track.mjs: ffmpeg capture device or screen + the open OCR model).
     ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] })
     : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
-child.stdout.pipe(ocr);
+// Only whole lines reach ocr.jsonl: parse.mjs reads the file while it grows, and a reader that was killed can end mid-line.
+const utf8 = new StringDecoder('utf8');
+let partial = '';
+child.stdout.pipe(new Transform({
+  transform(chunk, _enc, next) {
+    const lines = (partial + utf8.write(chunk)).split('\n');
+    partial = lines.pop();
+    next(null, lines.length ? `${lines.join('\n')}\n` : undefined);
+  },
+})).pipe(ocr);
 
 let liveStart = null, lastSize = 0, ended = false, stopping = false, userStop = false, endsSeen = 0;
 const printed = new Map(); // event key -> printed line
 const latency = {}; // type -> [seconds]
+const RECENT_EVENTS = 5;
+let recent = []; // latency of the last few events
 
 const side = (e) => (e.side ? `${e.side}${e.slot ? `.${e.slot}` : ''}` : '');
 const hpOf = (h) => (h == null ? '?' : h.pct != null ? `${h.pct}%` : `${h.cur}/${h.max}`);
@@ -75,9 +91,20 @@ function describe(e) {
   }
 }
 
+// Moves a finished file over the one being read. Windows refuses while a reader holds it open, so it tries for a second.
+function replace(from, to) {
+  for (let tries = 10; ; tries--) {
+    try { renameSync(from, to); return; } catch (e) { if (!tries) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+  }
+}
+
+// The log is written beside turn-log.jsonl and moved over it, so whoever reads it meanwhile never sees half of one.
 function parse() {
-  const r = spawnSync(process.execPath, [`${here}parse.mjs`, ocrPath, logPath, '--video', `live:${window}`], { encoding: 'utf8' });
-  if (r.status !== 0 || !existsSync(logPath)) return [];
+  const next = `${out}/turn-log.next.jsonl`;
+  const r = spawnSync(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`], { encoding: 'utf8' });
+  if (r.status !== 0 || !existsSync(next)) return [];
+  replace(next, logPath);
+  replace(`${out}/turn-log.next.sentences.txt`, `${out}/turn-log.sentences.txt`);
   try { return readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
 }
 
@@ -103,13 +130,28 @@ function update() {
     // a replay runs faster than the match did, so its timing says nothing about latency
     const lat = !replay && liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
     if (lat != null) (latency[e.type] ??= []).push(+lat.toFixed(2));
+    // HP waits for the next choose screen by design, so it says nothing about how far behind the log is.
+    if (lat != null && e.type !== 'hp') recent = [...recent, +lat.toFixed(2)].slice(-RECENT_EVENTS);
     console.log(`${line}${lat != null ? `   (+${lat.toFixed(1)} s)` : ''}`);
     if (e.type === 'end' && !ended && matchLimit > 0 && ++endsSeen >= matchLimit) {
       ended = true;
       setTimeout(stop, 3000);
     }
   }
+  writeStats();
 }
+
+// Latency per event type, kept up to date while running, so the app can say how far behind the game the log is.
+function writeStats() {
+  const stats = Object.fromEntries(Object.entries(latency).map(([k, v]) => {
+    const s = [...v].sort((a, b) => a - b);
+    return [k, { n: s.length, median: s[Math.floor(s.length / 2)], p90: s[Math.floor(s.length * 0.9)], max: s.at(-1) }];
+  }));
+  const next = `${out}/live-stats.next.json`;
+  writeFileSync(next, JSON.stringify({ liveStart, recent: median(recent), latency: stats, samples: latency }, null, 1) + '\n');
+  replace(next, `${out}/live-stats.json`);
+}
+const median = (v) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : null);
 
 function stop() {
   if (stopping) { child.kill('SIGKILL'); return; }
@@ -118,6 +160,7 @@ function stop() {
   setTimeout(() => child.kill('SIGKILL'), 4000).unref();
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { userStop = true; stop(); });
+if (stopOnStdinEnd) { const end = () => { if (!stopping) { userStop = true; stop(); } }; process.stdin.on('end', end).on('error', end).resume(); }
 // A terminal that went away without a SIGHUP fails the next print (EIO): stop, and still write the turn log.
 process.stdout.on('error', () => { userStop = true; stop(); });
 
@@ -127,11 +170,7 @@ child.on('close', (code) => {
   const done = () => {
     lastSize = -1;
     update();
-    const stats = Object.fromEntries(Object.entries(latency).map(([k, v]) => {
-      const s = [...v].sort((a, b) => a - b);
-      return [k, { n: s.length, median: s[Math.floor(s.length / 2)], p90: s[Math.floor(s.length * 0.9)], max: s.at(-1) }];
-    }));
-    writeFileSync(`${out}/live-stats.json`, JSON.stringify({ liveStart, latency: stats, samples: latency }, null, 1) + '\n');
+    writeStats();
     console.log(`\nturn log: ${logPath} (${printed.size} events); latency per type in ${out}/live-stats.json`);
     console.log(`Done — turn log at ${logPath}${ended ? '' : ' (no win/lose message seen)'}`);
     if (!userStop && !quiet) spawnSync('afplay', ['/System/Library/Sounds/Glass.aiff']);
