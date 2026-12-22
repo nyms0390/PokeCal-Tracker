@@ -3,8 +3,11 @@ name: Muse review mail
 # Mails Muse from the owner's Gmail when a pull request is opened, reopened or gets new commits; the mail starts Muse's
 # review. Needs the repository secret GMAIL_APP_PASSWORD: a Google app password for nyms0390@gmail.com
 # (https://myaccount.google.com/apppasswords), not the account's own password.
+#
+# pull_request_target runs this file as it is on main, so a pull request's own version of it is not used.
+# A branch that sets another trigger can still read the secret. Never check out or run anything from the pull request here.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 # Nothing is checked out and the GitHub token is not used.
@@ -13,7 +16,8 @@ permissions: {}
 jobs:
   mail:
     name: Mail Muse
-    # GitHub gives no secrets to runs from forks or Dependabot, so those could only fail.
+    # Only the owner's branches: pull requests from forks and Dependabot should not send mail from the owner's account.
+    # With this trigger, runs for forks get the secret too, so this line is what stops them.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
