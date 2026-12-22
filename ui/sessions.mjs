@@ -62,6 +62,9 @@ export function createSessions(sessionsDir) {
       return m;
     },
 
+    // A new title for a session (a YouTube video's own, once yt-dlp has said it). A folder already removed stays removed.
+    rename(m, title) { if (existsSync(dir(m.id))) save({ ...this.meta(m.id), title }); },
+
     // Keeps why a reading failed, so the list can say it after the app restarts. A folder already removed stays removed.
     setError(m, error) { if (existsSync(dir(m.id))) save({ ...m, error }); },
 
