@@ -6,6 +6,8 @@
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
+//       --stall s: give up when the source sends no picture for s seconds (default 30)
+//       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
 //   node track.mjs --list-devices
 //   node track.mjs --learn-choose-video <video> --profile <name> [--from s] [--to s] [--learn-fps 1]  > profiles/<name>.choose.json
 //       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
@@ -26,7 +28,7 @@ import { readTeamTab, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
@@ -60,9 +62,18 @@ if (live) {
   width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
 }
 
-// ---------- recogniser ----------
-const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
-let rec = null;
+// ---------- stopping ----------
+// In place before the first ffmpeg starts, so no way of ending leaves one running and holding the device.
+let stopping = false, stalled = false, ffProc = null, lastFrameAt = Date.now();
+const endProcess = () => { const p = ffProc; p?.kill('SIGTERM'); setTimeout(() => p?.kill('SIGKILL'), 2000).unref(); };
+function stop() { if (!stopping) { stopping = true; endProcess(); } }
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
+if (has('--stop-on-stdin-end')) { process.stdin.on('end', stop).on('error', stop).resume(); process.stdin.unref?.(); }
+// A device can open and then send nothing: ffmpeg waits for it without a word, so the clock is watched here.
+const stallS = +opt('--stall', 30);
+const watchFrames = live ? setInterval(() => { if (ffProc && !stopping && Date.now() - lastFrameAt > stallS * 1000) { stalled = true; endProcess(); } }, 500) : null;
+watchFrames?.unref();
+const watched = (p) => { ffProc = p; lastFrameAt = Date.now(); };
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -79,28 +90,35 @@ function nonBlackBox(f) {
   if (y0 < 0 || x0 < 0) return null;
   return [x0 / nx, y0 / ny, (x1 + 1) / nx, (y1 + 1) / ny];
 }
-function probeInput(inp) {
+async function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const open = () => { const a = inputArgs(inp); return spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 }); };
-  let r = open();
+  const open = () => { const a = inputArgs(inp); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
+  let r = await open();
   // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
   const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
-  if (rate) { inp.options = ['-framerate', String(rate)]; r = open(); }
+  if (rate) { inp.options = ['-framerate', String(rate)]; r = await open(); }
+  if (stopping) process.exit(0);
   const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
   if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
   return { width: w, height: h };
 }
 let content = [0, 0, 1, 1];
 if (live) {
-  const nat = probeInput(input);
+  const nat = await probeInput(input);
   let box = null;
   const waitStart = Date.now();
+  const noPicture = () => { log(`live: no picture after ${stallS} s (is the game showing in the capture?)`); process.exit(1); };
   // Wait for a frame whose non-black box covers at least 30% (not a black loading screen).
-  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true })) {
+  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true, onProcess: watched })) {
+    lastFrameAt = Date.now();
     const b = nonBlackBox(f);
     if (b && (b[2] - b[0]) * (b[3] - b[1]) >= 0.3) { box = b; break; }
-    if (Date.now() - waitStart > 30000) { log('live: no picture after 30 s (is the game showing in the capture?)'); process.exit(1); }
+    if (Date.now() - waitStart > stallS * 1000) noPicture();
   }
+  ffProc = null;
+  if (stopping) process.exit(0);
+  if (stalled) noPicture();
+  if (!box) { log('live: the capture ended before it showed a picture'); process.exit(1); }
   const cwPx = (box[2] - box[0]) * nat.width, chPx = (box[3] - box[1]) * nat.height;
   P = pickProfile(profilesDir, opt('--profile', 'auto'), cwPx / chPx);
   // Scale the capture so the picture is the profile's ref width.
@@ -109,6 +127,9 @@ if (live) {
   content = box;
   log(`live: capturing ${liveWindow} at ${nat.width}×${nat.height}; picture ${cwPx.toFixed(0)}×${chPx.toFixed(0)} (aspect ${(cwPx / chPx).toFixed(3)}) → profile ${P.name}; scaled ×${k.toFixed(2)} to ${width}×${height}`);
 }
+// ---------- recogniser ----------
+const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
+let rec = null;
 // The profile can set reader options (broadcast: widen 1.5 for the small, soft English text); the command line wins.
 const widen = +opt('--widen', P.reader?.widen ?? 1);
 rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
@@ -212,19 +233,17 @@ async function flush(all = false) {
 
 let previewNameCarry = [];
 let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
-let stopping = false, held = null;
+let held = null;
 const readOpts = { stretch: has('--stretch'), minConf: +opt('--min-conf', DEFAULT_MIN_CONF), pad: opt('--pad') ? +opt('--pad') : undefined };
 const confirmChoose = !has('--single-choose');
-let ffProc = null;
-function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
 if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - programStart))).unref();
 
 const loopStart = performance.now();
 let failure = null;
-const src = frames({ input, fps, width, height, realtime: live, onProcess: (p) => { ffProc = p; } });
+const src = stopping ? [] : frames({ input, fps, width, height, realtime: live, onProcess: watched });
 try {
   for await (const f0 of src) {
+    lastFrameAt = Date.now();
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;

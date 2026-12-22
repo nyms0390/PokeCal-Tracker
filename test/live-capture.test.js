@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,13 +22,13 @@ async function until(what, check, ms = 30000) {
 let server, base, sessionsDir, devices;
 before(async () => {
   sessionsDir = mkdtempSync(join(tmpdir(), 'pokecal-live-'));
-  devices = [{ device: 'Webcam' }, { device: 'OBS Virtual Camera' }, { device: 'Broken' }, { screen: '0' }];
+  devices = [{ device: 'Webcam' }, { device: 'OBS Virtual Camera' }, { device: 'no-picture' }, { device: 'killed' }, { device: 'silent' }, { screen: '0' }];
   server = createApp({
     sessionsDir,
     captures: {
       list: async () => devices,
-      // "Broken" is a reader that ends at once with a reason; anything else plays the saved match 40 times faster.
-      args: (source, dir) => (source.device === 'Broken' ? [join(root, 'test', 'fixtures-broken-reader.mjs'), dir] : ['--replay', ocr, dir, '--speed', '40']),
+      // The last three devices have a reader that goes wrong that way; the others play the saved match 40 times faster.
+      args: (source, dir) => (/^[a-z]/.test(source.device ?? '') ? [join(root, 'test', 'misbehaving-reader.mjs'), dir, '--how', source.device] : ['--replay', ocr, dir, '--speed', '40']),
     },
   });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
@@ -45,10 +45,9 @@ const post = (path, body) => fetch(base + path, { method: 'POST', body: body ===
 const remove = (id) => fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
 
 test('the capture sources are listed, OBS first', async () => {
-  assert.deepEqual(await get('/api/captures'), [
+  assert.deepEqual((await get('/api/captures')).filter((c) => !/:[a-z]/.test(c.id)), [
     { id: 'device:OBS Virtual Camera', label: 'OBS Virtual Camera' },
     { id: 'device:Webcam', label: 'Webcam' },
-    { id: 'device:Broken', label: 'Broken' },
     { id: 'screen:0', label: 'Whole screen' },
   ]);
 });
@@ -96,10 +95,52 @@ test('deleting a running capture stops it and removes its folder', async () => {
 });
 
 test('a capture that cannot start says why in the list', async () => {
-  const { id } = await (await post('/api/import/live', { source: 'device:Broken' })).json();
+  const { id } = await (await post('/api/import/live', { source: 'device:no-picture' })).json();
   const s = await until('the failure', async () => { const x = await get(`/api/logs/${id}`); return x.state === 'failed' && x; });
   assert.equal(s.message, 'no picture after 30 s (is the game showing in the capture?)');
   await remove(id);
+});
+
+test('a reader that dies in the middle of a match keeps the log and says the capture ended early', async () => {
+  const { id } = await (await post('/api/import/live', { source: 'device:killed' })).json();
+  const s = await until('the end', async () => { const x = await get(`/api/logs/${id}`); return x.state !== 'live' && x; });
+  assert.equal(s.state, 'done');
+  assert.ok(s.events.some((e) => e.type === 'turn'));
+  assert.match(s.message, process.platform === 'win32' ? /./ : /ended by SIGKILL/);
+  await remove(id);
+});
+
+test('a capture stopped before any text says that, not that there was no picture', async () => {
+  const { id } = await (await post('/api/import/live', { source: 'device:silent' })).json();
+  await until('the picture', async () => (await get(`/api/logs/${id}`)).picture);
+  const s = await (await post(`/api/logs/${id}/stop`)).json();
+  assert.equal(s.message ?? s.hint, 'Stopped before any battle text was read.');
+  await remove(id);
+});
+
+test('a device that opens and then sends nothing is given up, and no ffmpeg is left holding it', { skip: process.platform === 'win32' && 'the stand-in ffmpeg is a shell script' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-live-silent-'));
+  const script = (name, text) => { const f = join(dir, name); writeFileSync(f, `#!/bin/sh\n${text}\n`); chmodSync(f, 0o755); return f; };
+  const env = { ...process.env, FFPROBE: script('ffprobe', 'echo 1280,720'), FFMPEG: script('ffmpeg', `echo $$ > "${dir}/pid"; exec sleep 60`) };
+  const alive = () => { try { process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')), 0); return true; } catch { return false; } };
+  const run = (...more) => {
+    rmSync(join(dir, 'pid'), { force: true });
+    const child = spawn(process.execPath, [join(root, 'track.mjs'), '--live', '--device', 'Quiet', '--stop-on-stdin-end', ...more], { env, stdio: ['pipe', 'ignore', 'pipe'] });
+    let err = ''; child.stderr.on('data', (d) => { err += d; });
+    return { child, closed: new Promise((res) => child.once('close', (code) => res({ code, err }))) };
+  };
+  try {
+    const { code, err } = await run('--stall', '1').closed;
+    assert.equal(code, 1);
+    assert.match(err, /no picture after 1 s/);
+    assert.equal(alive(), false);
+    // Stopped while still waiting for the picture.
+    const { child, closed } = run();
+    await until('ffmpeg', alive);
+    child.stdin.end();
+    assert.equal((await closed).code, 0);
+    assert.equal(alive(), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a source that is not connected, or an unknown screen, is refused and leaves nothing behind', async () => {
@@ -158,8 +199,8 @@ dummy: Immediate exit requested`, 'dshow'), [{ device: 'Integrated Camera' }, { 
 
 test('a device that refuses the default frame rate is asked for one it offers', () => {
   const refusal = (modes) => `[avfoundation @ 0x1] Selected framerate (29.970030) is not supported by the device.\n[avfoundation @ 0x1] Supported modes:\n${modes.map((m) => `[avfoundation @ 0x1]   1920x1080@[${m}]fps`).join('\n')}\nInput/output error`;
-  assert.equal(offeredRate(refusal(['30.000030 30.000030', '60.000240 60.000240'])), 30);
-  assert.equal(offeredRate(refusal(['1.000000 60.000000'])), 30);
+  assert.equal(offeredRate(refusal(['60.000240 60.000240', '1.000000 30.000030'])), 30.00003);
+  assert.equal(offeredRate(refusal(['1.000000 60.000000'])), 60); // ffmpeg takes only a mode's highest rate
   assert.equal(offeredRate(refusal(['25.000000 25.000000', '50.000000 50.000000'])), 50);
   assert.equal(offeredRate('[avfoundation @ 0x1] Video device not found'), null);
 });

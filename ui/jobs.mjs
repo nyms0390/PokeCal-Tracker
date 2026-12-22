@@ -12,7 +12,9 @@ import { HttpError } from './errors.mjs';
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const STDERR_TAIL = 2000; // characters of a child's stderr kept for its error message
 const STOP_GRACE_MS = 3000; // how long a child gets to end by itself before it is killed
-const LIVE_STOP_GRACE_MS = 15000; // a live capture reads what is queued and parses once more before it ends
+// A live capture reads what is queued and parses the whole session once more before it ends. That took about 0.3 s a
+// match when measured, so this is far more than an evening needs.
+const LIVE_STOP_GRACE_MS = 60000;
 const OCR_TAIL_BYTES = 65536; // enough of ocr.jsonl's end to hold its last complete line
 const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
 
@@ -134,7 +136,7 @@ export function createJobs({ sessions, maxUploadBytes }) {
         const finish = (error) => { if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(m, error); } res(); };
         child.on('error', (e) => finish(e.message));
         child.on('close', (code) => {
-          if (job.stopping) finish(sessions.hasLog(m.id) ? null : 'Stopped before the capture showed a picture.');
+          if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
           else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The live reader stopped with code ${code}.`);
         });
       });

@@ -45,12 +45,13 @@ export function listDevices() {
 }
 
 // The frame rate to ask an avfoundation device for, from the modes ffmpeg prints when it refuses the default
-// ("1920x1080@[30.000030 30.000030]fps"): 30 where a mode covers it, else the highest offered. null: another error.
+// ("1920x1080@[1.000000 30.000030]fps"). It takes only a mode's highest rate, give or take 0.01, so that is what this
+// picks from: 30 where offered, else the highest. null: another error.
 export function offeredRate(stderr) {
   if (!/framerate .* is not supported/i.test(stderr)) return null;
-  const modes = [...stderr.matchAll(/@\[\s*([\d.]+)\s+([\d.]+)\s*\]\s*fps/g)].map((m) => [+m[1], +m[2]]);
-  if (!modes.length) return null;
-  return modes.some(([lo, hi]) => lo <= 30.01 && hi >= 29.99) ? 30 : Math.max(...modes.map((m) => m[1]));
+  const rates = [...stderr.matchAll(/@\[\s*[\d.]+\s+([\d.]+)\s*\]\s*fps/g)].map((m) => +m[1]);
+  if (!rates.length) return null;
+  return rates.find((r) => Math.abs(r - 30) < 0.01) ?? Math.max(...rates);
 }
 
 // What ffmpeg's device listing names, as sources to capture: [{ device } | { screen }], video only.

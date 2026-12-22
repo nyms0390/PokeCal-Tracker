@@ -104,6 +104,14 @@ function mark(selector, current, ariaCurrent) {
 // there until the end is reached again.
 const live = () => log?.state === 'live';
 const atEnd = () => at >= replay.steps.length - 1;
+// Nothing after this step. In a live capture an earlier game goes on into the next one, so that playing or stepping
+// forward catches up with the battle.
+const atNewest = () => atEnd() && (!live() || gameIndex === games.length - 1);
+function forward() {
+  if (atNewest()) return false;
+  if (atEnd()) showGame(gameIndex + 1, 0, { keepPlaying: true }); else { at += 1; render(); }
+  return true;
+}
 let shown = {}; // what the step list and the turn ticks were last built for
 function render() {
   const step = replay.steps[at];
@@ -157,10 +165,10 @@ function render() {
   $('[data-steps] [aria-current], [data-steps] .editor')?.scrollIntoView({ block: 'nearest' });
 
   const play = $('[data-act="play"]');
-  play.textContent = playing ? 'Pause' : !atEnd() ? 'Play' : live() ? 'Live' : 'Replay';
-  play.disabled = live() && !playing && atEnd();
+  play.textContent = playing ? 'Pause' : !atNewest() ? 'Play' : live() ? 'Live' : 'Replay';
+  play.disabled = live() && !playing && atNewest();
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
-  $('[data-act="next"]').disabled = at >= replay.steps.length - 1;
+  $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
   drawArrow(step.focus);
 }
@@ -170,20 +178,19 @@ function schedule() {
   clearTimeout(timer);
   if (!playing) return;
   timer = setTimeout(() => {
-    if (at >= replay.steps.length - 1) { stop(); render(); return; }
-    at += 1; render(); schedule();
+    if (forward()) schedule(); else { stop(); render(); }
   }, STEP_MS / speed);
 }
 function go(index) { stop(); at = Math.max(0, Math.min(replay.steps.length - 1, index)); render(); }
 const actions = {
   start: () => go(0),
   prev: () => go(at - 1),
-  next: () => go(at + 1),
+  next: () => { stop(); if (!forward()) render(); },
   play: () => {
     if (playing) { stop(); render(); return; }
-    if (live() && atEnd()) return; // nothing newer to play
+    if (live() && atNewest()) return; // nothing newer to play
     editing = false; // playing and correcting don't go together
-    if (at >= replay.steps.length - 1) at = 0;
+    if (atNewest()) at = 0;
     playing = true; render(); schedule();
   },
   speed: () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; render(); schedule(); },
@@ -239,8 +246,8 @@ for (const b of document.querySelectorAll('[data-revert]')) {
   });
 }
 
-function showGame(index, stepIndex = 0) {
-  stop();
+function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
+  if (!keepPlaying) stop(); // the step already waited for comes when it was due
   gameIndex = index;
   replay = buildReplay(games[index].events, games[index].match);
   at = Math.max(0, Math.min(replay.steps.length - 1, stepIndex));
@@ -277,7 +284,7 @@ function showLive() {
 // Takes the newest state of a live capture: grown, unchanged or ended.
 function useLive(next) {
   const grew = !log || next.rev !== log.rev;
-  const was = replay && { game: gameIndex, event: replay.steps[at].event, at, playing, following: atEnd() && !playing && gameIndex === games.length - 1 };
+  const was = replay && { game: gameIndex, event: replay.steps[at].event, at, following: atNewest() && !playing };
   log = next;
   showLive();
   if (log.state === 'failed') { $('[data-picker]').hidden = $('[data-replay]').hidden = true; say(log.message); return; }
@@ -288,8 +295,7 @@ function useLive(next) {
       const g = !was || was.following ? games.length - 1 : Math.min(was.game, games.length - 1);
       // Reading on can add a step before the one shown, so that one is found again by its time and type.
       const same = was ? games[g].events.findIndex((e) => e.t === was.event.t && e.type === was.event.type && e.side === was.event.side && e.slot === was.event.slot) : -1;
-      showGame(g, !was || was.following ? games[g].events.length - 1 : same >= 0 ? same : was.at);
-      if (was?.playing) { playing = true; render(); schedule(); }
+      showGame(g, !was || was.following ? games[g].events.length - 1 : same >= 0 ? same : was.at, { keepPlaying: live() });
     }
   }
   if (live()) {
@@ -311,7 +317,11 @@ async function watch() {
     const next = await api(`/api/logs/${encodeURIComponent(params.get('id'))}`);
     if (live()) say('');
     useLive(next);
-  } catch (e) { say(e.message); liveTimer = setTimeout(watch, LIVE_POLL_MS); }
+  } catch (e) {
+    say(e.message);
+    // Deleted meanwhile: nothing more will come. Any other failure (the app restarting) is asked again.
+    if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; showLive(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-picker]').hidden = true; return; }
+    liveTimer = setTimeout(watch, LIVE_POLL_MS); }
 }
 $('[data-live-stop]').addEventListener('click', async () => {
   log.stopping = true;

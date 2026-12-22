@@ -11,7 +11,7 @@ export const say = (text) => { statusLine.textContent = text ?? ''; statusLine.h
 export async function api(path, options) {
   const res = await fetch(path, options);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `The tracker app answered ${res.status}.`);
+  if (!res.ok) throw Object.assign(new Error(data.error ?? `The tracker app answered ${res.status}.`), { status: res.status });
   return data;
 }
 

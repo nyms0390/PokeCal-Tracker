@@ -103,10 +103,14 @@ api('/api/profiles').then((all) => {
 
 // What can be captured now. Asked again when the page gets the focus back, so a device plugged in or an OBS
 // camera started meanwhile shows up; the choice made stays while its device is still there.
+let listed = null;
 async function listCaptures() {
-  const select = $('[data-captures]'), chosen = select.value;
   let choices = [], problem = 'No capture device found';
   try { choices = await api('/api/captures'); } catch (e) { problem = e.message; }
+  const found = JSON.stringify([choices, choices.length ? '' : problem]);
+  if (found === listed) return;
+  listed = found;
+  const select = $('[data-captures]'), chosen = select.value; // read now: it may have been changed while the list was fetched
   select.replaceChildren(...(choices.length ? choices.map((c) => el('option', { value: c.id, textContent: c.label })) : [el('option', { value: '', textContent: problem })]));
   if (choices.some((c) => c.id === chosen)) select.value = chosen;
   select.disabled = $('[data-live-start]').disabled = !choices.length;

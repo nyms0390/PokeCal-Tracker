@@ -15,7 +15,7 @@
 //        --stop-on-stdin-end: stop when standard input ends. The app stops a run this way: it works on Windows, which
 //        has no polite signal, and an app that crashed ends the input too, so no capture is left running.
 //        --matches N: stop 3 s after the Nth match ends (default 1); --matches 0 runs until Ctrl-C
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { Transform } from 'node:stream';
@@ -43,11 +43,12 @@ const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf
 
 mkdirSync(out, { recursive: true });
 const ocr = createWriteStream(ocrPath);
+const tracked = !replay && bin === 'track';
 const child = replay
   ? spawn(process.execPath, ['-e', FEED, bin, String(speed)], { stdio: ['ignore', 'pipe', 'inherit'] })
   : bin === 'track' || bin.endsWith('.mjs')
     // The portable reader (track.mjs: ffmpeg capture device or screen + the open OCR model).
-    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] })
+    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest, ...(tracked ? ['--stop-on-stdin-end'] : [])], { stdio: [tracked ? 'pipe' : 'ignore', 'pipe', 'inherit'] })
     : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
 // Only whole lines reach ocr.jsonl: parse.mjs reads the file while it grows, and a reader that was killed can end mid-line.
 const utf8 = new StringDecoder('utf8');
@@ -99,16 +100,20 @@ function replace(from, to) {
 }
 
 // The log is written beside turn-log.jsonl and moved over it, so whoever reads it meanwhile never sees half of one.
-function parse() {
+async function parse() {
   const next = `${out}/turn-log.next.jsonl`;
-  const r = spawnSync(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`], { encoding: 'utf8' });
-  if (r.status !== 0 || !existsSync(next)) return [];
+  const failed = await new Promise((res) => execFile(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`], { maxBuffer: Infinity }, res));
+  if (failed || !existsSync(next)) return [];
   replace(next, logPath);
   replace(`${out}/turn-log.next.sentences.txt`, `${out}/turn-log.sentences.txt`);
   try { return readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
 }
 
-function update() {
+// One update at a time: parsing a long session takes seconds, and reading and stopping go on meanwhile.
+let updating = null;
+const update = () => (updating ??= readNew().finally(() => { updating = null; }));
+
+async function readNew() {
   if (!existsSync(ocrPath)) return;
   const size = statSync(ocrPath).size;
   if (size === lastSize) return;
@@ -116,9 +121,10 @@ function update() {
   const text = readFileSync(ocrPath, 'utf8');
   if (liveStart == null) liveStart = JSON.parse(text.split('\n')[0] || '{}').liveStart ?? null;
   if (text.split('\n').length < 3) return;
+  const events = await parse();
   const now = Date.now() / 1000;
   let turn = 0, game = 1;
-  for (const e of parse()) {
+  for (const e of events) {
     if (e.type === 'turn') turn = e.n;
     if (e.type === 'match') game = e.game ?? 1;
     const key = e.type === 'match' ? `match|${game}` : `${e.type}|${e.t}|${e.side ?? ''}|${e.slot ?? ''}|${game}|${e.n ?? ''}`;
@@ -156,7 +162,8 @@ const median = (v) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.leng
 function stop() {
   if (stopping) { child.kill('SIGKILL'); return; }
   stopping = true;
-  child.kill('SIGINT');
+  // track.mjs is stopped by ending its input, so that it reads what it has queued on Windows too.
+  if (tracked) child.stdin.end(); else child.kill('SIGINT');
   setTimeout(() => child.kill('SIGKILL'), 4000).unref();
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { userStop = true; stop(); });
@@ -165,16 +172,19 @@ if (stopOnStdinEnd) { const end = () => { if (!stopping) { userStop = true; stop
 process.stdout.on('error', () => { userStop = true; stop(); });
 
 const timer = setInterval(update, 2000);
-child.on('close', (code) => {
+child.stdin?.on('error', () => {}); // it ended by itself just as it was asked to
+child.on('close', (code, signal) => {
   clearInterval(timer);
-  const done = () => {
+  const done = async () => {
+    await updating;
     lastSize = -1;
-    update();
+    await update();
     writeStats();
     console.log(`\nturn log: ${logPath} (${printed.size} events); latency per type in ${out}/live-stats.json`);
     console.log(`Done — turn log at ${logPath}${ended ? '' : ' (no win/lose message seen)'}`);
     if (!userStop && !quiet) spawnSync('afplay', ['/System/Library/Sounds/Glass.aiff']);
-    process.exit(code ?? 0);
+    if (signal && !stopping) console.error(`live: the reader was ended by ${signal}`);
+    process.exit(code ?? (stopping ? 0 : 1));
   };
   if (ocr.writableFinished) done(); else ocr.on('finish', done);
 });
