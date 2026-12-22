@@ -173,6 +173,7 @@ label.field.quiet > span { font-size: var(--text-xs); color: var(--muted); }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); min-height: var(--control-height); }
 input[type="number"], select { font: inherit; font-size: var(--text-md); color: var(--ink); width: 100%; min-height: var(--control-height); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair.lead > :first-child { grid-column: 1 / -1; }
 .pair[hidden] { display: none; }
 .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .team-set { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-soft); }

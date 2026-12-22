@@ -3,6 +3,7 @@
   "about": "Pokémon Champions on iPad, zh-TW UI, screen recording (2360×1640). The layout of October and November 2026, before an update of the game moved the plates and buttons: for recordings from then (--profile with this path).",
   "aspect": 1.439,
   "device": "iPad",
+  "view": "gameplay",
   "ref": [2360, 1640],
   "feed": [0, 0, 1, 1],
   "language": "zh-TW",

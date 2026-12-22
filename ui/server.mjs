@@ -37,7 +37,7 @@ const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-uplo
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), device: p.device ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
+  return { name: f.replace(/\.json$/, ''), device: p.device ?? null, view: p.view ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {

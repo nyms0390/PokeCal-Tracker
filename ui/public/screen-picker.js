@@ -1,41 +1,53 @@
-// The two lists that say how a picture is read: the shape of the game screen and its language. Together they name one
-// of the reader's profiles (screens.mjs has the rules).
+// The lists that say how a picture is read: the shape of the game screen, the player's own view or a broadcast, and the
+// language. Together they name one of the reader's profiles (screens.mjs has the rules).
 import { el } from './shared.js';
-import { languages, nearestRatio, profileOf, ratioText, ratios } from './screens.mjs';
+import { choices, nearestRatio, profileOf, ratioText, ratios } from './screens.mjs';
 
-// Builds the lists in `host`. With `automatic` the reader may be left to choose: both lists start on Automatic.
-// Without it a shape is always set (setRatio) and an open language asks for a choice. value() is a profile's name or ''.
-// onPick gets the list a person changed: 'shape' or 'language'.
+// Builds the lists in `host`. With `automatic` the reader may be left to choose: all lists start on Automatic.
+// Without it a shape is always set (setRatio), and what is still open asks for a choice. value() is a profile's name or ''.
+// onPick gets the list a person changed: 'aspect', 'view' or 'language'.
 export function screenPicker(host, { automatic = false, onPick = () => {} }) {
-  const list = (label) => { const s = el('select', { disabled: true }); host.append(el('label', { className: 'field' }, label, s)); return s; };
-  const shape = list('Game screen'), language = list('Language');
-  const none = (text) => el('option', { value: '', textContent: text });
-  let profiles = [], ratio = null, now = null;
-  const show = (nextRatio, profile) => {
+  const unset = automatic ? 'Automatic' : 'Choose…';
+  let profiles = [], ratio = null, now = null, wish = {}; // wish: the view and language chosen, also before they settle a profile
+  const list = (key, label) => {
+    const s = el('select', { disabled: true });
+    s.dataset.list = key;
+    s.addEventListener('change', () => pick(key));
+    host.append(el('label', { className: 'field' }, label, s));
+    return s;
+  };
+  const shape = list('aspect', 'Game screen'), view = list('view', 'View'), language = list('language', 'Language');
+  const none = () => el('option', { value: '', textContent: unset });
+  const show = (nextRatio, profile, like = {}) => {
     ratio = nextRatio; now = profile;
-    shape.replaceChildren(...(automatic || ratio === null ? [none(automatic ? 'Automatic' : 'Choose…')] : []), ...ratios(profiles).map((r) => el('option', { value: String(r), textContent: ratioText(profiles, r) })));
+    const from = ratio === null ? {} : now ?? like;
+    wish = { view: from.view ?? '', language: from.language ?? '' };
+    shape.replaceChildren(...(automatic || ratio === null ? [none()] : []), ...ratios(profiles).map((r) => el('option', { value: String(r), textContent: ratioText(profiles, r) })));
     shape.value = ratio === null ? '' : String(ratio);
     shape.disabled = !profiles.length;
-    language.replaceChildren(...(now ? [] : [none(automatic ? 'Automatic' : 'Choose…')]), ...(ratio === null ? [] : languages(profiles, ratio).map((l) => el('option', { value: l.id, textContent: l.text, disabled: !l.can }))));
-    language.value = now?.language ?? '';
-    language.disabled = ratio === null;
+    for (const [select, key] of [[view, 'view'], [language, 'language']]) {
+      const known = ratio === null ? [] : choices(profiles, key, ratio, key === 'language' ? wish.view : null);
+      select.replaceChildren(...(wish[key] ? [] : [none()]), ...known.map((c) => el('option', { value: c.id, textContent: c.text, disabled: !c.can })));
+      select.value = wish[key];
+      select.disabled = ratio === null;
+    }
   };
-  const pick = (list) => {
+  const pick = (key) => {
     const next = shape.value ? Number(shape.value) : null;
-    const settled = profileOf(profiles, next, language.value);
-    // Automatic means the reader's own pick, so a shape chosen there always comes with a language.
-    show(next, settled ?? (automatic ? profiles.find((p) => p.aspect === next) ?? null : null));
-    onPick(list);
+    const like = { view: view.value, language: language.value };
+    const settled = profileOf(profiles, next, like);
+    // Automatic means the reader's own pick, so a shape chosen there always comes with the rest.
+    show(next, settled ?? (automatic ? profiles.find((p) => p.aspect === next) ?? null : null), like);
+    onPick(key);
   };
-  shape.addEventListener('change', () => pick('shape'));
-  language.addEventListener('change', () => pick('language'));
   show(null, null);
   return {
     fill: (all) => { profiles = all; show(null, null); },
     set: (name) => { const p = profiles.find((x) => x.name === name); if (p) show(p.aspect, p); },
-    setRatio: (aspect, language = null) => { const r = nearestRatio(profiles, aspect); show(r, profileOf(profiles, r, language)); },
+    // `like`: the { view, language } to keep where this shape has them.
+    setRatio: (aspect, like = {}) => { const r = nearestRatio(profiles, aspect); show(r, profileOf(profiles, r, like), like); },
     ratio: () => ratio,
-    language: () => now?.language ?? null,
+    like: () => wish,
     value: () => now?.name ?? '',
   };
 }

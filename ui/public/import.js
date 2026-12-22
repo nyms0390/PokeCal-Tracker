@@ -106,7 +106,7 @@ async function importFile(file) {
 // The screen chosen for the next video: a profile's name, or '' to let the reader pick.
 const videoScreen = screenPicker($('[data-video-profile]'), { automatic: true });
 const liveScreen = screenPicker($('[data-live-profile]'), { automatic: true });
-const setupScreen = screenPicker($('[data-setup-profile]'), { onPick: (list) => { if (list === 'shape') chosen = true; else spoken = setupScreen.language(); screenPicked(); } });
+const setupScreen = screenPicker($('[data-setup-profile]'), { onPick: (list) => { if (list === 'aspect') chosen = true; else like = setupScreen.like(); screenPicked(); } });
 const profile = videoScreen.value;
 let profiles = [];
 async function knowProfiles() {
@@ -159,7 +159,7 @@ $('[data-live-form]').addEventListener('submit', async (e) => {
 });
 
 // ---------- sharing a window: pick it, check the game area, start ----------
-let corrected = false, box = null, chosen = false, spoken = null; // chosen: the game screen was picked by a person, now or last time; spoken: the language, now
+let corrected = false, box = null, chosen = false, like = null; // chosen: the game screen was picked by a person, now or last time; like: the view and language picked, now
 
 function showSetup(on) {
   $('[data-setup]').hidden = !on;
@@ -174,18 +174,18 @@ function fitToScreen() {
   share.setGameArea(guessArea(share.source().video, fitted), fitted);
   showStart();
 }
-// A box set by hand stays when only the language changes, not the shape.
+// A box set by hand stays when the view or language changes, not the shape.
 let fitted = null;
 function screenPicked() { if (corrected && setupScreen.ratio() === fitted) showStart(); else fitToScreen(); }
-// The picture gives the shape; the language is last time's, or the only one that shape is read in, or left open.
-const offerScreen = () => setupScreen.setRatio(shape(), spoken ?? profiles.find((p) => p.name === share.remembered().profile)?.language);
+// The picture gives the shape; view and language are last time's, or the only ones that shape is read in, or left open.
+const offerScreen = () => setupScreen.setRatio(shape(), like ?? profiles.find((p) => p.name === share.remembered().profile));
 async function chooseWindow() {
   say('');
   try {
     if (!await share.pick()) return;
     await asking;
     try { await knowProfiles(); } catch (e) { share.endShare(); showSetup(false); throw e; }
-    spoken = null;
+    like = null;
     const was = share.remembered();
     // The same window as last time keeps its screen, whatever its shape, when the box or the screen was set by hand.
     chosen = share.knownWindow() && profiles.some((p) => p.name === was.profile);
@@ -196,7 +196,7 @@ async function chooseWindow() {
     showStart();
     box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
     showSetup(true);
-    (setupScreen.value() ? $('[data-setup-start]') : $('[data-setup-profile] label:last-child select')).focus();
+    (setupScreen.value() ? $('[data-setup-start]') : $('[data-setup-profile] [data-list=view]')).focus();
   } catch (e) { say(e.message); }
 }
 $('[data-setup-again]').addEventListener('click', chooseWindow);

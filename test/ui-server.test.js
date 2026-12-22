@@ -340,11 +340,11 @@ test('a video that was read without finding a battle says which screen it was re
   writeFileSync(join(dir, 'turn-log.jsonl'), '{"type":"match","schema":1,"profile":"broadcast-en"}\n');
   const s = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
   assert.deepEqual([s.state, s.games], ['done', []]);
-  assert.match(s.hint, /read as 16:9 \(Switch\) in English, picked from the shape of the picture\..*read it again as 1\.44:1 \(iPad\) in 繁體中文 or 16:9 \(Switch\) in 繁體中文\./);
+  assert.match(s.hint, /read as 16:9 \(Switch\), Broadcast, English, picked from the shape of the picture\..*read it again as 1\.44:1 \(iPad\), Gameplay, 繁體中文 or 16:9 \(Switch\), Gameplay, 繁體中文\./);
   // Asked for by name: the hint says so instead.
   writeFileSync(join(dir, 'session.json'), JSON.stringify({ id: 'quiet', title: 'quiet', source: { kind: 'video', name: 'quiet.mp4', profile: 'broadcast-en' }, created: new Date().toISOString() }));
   const named = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
-  assert.match(named.hint, /read as 16:9 \(Switch\) in English, as asked/);
+  assert.match(named.hint, /read as 16:9 \(Switch\), Broadcast, English, as asked/);
   await fetch(`${base}/api/logs/quiet`, { method: 'DELETE' });
   // A log with a battle in it has no hint.
   const made = await (await post('/api/import/file?name=fine.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
