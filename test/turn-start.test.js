@@ -1,3 +1,4 @@
+// What the choose screens give: the start of turns, and HP on the plates.
 // When a match's first turn begins: a menu can look like the choose screen, and a capture is usually started before
 // the battle, so parse.mjs must not count such a screen as turn 1.
 import { test } from 'node:test';
@@ -45,4 +46,24 @@ test('an HP read without its slash or percent sign still shows a battle, and a m
   for (const own of ['1777177', '177n77', '177177', '1207177']) assert.deepEqual(first({ you_left_hp: own }), [3], own);
   assert.deepEqual(first({ opp_left_hp: '100' }), [3]);
   for (const other of ['49,400VP', '3', 'No.12']) assert.deepEqual(first({ opp_left_hp: other }), [], other);
+});
+
+test('your own Pokémon first seen damaged gets its HP, once two samples agree on its maximum', () => {
+  const hpOf = (...reads) => parse([msg(0.5, ''), choose(3), ...reads.map((hp, i) => choose(3.25 + i / 4, { ...PLATES, you_left_hp: hp }))]).find((e) => e.type === 'turn').active.you.left.hp;
+  assert.deepEqual(hpOf('133/177', '133/177'), { cur: 133, max: 177 });
+  assert.deepEqual(hpOf('133/177', '133/177', '1337177'), { cur: 133, max: 177 });
+  // One read alone, two that differ, or more HP than the maximum prove no maximum.
+  for (const reads of [['133/177'], ['133/177', '133/171'], ['177/133', '177/133']]) assert.equal(hpOf(...reads), undefined, reads.join());
+});
+
+test('a maximum learned from a hurt Pokémon invents no hit, and a later full read corrects it', () => {
+  const at = (t, plates) => [0, 0.25, 0.5].map((d) => choose(t + d, { ...PLATES, ...plates }));
+  // The capture starts mid-battle: Rillaboom was at 60 before it, comes in from the bench and is not hit.
+  const bench = parse([msg(0.5, ''), ...at(3, {}), msg(8, '愛管侍，回來！'), msg(11, '上吧！轟擂金剛猩！'), msg(15, '對手的烈咬陸鯊使出了守住！'), ...at(25, { you_left: '轟擂金剛猩', you_left_hp: '60/207' })]);
+  assert.deepEqual(bench.filter((e) => e.type === 'turn').at(-1).active.you.left, { species: 'Rillaboom', hp: { cur: 60, max: 207 } });
+  assert.deepEqual(bench.filter((e) => e.type === 'hp'), []);
+  // 177 misread as 171 on every sample of the first screen.
+  const battle = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/171' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: '177/177' }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '77/177' })]);
+  assert.deepEqual(battle.filter((e) => e.type === 'turn').map((e) => e.active.you.left.hp), [{ cur: 133, max: 171 }, { cur: 177, max: 177 }, { cur: 77, max: 177 }]);
+  assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 77, max: 177 });
 });

@@ -334,6 +334,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return { name: n.species, dist: 0, conf: 'sure' };
   };
   const ownMax = {}; // species -> max HP
+  const hurtOnly = new Set(); // species whose max HP is known only from reads below it
 
   function parseOwnHp(raw, species) {
     const groups = raw.split(/[^0-9]+/).filter(Boolean);
@@ -360,6 +361,23 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (+rest > max || rest.length > M.length) rest = rest.slice(0, -1); // drop the separator read as a digit
     if (!rest || +rest > max) return null;
     return { cur: +rest, max };
+  }
+  // Two reads with a clear "/" that agree give the maximum, also of a Pokémon never seen at full HP (hit as it came
+  // in, or a capture started mid-battle). Such a maximum may be one misread seen twice: later reads replace it.
+  function learnOwnMax(species, raws) {
+    if (ownMax[species] && !hurtOnly.has(species)) return;
+    const pairs = raws.map((raw) => raw.match(/^(\d{1,3})\s*\/\s*(\d{2,3})$/)).filter((m) => m && +m[1] <= +m[2]);
+    const max = mode(pairs.map((m) => m[2])), agree = pairs.filter((m) => m[2] === max);
+    if (agree.length >= 2) {
+      ownMax[species] = +max;
+      if (agree.some((m) => m[1] === max)) hurtOnly.delete(species); else hurtOnly.add(species);
+      return;
+    }
+    const before = ownMax[species];
+    delete ownMax[species];
+    const full = raws.map((raw) => parseOwnHp(raw, species)).filter((r) => r?.learned).at(-1);
+    if (full) hurtOnly.delete(species);
+    if (full || before) ownMax[species] = full?.max ?? before;
   }
   function parseOppPct(raw) {
     const m = raw.match(/\d+/);
@@ -407,10 +425,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         if (!known[side].includes(species)) known[side].push(species);
         let hp = null;
         if (!pctSide(side)) {
-          for (const raw of hps) {
-            const r = parseOwnHp(raw, species);
-            if (r?.learned) ownMax[species] = r.max;
-          }
+          learnOwnMax(species, hps);
           const reads = hps.map((raw) => parseOwnHp(raw, species)).filter(Boolean);
           hp = mode(reads.map((r) => `${r.cur}/${r.max}`));
           hp = hp ? { cur: +hp.split('/')[0], max: +hp.split('/')[1] } : null;
@@ -1108,7 +1123,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     for (const e of inTurn.filter((e) => e.type === 'switch' && e.in)) {
       const sp = base0(e.in);
       const k = `${e.side}:${sp}`;
-      const start = lastKnown[k] ?? (pctSide(e.side) ? 100 : ownMax[sp] ?? null);
+      // First seen coming in means full HP, unless the recording missed what happened to it before.
+      const start = lastKnown[k] ?? (pctSide(e.side) ? 100 : game?.partial && hurtOnly.has(sp) ? null : ownMax[sp] ?? null);
       mons.push({ side: e.side, species: sp, start, max: ownMax[sp], t0: e.t, slot: e.slot, fresh: !(k in lastKnown) });
     }
     // Spread moves print nothing on a neutral hit: each mon in range (foes; for Earthquake-like moves the ally
