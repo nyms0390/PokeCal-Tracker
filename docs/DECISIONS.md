@@ -122,7 +122,6 @@ The owner asked for a workflow that, when a PR is opened, synchronized or reopen
 - Drafts are mailed too, since PRs here open as drafts. Every push sends another mail.
 - Not mailed: PRs from forks or Dependabot (GitHub gives those runs no secrets), and pushes to a PR that conflicts with its base (GitHub does not start `pull_request` workflows for those).
 
-
 ## A YouTube link as an Import source, and your team in Replay (2026-12-22)
 
 The owner: "I don't want to test with video. Can I drop the youtube link?" Shown a sketch of a YouTube link field on Import and a "Your team" panel in Replay, he said "Yes go ahead", then asked "It still have to be downloaded first? If so, cleanup the file after recognized."
@@ -131,3 +130,11 @@ The owner: "I don't want to test with video. Can I drop the youtube link?" Shown
 - After review M-20261222-01: a download is held to the limit for a dropped video and stopped after 5 minutes with nothing new; live streams are refused. On the team panel, a team preview line kept beside your sheet (a Pokémon the sheet left out, told by having no `Level:` line) is shown as such and not counted among the sheet's sets. The panel still names the source by what the paste holds and the screen it was read from; recording the source on the match line would change the turn-log format. The session keeps the link, the times, the profile, the video's title, the OCR file and the turn log.
 - Only youtube.com and youtu.be video links are taken, rewritten as `https://www.youtube.com/watch?v=<id>` (no playlists, no other hosts).
 - Replay shows the game's `yourTeam` paste under the playback controls: one card per set with its item, ability, nature, stat points and moves. Where the paste came from is told by what it holds: stat points only from your own in-game team sheet, abilities without them from a broadcast's open team sheet, names and items alone from team preview; a video read with a profile that reads your own team sheet (`player-zh`) counts abilities without stat points as yours too (only the 能力 tab opened). For the in-game sheet each set is marked "Exact" (has stat points) or "Stat points not read", naming an item or ability not read when that is why. "Copy paste" copies the paste as written. Nothing in the turn log changes.
+
+## Live capture starts from Import and is watched in Replay (2026-12-22)
+
+The owner: "Build the live capture in another thread". Built to the approved sketch (2026-12-20): a Device choice and Start live on Import, Replay in live mode, Stop.
+
+- A live capture runs until Stop, not until the first match ends as `npm run live` does, so one capture holds a ladder session.
+- Beside the sketch, the Live capture card also asks which screen the capture shows: a 16:9 player view is otherwise read as a broadcast.
+- Built in this step: the replay field as the live view. Not built: the game video in the page and the assist notes over it.

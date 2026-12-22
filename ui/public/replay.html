@@ -15,7 +15,7 @@
       <a href="./">Import</a>
       <a class="active" href="./replay.html" aria-current="page">Replay</a>
     </nav>
-    <div class="header-tools"><div class="segmented" data-games role="group" aria-label="Game" hidden></div></div>
+    <div class="header-tools"><div class="segmented" data-games role="group" aria-label="Game" hidden></div><span class="meta" data-live-source hidden></span><button type="button" data-live-stop hidden>Stop</button></div>
   </header>
   <main id="main">
     <h1 class="visually-hidden" data-title>Replay</h1>
@@ -25,7 +25,7 @@
     <div class="stack" data-replay hidden>
       <div class="replay-main">
         <section class="card stage" aria-label="Field" data-stage>
-          <div class="stage-head"><h2 data-turn></h2><span data-field class="stage-head"></span></div>
+          <div class="stage-head"><span class="pill danger" data-live hidden>LIVE</span><h2 data-turn></h2><span data-field class="stage-head"></span><span class="pill" data-behind hidden></span></div>
           <div class="side-block opp"><span class="side-label">Their side</span><div class="side-row opp" data-side="opp"></div></div>
           <div class="divider"></div>
           <div class="side-block"><span class="side-label">Your side</span><div class="side-row" data-side="you"></div></div>

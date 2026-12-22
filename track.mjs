@@ -6,6 +6,8 @@
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
+//       --stall s: give up when the source sends no picture for s seconds (default 30)
+//       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
 //   node track.mjs --list-devices
 //   node track.mjs --learn-choose-video <video> --profile <name> [--from s] [--to s] [--learn-fps 1]  > profiles/<name>.choose.json
 //       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
@@ -18,7 +20,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
-import { frames, inputArgs, listDevices, probe, FFPROBE } from './reader/source.mjs';
+import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
 import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
@@ -26,7 +28,7 @@ import { readTeamTab, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
@@ -60,9 +62,25 @@ if (live) {
   width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
 }
 
-// ---------- recogniser ----------
-const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
-let rec = null;
+// ---------- stopping ----------
+// In place before the first ffmpeg starts, so no way of ending leaves one running and holding the device.
+let stopping = false, stalled = false, ffProc = null, silentMs = 0;
+let reading = false; // the main loop runs: a stop finishes what is queued. Before it, and while learning, a stop ends at once.
+const endProcess = () => { const p = ffProc; p?.kill('SIGTERM'); setTimeout(() => p?.kill('SIGKILL'), 2000).unref(); };
+function stop(exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  if (reading) { endProcess(); return; }
+  ffProc?.kill('SIGKILL');
+  process.exit(exitCode);
+}
+for (const [s, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.on(s, () => stop(128 + n));
+if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('error', () => stop()).resume(); process.stdin.unref?.(); }
+// A device can open and then send nothing: ffmpeg waits for it without a word, so that is watched here. It counts
+// its own ticks, not the clock, so a computer that slept does not find its capture given up on waking.
+const stallS = +opt('--stall', 30), TICK_MS = 500;
+if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
+const watched = (p) => { ffProc = p; silentMs = 0; };
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -79,25 +97,33 @@ function nonBlackBox(f) {
   if (y0 < 0 || x0 < 0) return null;
   return [x0 / nx, y0 / ny, (x1 + 1) / nx, (y1 + 1) / ny];
 }
-function probeInput(inp) {
+async function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const a = inputArgs(inp);
-  const r = spawnSync(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000 });
+  const open = () => { const a = inputArgs(inp); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
+  let r = await open();
+  // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
+  const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
+  if (rate) { inp.options = ['-framerate', String(rate)]; r = await open(); }
   const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
   if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
   return { width: w, height: h };
 }
 let content = [0, 0, 1, 1];
 if (live) {
-  const nat = probeInput(input);
+  const nat = await probeInput(input);
   let box = null;
   const waitStart = Date.now();
+  const noPicture = () => { log(`live: no picture after ${stallS} s (is the game showing in the capture?)`); process.exit(1); };
   // Wait for a frame whose non-black box covers at least 30% (not a black loading screen).
-  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true })) {
+  for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true, onProcess: watched })) {
+    silentMs = 0;
     const b = nonBlackBox(f);
     if (b && (b[2] - b[0]) * (b[3] - b[1]) >= 0.3) { box = b; break; }
-    if (Date.now() - waitStart > 30000) { log('live: no picture after 30 s (is the game showing in the capture?)'); process.exit(1); }
+    if (Date.now() - waitStart > stallS * 1000) noPicture();
   }
+  ffProc = null;
+  if (stalled) noPicture();
+  if (!box) { log('live: the capture ended before it showed a picture'); process.exit(1); }
   const cwPx = (box[2] - box[0]) * nat.width, chPx = (box[3] - box[1]) * nat.height;
   P = pickProfile(profilesDir, opt('--profile', 'auto'), cwPx / chPx);
   // Scale the capture so the picture is the profile's ref width.
@@ -106,6 +132,9 @@ if (live) {
   content = box;
   log(`live: capturing ${liveWindow} at ${nat.width}×${nat.height}; picture ${cwPx.toFixed(0)}×${chPx.toFixed(0)} (aspect ${(cwPx / chPx).toFixed(3)}) → profile ${P.name}; scaled ×${k.toFixed(2)} to ${width}×${height}`);
 }
+// ---------- recogniser ----------
+const files = await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') });
+let rec = null;
 // The profile can set reader options (broadcast: widen 1.5 for the small, soft English text); the command line wins.
 const widen = +opt('--widen', P.reader?.widen ?? 1);
 rec = noOcr ? null : await loadRecognizer({ ...files, threads: +opt('--threads', 2), widen });
@@ -209,18 +238,18 @@ async function flush(all = false) {
 
 let previewNameCarry = [];
 let lastT = 0, idx = 0, lastPNG = false, lastBoxCheck = -Infinity;
-let stopping = false, held = null;
+let held = null;
 const readOpts = { stretch: has('--stretch'), minConf: +opt('--min-conf', DEFAULT_MIN_CONF), pad: opt('--pad') ? +opt('--pad') : undefined };
 const confirmChoose = !has('--single-choose');
-let ffProc = null;
-function stop() { if (!stopping) { stopping = true; ffProc?.kill('SIGTERM'); } }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
 if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - programStart))).unref();
 
 const loopStart = performance.now();
-const src = frames({ input, fps, width, height, realtime: live, onProcess: (p) => { ffProc = p; } });
+let failure = null;
+reading = true;
+const src = frames({ input, fps, width, height, realtime: live, onProcess: watched });
 try {
   for await (const f0 of src) {
+    silentMs = 0;
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
@@ -311,8 +340,10 @@ try {
     idx++;
   }
 } catch (e) {
-  if (!stopping) { log(`track: ${e.message}`); process.exitCode = 1; }
+  if (!stopping) { failure = e.message; process.exitCode = 1; }
 }
+// A device or screen has no end of its own: one that stopped sending pictures was unplugged or closed.
+if (live && !input.file && !stopping && !failure) { failure = 'the capture stopped sending pictures'; process.exitCode = 1; }
 await flush(true);
 // A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
 out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
@@ -322,5 +353,6 @@ const cpuS = (cpu.user + cpu.system) / 1e6;
 log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).toFixed(1)} per s), ${stats.choose} choose; ${stats.reads} reads, ${stats.lines} lines; `
   + `gates ${(stats.gateMs / 1000).toFixed(1)} s, ${iconLibrary ? `${stats.icons} icons in ${(stats.iconMs / 1000).toFixed(1)} s, ` : ''}OCR ${(stats.ocrMs / 1000).toFixed(1)} s (${(stats.ocrMs / Math.max(1, stats.lines)).toFixed(1)} ms per line); `
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
+if (failure) log(`track: ${failure}`); // last, so whoever shows the end of stderr shows the reason
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
 await rec?.release();

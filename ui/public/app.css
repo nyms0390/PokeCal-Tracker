@@ -44,6 +44,8 @@ button, .button { font: inherit; font-size: var(--text-sm); font-weight: 500; mi
 button:hover:not(:disabled) { background: var(--accent-soft); }
 button:disabled { color: var(--muted); cursor: default; box-shadow: none; background: var(--surface-soft); }
 button.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 700; box-shadow: none; }
+a.button.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 700; box-shadow: none; }
+a.button.primary:hover { background: var(--accent-dark); }
 button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button.danger-text { color: var(--danger-dark); }
 button.icon { width: 44px; padding: 0; }
@@ -67,6 +69,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .drop { border: 1px dashed #b7c4bf; border-radius: var(--radius-control); padding: 22px 12px; text-align: center; font-size: var(--text-sm); color: var(--muted); background: var(--surface); }
 .drop.over { border-color: var(--accent); background: var(--surface-tint); color: var(--accent-dark); }
 .job-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.job-head .actions { display: flex; gap: 8px; }
 .bar { height: 8px; background: #e7ece9; border-radius: 999px; overflow: hidden; margin-top: 14px; }
 .bar > div { height: 100%; background: var(--accent); border-radius: 999px; }
 .bar.unknown > div { width: 30%; animation: slide 1.4s linear infinite; }

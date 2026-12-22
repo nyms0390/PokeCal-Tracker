@@ -3,7 +3,7 @@ import { $, el, say, api, clock } from './shared.js';
 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : 'end'}` : '');
-const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.kind === 'youtube' ? `YouTube${span(s)}` : s?.name ?? '');
+const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.kind === 'live' ? `Live capture, ${s.name}` : s?.kind === 'youtube' ? `YouTube${span(s)}` : s?.name ?? '');
 
 function gamePills(games) {
   return games.map((g, i) => {
@@ -13,7 +13,28 @@ function gamePills(games) {
   });
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const replayLink = (s, textContent, className = 'button') => el('a', { className, href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent });
+
+// A live capture has no length, so its card says how long it has run and what it has found instead of a bar.
+function liveCard(s) {
+  const turns = s.games.reduce((n, g) => n + g.turns, 0);
+  const facts = s.stopping ? ['Stopping…'] : !s.picture ? ['Waiting for a picture']
+    : ['Live', s.since ? clock(Date.now() / 1000 - s.since) : null, s.games.length ? `${plural(s.games.length, 'game')}, ${plural(turns, 'turn')}` : 'no battle yet'];
+  const stop = el('button', { type: 'button', textContent: 'Stop', disabled: s.stopping });
+  stop.addEventListener('click', async () => {
+    stop.disabled = true;
+    try { await api(`/api/logs/${encodeURIComponent(s.id)}/stop`, { method: 'POST' }); say(''); } catch (e) { say(e.message); }
+    refresh();
+  });
+  return el('section', { className: 'card' },
+    el('div', { className: 'job-head' },
+      el('div', {}, el('h3', { textContent: s.source.name }), el('p', { className: 'supporting', textContent: facts.filter(Boolean).join(' · ') })),
+      el('div', { className: 'actions' }, stop, replayLink(s, 'Open replay', 'button primary'))));
+}
+
 function jobCard(s) {
+  if (s.state === 'live') return liveCard(s);
   const downloading = s.state === 'downloading';
   const waiting = { copying: 'Copying the video', parsing: 'Reading the OCR file' }[s.state]
     ?? (downloading ? `Downloading${span(s.source ?? {})}${s.percent != null ? ` · ${Math.round(s.percent)}%` : ''}` : null);
@@ -41,9 +62,9 @@ function logRow(s) {
   return el('div', { className: 'log-row' },
     el('span', { className: 'title', textContent: s.title }),
     el('span', { className: 'muted', textContent: sourceText(s.source) }),
-    failed ? el('span', { className: 'status-line', textContent: s.message ?? 'Reading failed.' }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games)) : el('span', { className: 'muted', textContent: s.hint ?? 'No battle found' }),
+    failed ? el('span', { className: 'status-line', textContent: s.message ?? 'Reading failed.' }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games), s.message ? el('span', { className: 'status-line', textContent: `Ended early: ${s.message}` }) : null) : el('span', { className: 'muted', textContent: s.message ?? s.hint ?? 'No battle found' }),
     el('span', { className: 'muted', textContent: s.created ? day(s.created) : '' }),
-    el('span', { className: 'actions' }, failed || !s.games?.length ? null : el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: 'Replay' }), remove));
+    el('span', { className: 'actions' }, failed || !s.games?.length ? null : replayLink(s, 'Replay'), remove));
 }
 
 const SHOW_JOB_AFTER_MS = 300; // an import answers only when it is done; show its job card meanwhile
@@ -52,7 +73,7 @@ async function refresh() {
   clearTimeout(timer);
   let logs;
   try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
-  const busy = (s) => ['running', 'copying', 'downloading', 'parsing'].includes(s.state);
+  const busy = (s) => ['running', 'copying', 'downloading', 'parsing', 'live'].includes(s.state);
   const running = logs.filter(busy);
   const rest = logs.filter((s) => !busy(s));
   $('[data-jobs]').replaceChildren(...running.map(jobCard));
@@ -77,9 +98,40 @@ async function importFile(file) {
 }
 
 // The screen chosen for the next video: a profile's name, or '' to let the reader pick.
-const profile = () => $('[data-profiles]').value;
+const profile = () => $('[data-video-profile]').value;
 const LANGUAGE = { en: 'English', 'zh-TW': 'Traditional Chinese' };
-api('/api/profiles').then((all) => $('[data-profiles]').append(...all.map((p) => el('option', { value: p.name, textContent: `${p.name} (${LANGUAGE[p.language] ?? p.language ?? 'any language'})` }))), () => {});
+api('/api/profiles').then((all) => {
+  for (const select of document.querySelectorAll('[data-profiles]')) select.append(...all.map((p) => el('option', { value: p.name, textContent: `${p.name} (${LANGUAGE[p.language] ?? p.language ?? 'any language'})` })));
+}, () => {});
+
+// What can be captured now. Asked again when the page gets the focus back, so a device plugged in or an OBS
+// camera started meanwhile shows up; the choice made stays while its device is still there.
+let listed = null;
+async function listCaptures() {
+  let choices = [], problem = 'No capture device found';
+  try { choices = await api('/api/captures'); } catch (e) { problem = e.message; }
+  const found = JSON.stringify([choices, choices.length ? '' : problem]);
+  if (found === listed) return;
+  listed = found;
+  const select = $('[data-captures]'), chosen = select.value; // read now: it may have been changed while the list was fetched
+  select.replaceChildren(...(choices.length ? choices.map((c) => el('option', { value: c.id, textContent: c.label })) : [el('option', { value: '', textContent: problem })]));
+  if (choices.some((c) => c.id === chosen)) select.value = chosen;
+  select.disabled = $('[data-live-start]').disabled = !choices.length;
+}
+listCaptures();
+window.addEventListener('focus', listCaptures);
+
+$('[data-live-form]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  say('');
+  const { source, profile: screen } = Object.fromEntries(new FormData(e.target));
+  const button = $('[data-live-start]');
+  button.disabled = true;
+  try {
+    const made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, profile: screen }) });
+    location.href = `./replay.html?id=${encodeURIComponent(made.id)}`;
+  } catch (err) { say(err.message); button.disabled = false; }
+});
 
 async function importVideoPath(path) {
   say('');

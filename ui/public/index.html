@@ -28,7 +28,7 @@
           <div class="drop" data-drop="video">Drop a recording or broadcast</div>
           <form class="stack tight" data-video-form>
             <label class="field">Screen in the video
-              <select name="profile" data-profiles><option value="">Automatic, by the picture's shape</option></select>
+              <select name="profile" data-profiles data-video-profile><option value="">Automatic, by the picture's shape</option></select>
             </label>
             <label class="field">Or its path on this computer
               <input type="text" name="path" placeholder="~/Videos/match.mp4" autocomplete="off" spellcheck="false">
@@ -46,8 +46,15 @@
         </section>
         <section class="card source" aria-labelledby="src-live">
           <h2 id="src-live">Live capture</h2>
-          <p class="supporting">Not built yet. Use <code>npm run live</code>, then import its turn log.</p>
-          <button type="button" disabled>Start live</button>
+          <form class="stack tight" data-live-form>
+            <label class="field">Device
+              <select name="source" data-captures disabled><option value="">Looking for devices…</option></select>
+            </label>
+            <label class="field">Screen in the capture
+              <select name="profile" data-profiles><option value="">Automatic, by the picture's shape</option></select>
+            </label>
+            <button type="submit" data-live-start disabled>Start live</button>
+          </form>
         </section>
         <section class="card source" aria-labelledby="src-file">
           <h2 id="src-file">Turn log or OCR file</h2>

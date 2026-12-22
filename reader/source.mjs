@@ -3,7 +3,8 @@
 //
 //   for await (const { data, width, height, t } of frames({ input, fps, width, height })) …
 //   input: { file } | { device, format? } | { screen: true }; format defaults to the platform's (dshow / avfoundation / v4l2).
-import { spawn, spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 
 export const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE ?? 'ffprobe';
@@ -41,6 +42,51 @@ export function listDevices() {
   const args = fmt === 'dshow' ? ['-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'] : ['-f', 'avfoundation', '-list_devices', 'true', '-i', ''];
   const r = spawnSync(FFMPEG, ['-hide_banner', ...args], { encoding: 'utf8' });
   return (r.stderr ?? '').split('\n').filter((l) => /\]\s/.test(l)).map((l) => l.replace(/^\[[^\]]*\]\s*/, '')).join('\n');
+}
+
+// The frame rate to ask an avfoundation device for, from the modes ffmpeg prints when it refuses the default
+// ("1920x1080@[1.000000 30.000030]fps"). It takes only a mode's highest rate, give or take 0.01, so that is what this
+// picks from: 30 where offered, else the highest. null: another error.
+export function offeredRate(stderr) {
+  if (!/framerate .* is not supported/i.test(stderr)) return null;
+  const rates = [...stderr.matchAll(/@\[\s*[\d.]+\s+([\d.]+)\s*\]\s*fps/g)].map((m) => +m[1]);
+  if (!rates.length) return null;
+  return rates.find((r) => Math.abs(r - 30) < 0.01) ?? Math.max(...rates);
+}
+
+// What ffmpeg's device listing names, as sources to capture: [{ device } | { screen }], video only.
+export function parseDevices(stderr, format) {
+  const out = [];
+  let video = format !== 'avfoundation'; // avfoundation lists video and audio under headings
+  for (const raw of stderr.split(/\r?\n/)) {
+    const line = raw.replace(/^\[[^\]]*@[^\]]*\]\s*/, '');
+    if (format === 'avfoundation') {
+      if (/devices:\s*$/.test(line)) { video = /video devices:/i.test(line); continue; }
+      const name = line.match(/^\[\d+\]\s+(.+?)\s*$/)?.[1];
+      if (!video || !name) continue;
+      const screen = name.match(/^Capture screen (\d+)$/)?.[1];
+      out.push(screen ? { screen } : { device: name });
+    } else {
+      // dshow: "OBS Virtual Camera" (video), or (none) for some virtual cameras; older ffmpeg lists under headings.
+      if (/^DirectShow (video|audio) devices/i.test(line)) { video = /video/i.test(line); continue; }
+      const m = line.match(/^\s*"(.+)"\s*(?:\(([^)]*)\))?\s*$/);
+      if (m && (m[2] ? !/^audio$/i.test(m[2]) : video)) out.push({ device: m[1] });
+    }
+  }
+  return out;
+}
+
+// The sources a live run can capture on this machine: capture devices, then screens. Rejects when ffmpeg can't run.
+export async function captureSources() {
+  if (deviceFormat() === 'v4l2') {
+    const devices = readdirSync('/dev').filter((f) => /^video\d+$/.test(f)).sort((a, b) => a.slice(5) - b.slice(5)).map((f) => ({ device: `/dev/${f}` }));
+    return [...devices, ...(process.env.DISPLAY ? [{ screen: '0' }] : [])];
+  }
+  const fmt = deviceFormat();
+  const args = fmt === 'dshow' ? ['-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'] : ['-f', 'avfoundation', '-list_devices', 'true', '-i', ''];
+  // ffmpeg always ends this command with an error; only one that never started or hung is a failure.
+  const stderr = await new Promise((res, rej) => execFile(FFMPEG, ['-hide_banner', ...args], { encoding: 'utf8', timeout: 15000 }, (e, _out, err) => (e && (typeof e.code === 'string' || e.killed) ? rej(e) : res(err ?? ''))));
+  return [...parseDevices(stderr, fmt), ...(fmt === 'dshow' ? [{ screen: '0' }] : [])];
 }
 
 // Yields frames { data, width, height, t } where t is the sample-grid time (k / fps, plus input.from).

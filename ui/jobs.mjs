@@ -1,5 +1,5 @@
 // Work in progress on a session: copying a dropped video, downloading part of a YouTube video, parsing an OCR
-// file, reading a video.
+// file, reading a video, reading a live capture.
 // A job exists only while it runs. What it leaves in the session folder (turn-log.jsonl, or the error in
 // session.json) says how it ended, so nothing here outlives the work.
 import { spawn, spawnSync, execFile } from 'node:child_process';
@@ -16,14 +16,17 @@ const STDERR_TAIL = 2000; // characters of a child's stderr kept for its error m
 const STDOUT_LINE = 64 * 1024; // the longest stdout line from yt-dlp that is looked at
 const DOWNLOAD_STALL_MS = 5 * 60_000; // a download with nothing new for this long is stopped
 const STOP_GRACE_MS = 3000; // how long a child gets to end by itself before it is killed
+// A live capture reads what is queued and parses the whole session once more before it ends. That took about 0.3 s a
+// match when measured, so this is far more than an evening needs.
+const LIVE_STOP_GRACE_MS = 60000;
 const OCR_TAIL_BYTES = 65536; // enough of ocr.jsonl's end to hold its last complete line
 const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
 
-// The line of a script's stderr that says what went wrong: its own "track: …" message or the thrown Error,
-// not the stack frames and the Node version that follow it.
+// The line of a script's stderr that says what went wrong: its last "track: …" message or thrown Error, not the
+// stack frames and the Node version that follow it.
 export function readerError(stderr) {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  const hit = lines.findLast((l) => /^(track|live):/.test(l)) ?? lines.find((l) => /^(\w+)?Error:/.test(l));
+  const hit = lines.findLast((l) => /^((track|live)|(\w+)?Error):/.test(l));
   return hit ? hit.replace(/^(\w+)?Error:\s*/, '').replace(/^(track|live):\s*/, '') : null;
 }
 
@@ -78,7 +81,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     let kind; try { kind = sessions.meta(id).source?.kind; } catch { /* unreadable session.json */ }
     if (kind === 'youtube' && !downloadingElsewhere(dir)) removeClips(dir);
   }
-  const jobs = new Map(); // session id -> { state: 'copying' | 'downloading' | 'parsing' | 'running' | 'cancelled', child?, req?, duration?, percent? }
+  const jobs = new Map(); // session id -> { state: 'copying' | 'downloading' | 'parsing' | 'running' | 'live' | 'cancelled', child?, req?, duration?, percent?, ended? }
   const script = (name, args) => spawn(process.execPath, [join(root, name), ...args], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   // Starts a job on a child process and keeps the end of its stderr for the error message.
   const start = (id, state, child) => {
@@ -93,9 +96,27 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     const job = jobs.get(id);
     if (!job || job.state === 'cancelled') return Promise.resolve();
     const was = job.state;
+    if (was === 'live') return endLive(job);
     job.state = 'cancelled';
     if (was === 'copying') { job.req.destroy(); return Promise.resolve(); }
     return stopProcess(job.child);
+  }
+
+  // Ends a live capture and keeps its turn log. Closing its standard input asks it to stop, on every platform;
+  // resolves once it has written its last log. One that does not end in time is killed.
+  function endLive(job) {
+    job.stopping = true;
+    job.child.stdin.end();
+    const kill = setTimeout(() => stopProcess(job.child), LIVE_STOP_GRACE_MS);
+    return job.ended.finally(() => clearTimeout(kill));
+  }
+
+  // How a live capture is doing: when its picture started (null while it waits for one) and how far behind it is.
+  function liveStats(id) {
+    try {
+      const { liveStart, recent } = JSON.parse(readFileSync(sessions.file(id, 'live-stats.json'), 'utf8'));
+      return { since: liveStart ?? null, behind: recent ?? null };
+    } catch { return { since: null, behind: null }; } // not written yet
   }
 
   return {
@@ -103,6 +124,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     view(id) {
       const job = jobs.get(id);
       if (!job || job.state === 'cancelled') return null;
+      if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, ...liveStats(id) };
       if (job.state === 'downloading') return { state: job.state, percent: job.percent ?? null };
       return job.state === 'running' ? { state: job.state, read: lastOcrTime(sessions.file(id, 'ocr.jsonl')), duration: job.duration ?? null } : { state: job.state };
     },
@@ -136,6 +158,30 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
       };
       job.child.on('error', (e) => finish(e.message));
       job.child.on('close', (code) => finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The reader stopped with code ${code}.`));
+    },
+
+    // Reads a live capture into session `m` with the live driver the command line uses (live.mjs), until it is
+    // stopped or its source ends. Returns at once; the turn log grows while it runs.
+    capture(m, args, profile) {
+      const child = spawn(process.execPath, [join(root, 'live.mjs'), ...args, '--matches', '0', '--quiet', '--stop-on-stdin-end', ...(profile ? ['--profile', profile] : [])], { stdio: ['pipe', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+      child.stdin.on('error', () => {}); // it ended by itself just as it was asked to
+      const job = start(m.id, 'live', child);
+      job.ended = new Promise((res) => {
+        const finish = (error) => { if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(m, error); } res(); };
+        child.on('error', (e) => finish(e.message));
+        child.on('close', (code) => {
+          if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
+          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The live reader stopped with code ${code}.`);
+        });
+      });
+    },
+    capturing: () => [...jobs.values()].some((j) => j.state === 'live'),
+    // Stops a live capture and keeps what it read. False when none is running on this session.
+    async endCapture(id) {
+      const job = jobs.get(id);
+      if (job?.state !== 'live') return false;
+      await endLive(job);
+      return true;
     },
 
     // Downloads the part `from`..`to` (seconds, or null) of a YouTube video into session `m` with yt-dlp, then reads it
