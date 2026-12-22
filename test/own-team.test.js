@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTeamTab, TEAM_SCREEN, teamTab } from '../reader/team-screen.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
-import { loadLexicon } from '../lexicon.mjs';
+import { loadLexicon, speciesName } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
 
@@ -351,6 +351,32 @@ test('the parser puts your team, read from the team sheet, on the game, and chan
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('names on your side that are no Pokémon\'s (nicknames nothing identified) do not keep your team sheet off the game', () => {
+  // Three of your Pokémon called by nicknames in the battle text and the ability banner; the team preview keeps the species.
+  const nick = { 雷丘: '小雷電', 幽尾玄魚: '阿幽', 具甲武者: '甲甲' };
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl')).map((r) => {
+    if (!r.regions) return r;
+    const regions = Object.fromEntries(Object.entries(r.regions).map(([k, v]) => [k, k.startsWith('preview') ? v
+      : v.map((x) => ({ ...x, text: Object.entries(nick).reduce((t, [a, b]) => t.replaceAll(a, b), x.text) }))]));
+    return { ...r, regions };
+  });
+  const sheetLines = [LADDER_ABILITY, LADDER_ABILITY, LADDER_STATUS, LADDER_STATUS].map((teamScreen, i) => ({ frame: `x${i}`, i: 0, t: 0.05 * i, choose: false, regions: {}, teamScreen }));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(inPath, [rows[0], ...sheetLines, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    execFileSync(process.execPath, ['parse.mjs', inPath, out], { cwd: trackerDir, stdio: 'pipe' });
+    const [team] = teamsFromReads(lex, sheetLines.map((r) => ({ ...r.teamScreen, t: r.t })));
+    assert.equal(readLog(out)[0].yourTeam, teamPaste(team));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('base species the catalog has only as formes, and a Mega read without X or Y, still count as species', () => {
+  assert.deepEqual(['Floette', 'Raichu-Mega', 'Charizard-Mega-X', 'Politoed', '小雷電', ''].map((n) => speciesName(lex, n)), [true, true, true, true, false, false]);
 });
 
 test('a team sheet that does not hold the species you used stays off the game', () => {

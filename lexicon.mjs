@@ -77,3 +77,10 @@ export function megaForm(lex, species) {
   const e = lex.allPokemon.find((p) => p.baseSpecies === species && /^Mega/.test(p.forme ?? ''));
   return e?.name ?? `${species}-Mega`;
 }
+
+// Whether `name` is one the parser writes for a real Pokémon: a catalog entry, a base species the catalog has only
+// as formes ("Floette" for Floette-Eternal), or a Mega read without its X or Y ("Raichu-Mega"). A nickname is not.
+export function speciesName(lex, name) {
+  const n = String(name ?? '').replace(/-Mega.*$/, '');
+  return !!n && lex.allPokemon.some((p) => p.name === n || p.baseSpecies === n);
+}

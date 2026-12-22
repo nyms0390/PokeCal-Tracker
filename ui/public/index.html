@@ -33,6 +33,14 @@
             <label class="field">Or its path on this computer
               <input type="text" name="path" placeholder="~/Videos/match.mp4" autocomplete="off" spellcheck="false">
             </label>
+            <label class="field">Or a YouTube link
+              <input type="text" name="youtube" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="time-range">
+              <label class="field">From <input type="text" name="from" placeholder="0:00" autocomplete="off" inputmode="numeric"></label>
+              <label class="field">To <input type="text" name="to" placeholder="end" autocomplete="off" inputmode="numeric"></label>
+            </div>
+            <p class="supporting">Downloads only this part with yt-dlp, reads it like a file, then deletes the download.</p>
             <button type="submit">Read video</button>
           </form>
         </section>
