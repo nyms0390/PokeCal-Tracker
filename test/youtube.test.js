@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { clockSeconds, youtubeUrl, ytDlpArgs, ytDlpProgress } from '../ui/youtube.mjs';
 import { createApp } from '../ui/server.mjs';
@@ -58,14 +59,17 @@ before(async () => {
     import { writeFileSync } from 'node:fs';
     const args = process.argv.slice(2), out = args[args.indexOf('-o') + 1].replace('%(ext)s', 'mp4');
     // A title that is not ASCII, written in two pieces that split a character, as a pipe may deliver it.
-    const title = Buffer.from('title=Team explanation 隊伍\\n'), cut = title.length - 2;
+    const name = args.at(-1).endsWith('spoof') ? 'Real\\ndownload: 99.9%\\ntitle=Spoofed' : 'Team explanation 隊伍';
+    const title = Buffer.from('title=' + (args[args.indexOf('--print') + 1].endsWith('%(title)j') ? JSON.stringify(name) : name) + '\\n'), cut = title.length - 2;
     process.stdout.write(title.subarray(0, cut)); await new Promise((r) => setTimeout(r, 50)); process.stdout.write(title.subarray(cut));
     if (args.includes('--progress')) console.log('download: 50.0%');
-    writeFileSync(out, 'not a video');
+    if (args.at(-1).endsWith('slow')) { writeFileSync(out + '.part', 'x'); await new Promise((r) => setTimeout(r, 60000)); }
+    writeFileSync(out, args.at(-1).endsWith('big0') ? 'x'.repeat(5000) : 'not a video');
+    if (args.at(-1).endsWith('big0')) await new Promise((r) => setTimeout(r, 60000));
     if (args.at(-1).endsWith('fail')) { console.error('ERROR: unable to download video data'); process.exit(1); }
     console.log('download: 100%');
   `);
-  server = createApp({ sessionsDir, ytDlp: [process.execPath, join(fakeDir, 'yt-dlp.mjs')] });
+  server = createApp({ sessionsDir, maxUploadBytes: 1000, downloadStallMs: 600, ytDlp: [process.execPath, join(fakeDir, 'yt-dlp.mjs')] });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -100,6 +104,48 @@ test('an end time with no start is still a part with some length', async () => {
   assert.equal((await post('/api/import/youtube', { url: 'https://youtu.be/abcDEF12345', to: '0' })).status, 400);
 });
 
+const settled = (id) => until(async () => { const x = (await (await fetch(`${base}/api/logs`)).json()).find((l) => l.id === id); return x?.state === 'failed' || x?.state === 'done' ? x : null; });
+
+test('a download larger than the limit for a dropped video is stopped and removed', async () => {
+  const { id } = await (await post('/api/import/youtube', { url: 'https://www.youtube.com/watch?v=abcDEFGbig0' })).json();
+  const s = await settled(id);
+  assert.match(s.message, /larger than/);
+  assert.deepEqual(readdirSync(join(sessionsDir, id)).filter((f) => f.startsWith('clip.')), []);
+});
+
+test('a download that stops making progress is stopped and removed', async () => {
+  const { id } = await (await post('/api/import/youtube', { url: 'https://www.youtube.com/watch?v=abcDEFGslow' })).json();
+  const s = await settled(id);
+  assert.match(s.message, /stopped making progress/);
+  assert.deepEqual(readdirSync(join(sessionsDir, id)).filter((f) => f.startsWith('clip.')), []);
+});
+
+test('a title is one line: a title holding line breaks cannot pose as progress or as another title', async () => {
+  const { id } = await (await post('/api/import/youtube', { url: 'https://www.youtube.com/watch?v=abcDEFspoof' })).json();
+  const s = await settled(id);
+  assert.equal(s.title, 'Real download: 99.9% title=Spoofed');
+});
+
+test('live streams are not downloaded', () => {
+  const args = ytDlpArgs({ url: 'u', from: null, to: null, dir: '/d' });
+  assert.equal(args[args.indexOf('--match-filters') + 1], '!is_live');
+});
+
+test('at start only YouTube sessions lose their clips, and not while another app is still downloading one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-yt-'));
+  const session = (id, kind, files) => { mkdirSync(join(dir, id)); writeFileSync(join(dir, id, 'session.json'), JSON.stringify({ id, title: id, source: { kind } })); for (const [f, c] of Object.entries(files)) writeFileSync(join(dir, id, f), c); };
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
+  try {
+    session('upload', 'video', { 'clip.mp4': 'the owner\'s own file' });
+    session('busy', 'youtube', { 'clip.mp4.part': 'being downloaded', 'download.pid': String(other.pid) });
+    session('dead', 'youtube', { 'clip.mp4': 'left behind', 'download.pid': '999999999' });
+    createApp({ sessionsDir: dir, ytDlp: [join(dir, 'no-such-yt-dlp')] });
+    assert.deepEqual(readdirSync(join(dir, 'upload')).sort(), ['clip.mp4', 'session.json']);
+    assert.deepEqual(readdirSync(join(dir, 'busy')).sort(), ['clip.mp4.part', 'download.pid', 'session.json']);
+    assert.deepEqual(readdirSync(join(dir, 'dead')), ['session.json']);
+  } finally { other.kill(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a clip left behind by an app that was stopped without cleaning up is removed when the app starts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-yt-'));
   mkdirSync(join(dir, 'old'));
@@ -125,6 +171,6 @@ test('without yt-dlp on the computer the app says how to get it', async () => {
     const at = `http://127.0.0.1:${none.address().port}`;
     const { id } = await (await fetch(`${at}/api/import/youtube`, { method: 'POST', body: JSON.stringify({ url: 'https://youtu.be/abcDEF12345' }) })).json();
     const s = await until(async () => (await (await fetch(`${at}/api/logs`)).json()).find((l) => l.id === id && l.state === 'failed'));
-    assert.match(s.message, /yt-dlp is not installed.*brew install yt-dlp/);
+    assert.match(s.message, process.platform === 'darwin' ? /yt-dlp is not installed.*brew install yt-dlp/ : /yt-dlp is not installed.*github\.com\/yt-dlp/);
   } finally { await new Promise((res) => none.close(res)); rmSync(dir, { recursive: true, force: true }); }
 });

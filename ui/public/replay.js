@@ -245,10 +245,15 @@ function showTeam(match) {
   $('[data-team]').hidden = !v.sets.length;
   if (!v.sets.length) return;
   const screen = v.source === 'team-screen';
-  $('[data-team-source]').textContent = `${SOURCE[v.source]}${screen ? ` · ${v.exact} of ${v.sets.length} exact ·` : ' ·'}`;
-  $('[data-team-copy]').onclick = () => navigator.clipboard?.writeText(text).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
+  $('[data-team-source]').textContent = `${SOURCE[v.source]}${screen ? ` · ${v.exact} of ${v.onSheet} exact ·` : ' ·'}`;
+  $('[data-team-copy]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
   $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
     const why = s.missing.length ? `${s.missing.join(' and ')} not read` : 'not read';
+    if (s.fromPreview) {
+      return el('div', { className: 'team-set' },
+        el('div', { className: 'team-set-head' }, el('strong', { textContent: s.species })),
+        el('div', { className: 'supporting', textContent: [s.item, 'from team preview, not on the sheet'].filter(Boolean).join(' · ') }));
+    }
     const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: s.exact ? 'Exact' : 'Stat points not read' }) : null;
     const facts = [s.item ?? (screen ? 'item not read' : null), s.ability, s.nature].filter(Boolean).join(' · ');
     return el('div', { className: 'team-set' },

@@ -54,10 +54,28 @@ test('a nicknamed set is shown by its species, with the nickname kept', () => {
 
 test('a paste from a screen that shows your own team sheet is yours even with no stat points read', () => {
   // Only the 能力 tab was opened: abilities and items, no stat points, which on its own looks like a broadcast sheet.
-  const v = teamView('Raichu @ Raichunite Y\nAbility: Lightning Rod\nModest Nature\n- Thunderbolt\n\nPolitoed\nAbility: Drizzle', { ownSheet: true });
+  const v = teamView('Raichu @ Raichunite Y\nAbility: Lightning Rod\nLevel: 50\nModest Nature\n- Thunderbolt\n\nPolitoed\nAbility: Drizzle\nLevel: 50', { ownSheet: true });
   assert.equal(v.source, 'team-screen');
   assert.deepEqual(v.sets.map((s) => [s.exact, s.missing]), [[false, []], [false, ['item']]]);
   // Names and items alone are still the team preview, and a broadcast is read by what the paste holds.
   assert.equal(teamView('Raichu @ Raichunite Y', { ownSheet: true }).source, 'preview');
   assert.equal(teamView('Raichu @ Raichunite Y\nAbility: Lightning Rod', { ownSheet: false }).source, 'open-sheet');
+});
+
+test('a team preview line kept beside your sheet (a Pokémon the sheet left out) is not counted as a sheet set', () => {
+  const v = teamView('Raichu @ Raichunite Y\nAbility: Lightning Rod\nLevel: 50\nSPs: 32 HP\nModest Nature\n- Thunderbolt\n\nSableye @ Wide Lens');
+  assert.equal(v.source, 'team-screen');
+  assert.deepEqual(v.sets.map((s) => [s.species, s.fromPreview, s.missing]), [['Raichu', false, []], ['Sableye', true, []]]);
+  assert.deepEqual([v.exact, v.onSheet], [1, 1]);
+});
+
+test('a gender mark is not a nickname', () => {
+  const [s] = teamView('Indeedee (F) @ Psychic Seed\nAbility: Psychic Surge').sets;
+  assert.deepEqual([s.species, s.nickname], ['Indeedee', null]);
+});
+
+test('a sheet set with every optional field unread is still a sheet set (it has its Level line)', () => {
+  const v = teamView('Raichu @ Raichunite Y\nLevel: 50\nModest Nature\n\nSableye @ Wide Lens\nLevel: 50', { ownSheet: true });
+  assert.deepEqual(v.sets.map((s) => s.fromPreview), [false, false]);
+  assert.equal(v.onSheet, 2);
 });

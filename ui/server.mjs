@@ -79,9 +79,9 @@ const body = (req) => new Promise((res, rej) => {
 });
 
 // ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp } = {}) {
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs } = {}) {
   const sessions = createSessions(sessionsDir);
-  const jobs = createJobs({ sessions, maxUploadBytes, ytDlp });
+  const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs });
 
   // A session as the pages see it: its job while one runs, else done (a turn log is there) or failed.
   function status(id) {

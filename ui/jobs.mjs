@@ -5,14 +5,16 @@
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { createWriteStream, existsSync, statSync, openSync, readSync, closeSync, readdirSync, rmSync } from 'node:fs';
-import { ytDlpArgs, ytDlpProgress } from './youtube.mjs';
+import { createWriteStream, existsSync, statSync, openSync, readSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { ytDlpArgs, ytDlpProgress, ytDlpTitle } from './youtube.mjs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const STDERR_TAIL = 2000; // characters of a child's stderr kept for its error message
+const STDOUT_LINE = 64 * 1024; // the longest stdout line from yt-dlp that is looked at
+const DOWNLOAD_STALL_MS = 5 * 60_000; // a download with nothing new for this long is stopped
 const STOP_GRACE_MS = 3000; // how long a child gets to end by itself before it is killed
 const OCR_TAIL_BYTES = 65536; // enough of ocr.jsonl's end to hold its last complete line
 const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
@@ -50,14 +52,32 @@ function lastOcrTime(file) {
 }
 
 // The files a YouTube download left in a session folder (clip.<ext>, and yt-dlp's partial and fragment files).
-const clips = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith('clip.')).map((f) => join(dir, f)) : []);
+const clips = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && f.name.startsWith('clip.')).map((f) => join(dir, f.name)) : []);
+const size = (files) => files.reduce((n, f) => { try { return n + statSync(f).size; } catch { return n; } }, 0);
+// The app downloading into a session folder writes its process id there (download.pid) until the clip is gone.
+const PID_FILE = 'download.pid';
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const downloadingElsewhere = (dir) => {
+  try { const pid = Number(readFileSync(join(dir, PID_FILE), 'utf8')); return pid > 0 && pid !== process.pid && alive(pid); } catch { return false; }
+};
+const NOT_INSTALLED = process.platform === 'darwin'
+  ? 'yt-dlp is not installed. Install it (brew install yt-dlp) and try again.'
+  : `yt-dlp is not installed. Install it (${process.platform === 'win32' ? 'winget install yt-dlp' : 'your distribution\'s package, or pipx install yt-dlp'}; see https://github.com/yt-dlp/yt-dlp) and try again.`;
 // Never throws: on Windows a file another program still holds (ffprobe, a virus scanner) cannot be removed yet, and
 // whatever is left is removed the next time the app starts.
-const removeClips = (dir) => { for (const f of clips(dir)) { try { rmSync(f, { force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* removed at the next start */ } } };
+const removeClips = (dir) => {
+  for (const f of clips(dir)) { try { rmSync(f, { force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* removed at the next start */ } }
+  if (!clips(dir).length) rmSync(join(dir, PID_FILE), { force: true });
+};
 
-export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'] }) {
-  // No job runs yet, so any clip in a session folder was left by an app stopped without cleaning up (a crash, a kill).
-  for (const id of sessions.ids()) removeClips(sessions.dir(id));
+export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downloadStallMs = DOWNLOAD_STALL_MS }) {
+  // No job of this app runs yet, so a YouTube session's clip was left by an app stopped without cleaning up (a crash,
+  // a kill), unless another app on the same folder is still downloading it. Other sessions' files are the owner's.
+  for (const id of sessions.ids()) {
+    const dir = sessions.dir(id);
+    let kind; try { kind = sessions.meta(id).source?.kind; } catch { /* unreadable session.json */ }
+    if (kind === 'youtube' && !downloadingElsewhere(dir)) removeClips(dir);
+  }
   const jobs = new Map(); // session id -> { state: 'copying' | 'downloading' | 'parsing' | 'running' | 'cancelled', child?, req?, duration?, percent? }
   const script = (name, args) => spawn(process.execPath, [join(root, name), ...args], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   // Starts a job on a child process and keeps the end of its stderr for the error message.
@@ -123,19 +143,32 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'] }) {
     download(m, { url, from, to }, profile, named) {
       const dir = sessions.dir(m.id);
       const [cmd, ...pre] = ytDlp;
+      writeFileSync(join(dir, PID_FILE), String(process.pid));
       const child = spawn(cmd, [...pre, ...ytDlpArgs({ url, from, to, dir })], { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
       const job = start(m.id, 'downloading', child);
-      let out = '';
+      let out = '', active = Date.now(), had = 0;
       child.stdout.setEncoding('utf8'); // a character split between two chunks stays whole
       child.stdout.on('data', (d) => {
-        out += d;
+        active = Date.now();
+        out = (out + d).slice(-STDOUT_LINE); // a line is short; endless output without a line break is dropped
         const lines = out.split('\n'); out = lines.pop();
         for (const line of lines) {
-          const pct = ytDlpProgress(line);
+          const pct = ytDlpProgress(line), title = ytDlpTitle(line);
           if (pct != null) job.percent = pct;
-          else if (line.startsWith('title=')) named(line.slice(6).trim());
+          else if (title) named(title);
         }
       });
+      child.stderr.on('data', () => { active = Date.now(); });
+      // A download is held to the limit for a dropped video, and stopped when nothing has moved for a while (a hung
+      // network): yt-dlp has neither limit for a part cut out by ffmpeg.
+      const watch = setInterval(() => {
+        const now = size(clips(dir));
+        if (now !== had) { had = now; active = Date.now(); }
+        if (now > maxUploadBytes) job.reason = `This part of the video is larger than the limit for a dropped video (${gb(maxUploadBytes)}). Choose a shorter From–To.`;
+        else if (Date.now() - active > downloadStallMs) job.reason = `The download stopped making progress for ${Math.round(downloadStallMs / 1000)} s, so it was stopped. Try again.`;
+        if (job.reason) { clearInterval(watch); stopProcess(child); }
+      }, Math.min(1000, downloadStallMs / 2));
+      child.on('close', () => clearInterval(watch));
       // Ends the download once: on success the reading takes over the session, else the reason is kept.
       let ended = false;
       const fail = (error) => {
@@ -145,10 +178,12 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'] }) {
         jobs.delete(m.id);
         if (job.state !== 'cancelled') sessions.setError(sessions.meta(m.id), error);
       };
-      child.on('error', (e) => fail(e.code === 'ENOENT' ? 'yt-dlp is not installed. Install it (on a Mac: brew install yt-dlp) and try again.' : `yt-dlp could not start: ${e.message}`));
+      child.on('error', (e) => { clearInterval(watch); fail(e.code === 'ENOENT' ? NOT_INSTALLED : `yt-dlp could not start: ${e.message}`); });
       child.on('close', (code) => {
         if (ended) return;
         const clip = clips(dir).find((f) => /\.(mp4|webm|mkv|mov)$/i.test(f));
+        if (job.reason) return fail(job.reason);
+        if (code === 0 && !clip && job.state !== 'cancelled') return fail('yt-dlp downloaded nothing. A live stream can be read once it has ended.');
         if (code !== 0 || !clip || job.state === 'cancelled') return fail(job.tail.split('\n').map((l) => l.trim()).findLast((l) => /^ERROR:/.test(l))?.replace(/^ERROR:\s*/, 'yt-dlp: ') ?? `yt-dlp stopped with code ${code}.`);
         ended = true;
         if (jobs.get(m.id) !== job) { removeClips(dir); return; }
