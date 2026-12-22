@@ -2,7 +2,8 @@
 import { $, el, say, api, clock } from './shared.js';
 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.name ?? '');
+const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : 'end'}` : '');
+const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? `OCR file ${s.name}` : s?.kind === 'youtube' ? `YouTube${span(s)}` : s?.name ?? '');
 
 function gamePills(games) {
   return games.map((g, i) => {
@@ -13,19 +14,21 @@ function gamePills(games) {
 }
 
 function jobCard(s) {
-  const waiting = { copying: 'Copying the video', parsing: 'Reading the OCR file' }[s.state];
-  const known = !waiting && s.duration > 0;
-  const pct = known ? Math.min(100, (s.read / s.duration) * 100) : 0;
+  const downloading = s.state === 'downloading';
+  const waiting = { copying: 'Copying the video', parsing: 'Reading the OCR file' }[s.state]
+    ?? (downloading ? `Downloading${span(s.source ?? {})}${s.percent != null ? ` · ${Math.round(s.percent)}%` : ''}` : null);
+  const known = downloading ? s.percent != null : !waiting && s.duration > 0;
+  const pct = downloading ? (known ? s.percent : 0) : known ? Math.min(100, (s.read / s.duration) * 100) : 0;
   const bar = el('div', { className: `bar${known ? '' : ' unknown'}` }, el('div'));
   if (known) bar.firstChild.style.width = `${pct}%`;
   bar.setAttribute('role', 'progressbar');
-  bar.setAttribute('aria-label', `Reading ${s.title}`);
+  bar.setAttribute('aria-label', `${downloading ? 'Downloading' : 'Reading'} ${s.title}`);
   if (known) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
   const cancel = el('button', { type: 'button', textContent: 'Cancel' });
   cancel.addEventListener('click', () => removeLog(s, false));
   return el('section', { className: 'card' },
     el('div', { className: 'job-head' },
-      el('div', {}, el('h3', { textContent: s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: waiting ?? (known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read`) })),
+      el('div', {}, el('h3', { textContent: s.source?.kind === 'youtube' ? `YouTube · ${s.title}` : s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: waiting ?? (known ? `${clock(s.read)} of ${clock(s.duration)} read` : `${clock(s.read)} read`) })),
       cancel),
     bar);
 }
@@ -49,7 +52,7 @@ async function refresh() {
   clearTimeout(timer);
   let logs;
   try { logs = await api('/api/logs'); } catch (e) { say(e.message); return; }
-  const busy = (s) => ['running', 'copying', 'parsing'].includes(s.state);
+  const busy = (s) => ['running', 'copying', 'downloading', 'parsing'].includes(s.state);
   const running = logs.filter(busy);
   const rest = logs.filter((s) => !busy(s));
   $('[data-jobs]').replaceChildren(...running.map(jobCard));
@@ -108,9 +111,19 @@ for (const zone of document.querySelectorAll('[data-drop]')) {
   });
 }
 $('[data-file-input]').addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; });
+async function importYouTube(url, from, to) {
+  say('');
+  try { await api('/api/import/youtube', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, from, to, profile: profile() }) }); } catch (e) { say(e.message); }
+  refresh();
+}
+
 $('[data-video-form]').addEventListener('submit', (e) => {
   e.preventDefault();
-  const path = new FormData(e.target).get('path').trim();
-  if (path) importVideoPath(path); else say('Type the path of a video file first.');
+  const form = new FormData(e.target);
+  const path = form.get('path').trim(), url = form.get('youtube').trim();
+  if (path && url) say('Give a path or a YouTube link, not both.');
+  else if (url) importYouTube(url, form.get('from').trim(), form.get('to').trim());
+  else if (path) importVideoPath(path);
+  else say('Type the path of a video file or a YouTube link first.');
 });
 refresh();
