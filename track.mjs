@@ -64,16 +64,23 @@ if (live) {
 
 // ---------- stopping ----------
 // In place before the first ffmpeg starts, so no way of ending leaves one running and holding the device.
-let stopping = false, stalled = false, ffProc = null, lastFrameAt = Date.now();
+let stopping = false, stalled = false, ffProc = null, silentMs = 0;
+let reading = false; // the main loop runs: a stop finishes what is queued. Before it, and while learning, a stop ends at once.
 const endProcess = () => { const p = ffProc; p?.kill('SIGTERM'); setTimeout(() => p?.kill('SIGKILL'), 2000).unref(); };
-function stop() { if (!stopping) { stopping = true; endProcess(); } }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
-if (has('--stop-on-stdin-end')) { process.stdin.on('end', stop).on('error', stop).resume(); process.stdin.unref?.(); }
-// A device can open and then send nothing: ffmpeg waits for it without a word, so the clock is watched here.
-const stallS = +opt('--stall', 30);
-const watchFrames = live ? setInterval(() => { if (ffProc && !stopping && Date.now() - lastFrameAt > stallS * 1000) { stalled = true; endProcess(); } }, 500) : null;
-watchFrames?.unref();
-const watched = (p) => { ffProc = p; lastFrameAt = Date.now(); };
+function stop(exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  if (reading) { endProcess(); return; }
+  ffProc?.kill('SIGKILL');
+  process.exit(exitCode);
+}
+for (const [s, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.on(s, () => stop(128 + n));
+if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('error', () => stop()).resume(); process.stdin.unref?.(); }
+// A device can open and then send nothing: ffmpeg waits for it without a word, so that is watched here. It counts
+// its own ticks, not the clock, so a computer that slept does not find its capture given up on waking.
+const stallS = +opt('--stall', 30), TICK_MS = 500;
+if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
+const watched = (p) => { ffProc = p; silentMs = 0; };
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -97,7 +104,6 @@ async function probeInput(inp) {
   // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
   const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
   if (rate) { inp.options = ['-framerate', String(rate)]; r = await open(); }
-  if (stopping) process.exit(0);
   const [w, h] = (r.stdout ?? '').trim().split(',').map(Number);
   if (!w || !h) throw new Error(`can't open ${liveWindow}: ${(r.stderr || '').trim() || 'no video stream'} (see --list-devices)`);
   return { width: w, height: h };
@@ -110,13 +116,12 @@ if (live) {
   const noPicture = () => { log(`live: no picture after ${stallS} s (is the game showing in the capture?)`); process.exit(1); };
   // Wait for a frame whose non-black box covers at least 30% (not a black loading screen).
   for await (const f of frames({ input, fps: 2, width: nat.width & ~1, height: nat.height & ~1, realtime: true, onProcess: watched })) {
-    lastFrameAt = Date.now();
+    silentMs = 0;
     const b = nonBlackBox(f);
     if (b && (b[2] - b[0]) * (b[3] - b[1]) >= 0.3) { box = b; break; }
     if (Date.now() - waitStart > stallS * 1000) noPicture();
   }
   ffProc = null;
-  if (stopping) process.exit(0);
   if (stalled) noPicture();
   if (!box) { log('live: the capture ended before it showed a picture'); process.exit(1); }
   const cwPx = (box[2] - box[0]) * nat.width, chPx = (box[3] - box[1]) * nat.height;
@@ -240,10 +245,11 @@ if (duration) setTimeout(stop, Math.max(0, duration * 1000 - (Date.now() - progr
 
 const loopStart = performance.now();
 let failure = null;
-const src = stopping ? [] : frames({ input, fps, width, height, realtime: live, onProcess: watched });
+reading = true;
+const src = frames({ input, fps, width, height, realtime: live, onProcess: watched });
 try {
   for await (const f0 of src) {
-    lastFrameAt = Date.now();
+    silentMs = 0;
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;

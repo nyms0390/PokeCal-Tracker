@@ -133,13 +133,29 @@ test('a device that opens and then sends nothing is given up, and no ffmpeg is l
     const { code, err } = await run('--stall', '1').closed;
     assert.equal(code, 1);
     assert.match(err, /no picture after 1 s/);
-    assert.equal(alive(), false);
+    await until('ffmpeg to be gone', () => !alive(), 3000); // the kill lands just after the reader has ended
     // Stopped while still waiting for the picture.
     const { child, closed } = run();
     await until('ffmpeg', alive);
     child.stdin.end();
     assert.equal((await closed).code, 0);
-    assert.equal(alive(), false);
+    await until('ffmpeg to be gone', () => !alive(), 3000); // the kill lands just after the reader has ended
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a stop signal ends the reader at once while it is still starting on a video, and not as a success', { skip: process.platform === 'win32' && 'Windows has no signals to handle' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-reader-stop-'));
+  // The model download never answers, as on a dead connection.
+  writeFileSync(join(dir, 'hang.mjs'), "globalThis.fetch = () => { console.error('fetching'); return new Promise(() => setInterval(() => {}, 1000)); };\n");
+  const probe = join(dir, 'ffprobe');
+  writeFileSync(probe, `#!/bin/sh\necho '{"streams":[{"width":1280,"height":720}],"format":{}}'\n`); chmodSync(probe, 0o755);
+  try {
+    const child = spawn(process.execPath, ['--import', join(dir, 'hang.mjs'), join(root, 'track.mjs'), 'any.mp4'], { env: { ...process.env, FFPROBE: probe, POKECAL_MODELS: join(dir, 'models') }, stdio: ['ignore', 'ignore', 'pipe'] });
+    const closed = new Promise((res) => child.once('close', res));
+    let err = ''; child.stderr.on('data', (d) => { err += d; });
+    await until('the download', () => /fetching/.test(err));
+    child.kill('SIGINT');
+    assert.equal(await Promise.race([closed, sleep(5000).then(() => { child.kill('SIGKILL'); return 'still running'; })]), 130);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
