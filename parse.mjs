@@ -465,6 +465,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     ...sentences.map((s) => ({ kind: 'msg', t: s.t, s })),
     ...turns.map((tu) => ({ kind: 'turn', t: tu.t, tu })),
     ...frames.flatMap((f) => bannerRegions.filter((r) => lines(f, r).length >= 2).map((region) => ({ kind: 'ability', t: f.t, f, region }))),
+    ...winScreens(frames).map((t) => ({ kind: 'result', t })),
   ].sort((a, b) => a.t - b.t || (a.kind === 'turn' ? -1 : 1));
 
   const playerNames = { you: preview.players.you };
@@ -505,6 +506,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   emitMatch();
 
   for (const ev of timeline) {
+    if (ev.kind === 'result') {
+      // After a forfeit nothing on screen says whose it was: the end written after the loop stands.
+      if (ended || forfeitAt) continue;
+      ended = true;
+      const winner = standing();
+      emit({ t: ev.t, src: 'ocr', raw: 'WIN!', type: 'end', conf: winner ? 'likely' : 'unsure', winner });
+      continue;
+    }
     if (ev.kind === 'turn') {
       // The result screen after a win/lose message can match the choose-screen signature (empty plates).
       if (events.some((e) => e.type === 'end')) continue;
@@ -969,6 +978,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (s.partial) for (const e of events.slice(before)) if (e.conf === 'sure') e.conf = 'likely';
   }
 
+  // Who won, for a win screen that names nobody: the side that still has a Pokémon when the other has none left, as
+  // four of its own fainted or its last ones did and nothing replaced them. null when that does not single out a side.
+  function standing() {
+    const out = (side) => new Set(events.filter((e) => e.type === 'faint' && e.side === side).map((e) => base0(e.species))).size >= TEAM_SIZE
+      || (events.some((e) => e.type === 'faint' && e.side === side) && !board[side].left && !board[side].right);
+    const you = out('you'), opp = out('opp');
+    return you === opp ? null : you ? 'opp' : 'you';
+  }
+
   // English banners: "Incineroar's" over "Intimidate" (or an item). The banner's side is its position.
   function handleBannerEn(ev) {
     const ls = lines(ev.f, ev.region);
@@ -1061,7 +1079,78 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return slot;
   }
 
-  // HP from/to. Plates are only readable on choose screens, so each mon's HP is known at turn start
+  // Plates that came up during a turn (readers with `hpDuringTurn`): "side:species" -> its settled values in order,
+  // [{ v, t0: when the number left the value before, t }]. The plate goes by its name, not its place: the game can show
+  // a lone plate in the other slot. A value is settled when two samples in a row show it and the number then
+  // does not run on the same way; a number seen once is one passing by.
+  const settled = {};
+  {
+    const reads = {};
+    for (const f of frames) {
+      if (isChoose(f)) continue;
+      for (const side of ['you', 'opp']) for (const slot of ['left', 'right']) {
+        const m = pctSide(side) && text(f, `${side}_${slot}_hp`).match(/(?:^|\D)(100|[1-9]?\d)\s*[%％]/);
+        const sp = m && plateSpecies(f, side, slot);
+        if (sp && sp.conf !== 'unsure') (reads[`${side}:${sp.name}`] ??= []).push({ t: f.t, v: +m[1] });
+      }
+    }
+    for (const [k, rs] of Object.entries(reads)) {
+      const runs = []; // the same number on samples in a row
+      for (const r of rs) {
+        const last = runs.at(-1);
+        if (last && last.v === r.v && r.t - last.t <= 1) { last.t = r.t; last.n++; } else runs.push({ v: r.v, t0: r.t, t: r.t, n: 1 });
+      }
+      settled[k] = [];
+      let moving = null; // when the number began to move
+      runs.forEach((r, i) => {
+        const before = runs[i - 1], after = runs[i + 1];
+        if (!before || r.t0 - before.t > 1) moving = null;
+        const runsOn = after && after.t0 - r.t <= 0.5 && before && r.t0 - before.t <= 0.5 && Math.sign(after.v - r.v) === Math.sign(r.v - before.v);
+        if (r.n < 2 || (r.n === 2 && runsOn)) { moving ??= r.t0; return; }
+        settled[k].push({ v: r.v, t0: moving ?? r.t0, t: r.t });
+        moving = null;
+      });
+    }
+  }
+  // The changes among a Pokémon's settled values from `t0` to `t1`, starting at `start`.
+  function stepsOf(k, start, t0, t1) {
+    const steps = [];
+    let v = start;
+    for (const s of settled[k] ?? []) {
+      if (s.t0 < t0 || s.t0 >= t1) continue;
+      if (s.v !== v) steps.push({ from: v, to: s.v, t: s.t0 });
+      v = s.v;
+    }
+    return steps;
+  }
+  // Pairs a Pokémon's HP changes with its HP events, both in order: an event takes the change that starts nearest to
+  // when its own would (a move's number runs down before its result line, other lines come as it moves) and goes the
+  // right way. Returns event -> change; what has no partner is left out.
+  const HEALS = new Set(['heal', 'terrain']);
+  function pairSteps(mine, steps) {
+    const REACH = 8;
+    const cost = (e, s) => {
+      const heals = HEALS.has(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? ''));
+      if (e.effect === 'immune' || (s.from != null && (s.to > s.from) !== heals)) return Infinity;
+      if (e.to != null && e.to !== s.to) return Infinity;
+      const due = e.cause !== 'move' ? e.t : e.src === 'inferred' ? e.t + 2 : e.t - 2;
+      const d = Math.abs(s.t - due);
+      return d <= REACH ? d : Infinity;
+    };
+    const best = Array.from({ length: mine.length + 1 }, () => Array(steps.length + 1).fill(0));
+    for (let i = mine.length - 1; i >= 0; i--) for (let j = steps.length - 1; j >= 0; j--) {
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], 2 * REACH - cost(mine[i], steps[j]) + best[i + 1][j + 1]);
+    }
+    const pairs = new Map();
+    for (let i = 0, j = 0; i < mine.length && j < steps.length;) {
+      if (best[i][j] === best[i + 1][j]) i++;
+      else if (best[i][j] === best[i][j + 1]) j++;
+      else pairs.set(mine[i++], steps[j++]);
+    }
+    return pairs;
+  }
+
+  // HP from/to. Without readings during a turn, each mon's HP is known at turn start
   // (or when it switches in: last known value, 100% for a fresh opponent) and at the next choose screen
   // (or 0 when it faints). Fixed-size changes are inverted (Grassy Terrain and Leftovers +1/16, Sitrus Berry
   // +1/4, Life Orb −1/10, Rocky Helmet −1/6, immune 0), so a turn with one unknown hit is solved exactly;
@@ -1083,6 +1172,29 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (e.item === 'Rocky Helmet') return pctSide(side) ? null : -sized(side, max, 6) || null; // % rounding unknown
     return null;
   };
+  // Fills from/to of a Pokémon's HP events in a row, given its value before the first and after the last (null: unknown).
+  function solve(mine, m, start, end) {
+    const deltas = mine.map((e) => deltaOf(e, m.side, m.max));
+    const unknown = deltas.filter((d) => d == null).length;
+    if (start != null) mine[0].from = start;
+    if (end != null) mine.at(-1).to = end;
+    if (unknown >= 1) {
+      // Walk forward from the start to the first unknown and backward from the end to the last one;
+      // with one unknown that solves the whole chain.
+      const j = deltas.findIndex((d) => d == null), k = deltas.findLastIndex((d) => d == null);
+      if (start != null) {
+        let v = start;
+        for (let q = 0; q < j; q++) { mine[q].from = v; v = Math.max(0, Math.min(m.max ?? 100, v + deltas[q])); mine[q].to = v; }
+        mine[j].from = v;
+      }
+      if (end != null) {
+        let w = end;
+        for (let q = mine.length - 1; q > k; q--) { mine[q].to = w; w -= deltas[q]; mine[q].from = w; }
+        mine[k].to = w;
+      }
+      if (unknown === 1 && start != null && end != null) for (const e of mine) e.conf = e.conf === 'unsure' ? 'unsure' : 'likely';
+    }
+  }
   // Events before the first choose screen (Intimidate, White Herb) get their slot from its plates.
   const first = turns[0]?.snapshot?.active;
   if (first) for (const e of events) if (e.t < turns[0].t && e.slot === null && e.side && e.species) e.slot = Object.entries(first[e.side]).find(([, a]) => a.species === base0(e.species))?.[0] ?? null;
@@ -1090,6 +1202,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const a = turns[i].snapshot?.active, b = turns[i + 1]?.snapshot?.active;
     if (!a) continue;
     const tEnd = turns[i + 1]?.t ?? Infinity;
+    const tOver = Math.min(tEnd, events.find((e) => e.type === 'end')?.t ?? Infinity);
     const inTurn = events.filter((e) => e.t >= turns[i].t && e.t < tEnd);
     const mons = [];
     for (const side of ['you', 'opp']) for (const slot of ['left', 'right']) {
@@ -1140,13 +1253,47 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const k = `${m.side}:${m.species}`;
       if (end != null) lastKnown[k] = end; else if (out && !mine.length && m.start != null) lastKnown[k] = m.start;
       // An unattributed crit ("擊中了要害！" after a move with no named target) goes to the one mon that lost HP.
+      const steps = stepsOf(k, m.start, m.t0, Math.min(tStop, tOver));
+      const seen = end ?? steps.at(-1)?.to ?? null;
       const orphan = after.find((e) => e.type === 'hp' && e.crit && !e.side);
-      if (orphan && end != null && m.start != null && end < m.start && !mine.some((e) => e.cause === 'move')) {
+      if (orphan && seen != null && m.start != null && seen < m.start && !mine.some((e) => e.cause === 'move')) {
         Object.assign(orphan, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
         const mv = inTurn.find((e) => e.type === 'move' && `${e.side}.${e.slot}` === orphan.attacker);
         if (mv && !mv.targets.includes(`${m.side}.${m.slot}`)) mv.targets.push(`${m.side}.${m.slot}`);
         mine = [orphan, ...mine].sort((x, y) => x.t - y.t);
       }
+      // The changes the plates showed during the turn, each with its event. One without an event is a hit that printed
+      // nothing: the attack before it did it, unless that attack had another target.
+      const pairs = pairSteps(mine, steps);
+      const read = new Map([...pairs].map(([e, s]) => [e, s.to]));
+      const eventOf = new Map([...pairs].map(([e, s]) => [s, e]));
+      steps.forEach((s, j) => {
+        if (eventOf.has(s)) return;
+        const hurt = s.from != null && s.to < s.from;
+        const mv = turnMoves.filter((e) => e.t <= s.t).at(-1);
+        // The hits of a multi-hit move, with one result line: one change.
+        const near = [steps[j - 1], steps[j + 1]].find((o) => o && o.to < o.from && eventOf.get(o)?.cause === 'move' && turnMoves.filter((e) => e.t <= o.t).at(-1) === mv);
+        if (hurt && near) {
+          const e = eventOf.get(near);
+          read.set(e, Math.min(read.get(e), s.to));
+          eventOf.set(s, e);
+          return;
+        }
+        const me = `${m.side}.${m.slot}`;
+        const by = hurt && mv && s.t - mv.t <= 8 && mv.side !== m.side && mv.slot && !mv.targets.some((x) => x !== me)
+          && SINGLE_TARGET.has(mv.tgt) && MOVE_DATA.get(mv.move)?.category !== 'Status' ? mv : null;
+        if (by) addTarget(m.side, m.slot, by);
+        // Its place in the turn: before the events whose change came later, or that were printed later.
+        const at = mine.findIndex((e) => (pairs.has(e) ? steps.indexOf(pairs.get(e)) > j : e.t > s.t));
+        const hit = { type: 'hp', t: at < 0 ? s.t : Math.min(s.t, +(mine[at].t - 0.01).toFixed(2)), src: by ? 'inferred' : 'ocr', conf: 'likely', raw: by ? `HP plate after ${by.move}` : 'HP plate',
+          side: m.side, slot: m.slot, species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
+        emit(hit);
+        mine.splice(at < 0 ? mine.length : at, 0, hit);
+        read.set(hit, s.to);
+        eventOf.set(s, hit);
+      });
+      // A knocked-out Pokémon's last number can be missed or misread by one.
+      if (fainted && mine.length && read.has(mine.at(-1))) read.set(mine.at(-1), 0);
       if (!mine.length) {
         if (end != null && m.start != null && end !== m.start && !fainted) {
           const by = end < m.start ? hitterFor(m, tStop) : null;
@@ -1159,7 +1306,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       }
       // Only fixed heals were logged but they don't add up to the end value: a hit with no message
       // (a neutral hit) came first. Log it as the one unknown so the walk below solves it.
-      if (m.start != null && end != null && !fainted && mine.every((e) => e.cause !== 'move' && e.cause !== 'recoil')) {
+      if (!steps.length && m.start != null && end != null && !fainted && mine.every((e) => e.cause !== 'move' && e.cause !== 'recoil')) {
         const ds = mine.map((e) => deltaOf(e, m.side, m.max));
         if (ds.every((d) => d != null) && m.start + ds.reduce((a, b) => a + b, 0) > end) {
           const by = hitterFor(m, tStop);
@@ -1170,26 +1317,25 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           mine = [hit, ...mine];
         }
       }
-      const deltas = mine.map((e) => deltaOf(e, m.side, m.max));
-      const unknown = deltas.filter((d) => d == null).length;
-      if (m.start != null) mine[0].from = m.start;
-      if (end != null) mine.at(-1).to = end;
-      if (unknown >= 1) {
-        // Walk forward from the start to the first unknown and backward from the end to the last one;
-        // with one unknown that solves the whole chain.
-        const j = deltas.findIndex((d) => d == null), k = deltas.findLastIndex((d) => d == null);
-        if (m.start != null) {
-          let v = m.start;
-          for (let q = 0; q < j; q++) { mine[q].from = v; v = Math.max(0, Math.min(m.max ?? 100, v + deltas[q])); mine[q].to = v; }
-          mine[j].from = v;
-        }
-        if (end != null) {
-          let w = end;
-          for (let q = mine.length - 1; q > k; q--) { mine[q].to = w; w -= deltas[q]; mine[q].from = w; }
-          mine[k].to = w;
-        }
-        if (unknown === 1 && m.start != null && end != null) for (const e of mine) e.conf = e.conf === 'unsure' ? 'unsure' : 'likely';
+      // Each change read during the turn fixes the value after its event; what lies between two of them is solved alone.
+      let v = m.start, part = [];
+      for (const e of mine) {
+        part.push(e);
+        if (!read.has(e)) continue;
+        solve(part, m, v, read.get(e));
+        if (e.src === 'inferred' && e.conf === 'unsure') e.conf = 'likely'; // the plate shows the hit was there
+        v = read.get(e);
+        part = [];
       }
+      if (part.length) solve(part, m, v, end);
+      else if (end != null && end !== v) {
+        const last = mine.at(-1);
+        // The number was still running when the plate went away: the choose screen has where it stopped.
+        if (Math.abs(end - v) <= 2 && last.from != null && Math.sign(end - v) === Math.sign(v - last.from)) last.to = end;
+        else emit({ type: 'hp', t: tEnd - 0.01, src: 'ocr', conf: 'unsure', raw: 'choose-screen diff', side: m.side, slot: m.slot,
+          species: curName(m.side, m.species), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
+      }
+      if (end == null && mine.at(-1).to != null) lastKnown[k] = mine.at(-1).to;
       if (m.fresh && m.start != null) mine[0].conf = 'likely';
     }
   }
@@ -1246,7 +1392,7 @@ function fixForms(events) {
 // One splitter for every source: an iPad play session, a live capture, a broadcast with desk segments, an
 // edited broadcast that cuts from one game straight to the next. A game starts at a leads line ("X sent out
 // A and B!" / "派出了A和B"), and a leads line starts a new game only when the game before it is over:
-//  - it ended: a result line (win, lose, "X lost!") or a forfeit;
+//  - it ended: a result line (win, lose, "X lost!"), a broadcast's win screen or a forfeit;
 //  - it ran out: one side has had TEAM_SIZE Pokémon faint (a cut can drop the result line);
 //  - it went quiet: no battle message or choose screen for IDLE s (desk segment, menus);
 //  - turns were played and both sides now send out leads within PAIR s with no choose screen between. Mid-game
@@ -1257,18 +1403,26 @@ function fixForms(events) {
 // after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
 // line comes before the result line) or, with no end line, just after its last battle message. Frames before
 // the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
+// The full-screen "GAME WIN!" / "MATCH WIN!" of a broadcast (region `result`) ends a game too. It counts when two samples
+// in a row read it, so that one misread cannot cut a game short. -> the time each showing started
+function winScreens(frames) {
+  const ts = frames.filter((f) => lines(f, 'result').some((l) => /^W.?N/.test(l.text.trim()))).map((f) => f.t);
+  return ts.filter((t, i) => ts[i + 1] - t <= 1 && !(t - ts[i - 1] <= 5));
+}
 const TEAM_SIZE = 4, IDLE = 60, PAIR = 15;
 function splitGames(frames) {
   const { sentences } = parseGame(frames, 0, { sentencesOnly: true });
   const kind = (x) => TEMPLATES.find((tp) => tp.re.test(x.text));
   for (const x of sentences) x.tp = kind(x);
+  sentences.push(...winScreens(frames).map((t) => ({ text: '', t, last: t, tp: { kind: 'result' } })));
+  sentences.sort((a, b) => a.t - b.t);
   const is = (x, ...kinds) => kinds.includes(x.tp?.kind);
   const chooseTs = frames.filter((f) => f.choose).map((f) => f.t);
   const chooseIn = (a, b) => chooseTs.some((c) => c > a && c < b);
   const leadSide = (x) => (x.tp.re.exec(x.text).groups?.player !== undefined ? 'opp' : 'you');
   const faintSide = (x) => (/^(?:[Tt]he opposing |對手的)/.test(x.tp.re.exec(x.text).groups?.who ?? '') ? 'opp' : 'you');
   const leads = sentences.filter((x) => is(x, 'leads'));
-  const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit');
+  const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit', 'result');
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   const from = (prev, s) => (prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5);
 

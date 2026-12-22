@@ -228,11 +228,20 @@ async function readJob(f, [name, r]) {
   return lines;
 }
 
+// An HP plate that is up during a turn. Most boxes that pass its gate are scenery: the name is read only where the HP
+// box holds a percentage, and a box without one leaves nothing in the line.
+async function readPlate(f, [slot, nameRect, hpRect], regions) {
+  const hp = await readJob(f, [`${slot}_hp`, hpRect]);
+  if (!hp.some((l) => /\d\s*[%％]/.test(l.text))) return;
+  regions[`${slot}_hp`] = hp;
+  regions[slot] = await readJob(f, [slot, nameRect]);
+}
+
 async function flush(all = false) {
   while (pending.length && (all || pending.length > MAX_PENDING || (pending[0].ready && !pending[0].hold))) {
     const p = pending.shift();
     await p.done;
-    out(p.line);
+    if (!p.platesOnly || Object.keys(p.line.regions).length || p.line.choose) out(p.line);
   }
 }
 
@@ -275,7 +284,7 @@ try {
     stats.samples++;
     if (s.choose) stats.choose++;
     if (debug) log(`${t.toFixed(2).padStart(7)} choose=${+s.choose} score=${s.score.toFixed(2)} ${s.jobs.map((j) => j[0]).join(',')}`);
-    let jobs = noOcr ? [] : s.jobs;
+    let jobs = noOcr ? [] : s.jobs, plates = noOcr ? [] : s.plates;
     // A choose screen counts from its 2nd sample: a lone choose sample (a scene that happens to look like the move
     // panel or the "choosing actions" line for 1/fps s) would start a false turn. The first sample of a run is held
     // back until the next one decides it.
@@ -288,6 +297,7 @@ try {
     }
     if (sheetGate && rec) {
       const side = sheetSide(f);
+      if (side) plates = [];
       if (sheetGate.next(side, t, side ? sheetKey(f, side) : null)) {
         const t0 = performance.now();
         line.sheet = await readSheet(rec, f, side);
@@ -299,7 +309,7 @@ try {
     if (teamGate && rec) {
       const tab = teamTab(f);
       // The team menu is neither battle nor team select (its list looks like a team preview): nothing else on it is read.
-      if (tab) jobs = [];
+      if (tab) { jobs = []; plates = []; }
       if (teamGate.next(tab, t)) {
         const t0 = performance.now();
         line.teamScreen = await readTeamTab(rec, f, tab);
@@ -317,7 +327,7 @@ try {
       stats.iconMs += performance.now() - g1;
       if (Object.keys(icons).length) { line.icons = icons; stats.icons += Object.keys(icons).length; }
     }
-    if (jobs.length) {
+    if (jobs.length || plates.length) {
       // The preview name is read first so later preview_own reads can carry it and know a preview is up.
       const pn = jobs.find((j) => j[0] === 'preview_name');
       if (pn) {
@@ -326,8 +336,8 @@ try {
         line.regions.preview_name = res;
         jobs = jobs.filter((j) => j !== pn);
       } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
-      const entry = { line, ready: false, jobs: jobs.length };
-      entry.done = Promise.all(jobs.map(async (j) => { line.regions[j[0]] = await readJob(f, j); })).then(() => { entry.ready = true; });
+      const entry = { line, ready: false, jobs: jobs.length, platesOnly: !jobs.length && !line.sheet && !line.teamScreen };
+      entry.done = Promise.all([...jobs.map(async (j) => { line.regions[j[0]] = await readJob(f, j); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
       pending.push(entry);
       if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
     } else if (s.choose) {
