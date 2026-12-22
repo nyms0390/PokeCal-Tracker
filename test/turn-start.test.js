@@ -65,5 +65,9 @@ test('a maximum learned from a hurt Pokémon invents no hit, and a later full re
   // 177 misread as 171 on every sample of the first screen.
   const battle = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/171' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: '177/177' }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '77/177' })]);
   assert.deepEqual(battle.filter((e) => e.type === 'turn').map((e) => e.active.you.left.hp), [{ cur: 133, max: 171 }, { cur: 177, max: 177 }, { cur: 77, max: 177 }]);
+  // One read of 77/177 (77 is also the end of 177) is no full HP: it neither replaces the maximum nor gives one.
+  const tail = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), choose(20), choose(20.25, { ...PLATES, you_left_hp: '77/177' })]);
+  assert.deepEqual(tail.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 77, max: 177 });
+  assert.equal(parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, undefined);
   assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 77, max: 177 });
 });

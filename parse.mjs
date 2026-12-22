@@ -334,6 +334,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return { name: n.species, dist: 0, conf: 'sure' };
   };
   const ownMax = {}; // species -> max HP
+  const CLEAR_HP = /^(\d{1,3})\s*\/\s*(\d{2,3})$/; // an own-HP read with its "/"
   const hurtOnly = new Set(); // species whose max HP is known only from reads below it
 
   function parseOwnHp(raw, species) {
@@ -341,6 +342,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const digits = groups.join('');
     const max = ownMax[species];
     if (!max) {
+      const clear = raw.match(CLEAR_HP);
+      if (clear && +clear[1] < +clear[2]) return null; // hurt: "77/177" is no full 77
       // full-HP read: A sep A (sep read as a digit) or A/A
       if (groups.length === 2 && groups[1].endsWith(groups[0])) return { cur: +groups[0], max: +groups[0], learned: true };
       const n = digits.length;
@@ -366,7 +369,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // in, or a capture started mid-battle). Such a maximum may be one misread seen twice: later reads replace it.
   function learnOwnMax(species, raws) {
     if (ownMax[species] && !hurtOnly.has(species)) return;
-    const pairs = raws.map((raw) => raw.match(/^(\d{1,3})\s*\/\s*(\d{2,3})$/)).filter((m) => m && +m[1] <= +m[2]);
+    const pairs = raws.map((raw) => raw.match(CLEAR_HP)).filter((m) => m && +m[1] <= +m[2]);
     const max = mode(pairs.map((m) => m[2])), agree = pairs.filter((m) => m[2] === max);
     if (agree.length >= 2) {
       ownMax[species] = +max;
