@@ -36,13 +36,15 @@ function near(a, b, max) {
   }
   return row[b.length] <= max;
 }
-const LABEL_MIN_INK = 25; // text strokes in the label's box; the label has about 100, a plain background next to none
+// Text strokes in the label's box below which it isn't read, to save time. The profile's label.minInk says otherwise
+// where the word is thin or pale. splitLines still needs some contrast (a step of 70) to find it.
+const LABEL_MIN_INK = 25;
 
 // Whether the choose screen's label (the profile's choose.label: { box, text }) stands in its box. The box is larger
 // than the word, so a picture that is some pixels off is still read, and a wall edge at that place is no word.
 export async function seesChooseLabel(rec, P, f) {
-  const { box, text } = P.chooseLabel;
-  if (textGrid(P, f, box, 1, 1)[0] < LABEL_MIN_INK) return false;
+  const { box, text, minInk = LABEL_MIN_INK } = P.chooseLabel;
+  if (textGrid(P, f, box, 1, 1)[0] < minInk) return false;
   const { lines } = await readRegion(rec, P, f, 'choose_label', rect(P, f, box), { minConf: 0 });
   return lines.some((l) => near(l.text.toUpperCase().replace(/[^A-Z]/g, ''), text, 2));
 }

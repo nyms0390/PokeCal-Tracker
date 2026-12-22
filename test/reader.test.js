@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { splitLines } from '../reader/lines.mjs';
-import { loadProfile, pickProfile, rect, Sampler } from '../reader/gates.mjs';
+import { loadProfile, pickProfile, rect, Sampler, textGrid } from '../reader/gates.mjs';
 import { seesChooseLabel } from '../reader/read.mjs';
 
 const profiles = fileURLToPath(new URL('../profiles/', import.meta.url));
@@ -85,4 +85,14 @@ test('the player view\'s choose screen is told by the word COMMAND, not by strok
 
   const s = new Sampler(P);
   assert.deepEqual([false, true, true, false].map((seen, i) => s.next(drawn(0, 0), i / 4, seen)).map((r) => [r.choose, r.jobs.some((j) => j[0] === 'opp_left')]), [[false, false], [true, false], [true, true], [false, false]]);
+});
+
+test('the iPad choose screen is told by COMMAND too, also where the word is too pale for the stroke count', async () => {
+  const P = loadProfile(`${profiles}ipad-zh.json`), [x, y, w] = P.chooseLabel.box;
+  const f = frameWithLines(P.refW, P.refH, [[x + 20, y + 30, w - 40, 40]]);
+  f.data.forEach((v, i) => { f.data[i] = v === 30 ? 125 : 200; }); // light word on a light background
+  assert.equal(textGrid(P, f, P.chooseLabel.box, 1, 1)[0], 0);
+  const rec = (text) => ({ read: async (ls) => ls.map(() => ({ text, conf: 0.9 })) });
+  assert.equal(await seesChooseLabel(rec('COMMAND'), P, f), true);
+  assert.equal(await seesChooseLabel(rec('WIN'), P, f), false);
 });

@@ -277,7 +277,7 @@ try {
     }
     lastT = t;
     const g0 = performance.now();
-    // Reading the label costs about 10 ms, and only on a sample with text strokes at its place.
+    // Reading the label costs about 10 ms, on a sample with something like text at its place.
     const s = sampler.next(f, t, rec && P.chooseLabel ? await seesChooseLabel(rec, P, f) : undefined);
     stats.gateMs += performance.now() - g0;
     stats.samples++;
