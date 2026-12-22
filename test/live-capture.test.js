@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../ui/server.mjs';
+import { readerError } from '../ui/jobs.mjs';
 import { offeredRate, parseDevices } from '../reader/source.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -219,4 +220,13 @@ test('a device that refuses the default frame rate is asked for one it offers', 
   assert.equal(offeredRate(refusal(['1.000000 60.000000'])), 60); // ffmpeg takes only a mode's highest rate
   assert.equal(offeredRate(refusal(['25.000000 25.000000', '50.000000 50.000000'])), 50);
   assert.equal(offeredRate('[avfoundation @ 0x1] Video device not found'), null);
+});
+
+test('a reader that could not start says why, also when a package it needs is not installed', () => {
+  // What Node prints on standard error, with the source line before the message and the stack after it.
+  const died = (message, code) => `node:internal/modules/package_json_reader:314\n  throw new ERR(packageName);\n        ^\n\n${message}\n    at packageResolve (node:internal/modules/esm/resolve:772:81) {\n  code: '${code}'\n}\n\nNode.js v22.24.0\n`;
+  assert.equal(readerError(died("Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'onnxruntime-node' imported from /x/reader/rec.mjs", 'ERR_MODULE_NOT_FOUND')),
+    'The package onnxruntime-node is not installed. Run "npm install" in the tracker\'s folder, then start the app again.');
+  assert.equal(readerError(died('TypeError [ERR_INVALID_ARG_TYPE]: The "path" argument must be of type string', 'ERR_INVALID_ARG_TYPE')), 'The "path" argument must be of type string');
+  assert.equal(readerError(died("Error: can't open the shared window: no video stream", '')), "can't open the shared window: no video stream");
 });

@@ -29,8 +29,16 @@ const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
 // stack frames and the Node version that follow it.
 export function readerError(stderr) {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  const hit = lines.findLast((l) => /^((track|live)|(\w+)?Error):/.test(l));
-  return hit ? hit.replace(/^(\w+)?Error:\s*/, '').replace(/^(track|live):\s*/, '') : null;
+  const missing = lines.map((l) => l.match(/^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find package '([^']+)'/)).find(Boolean);
+  if (missing) return `The package ${missing[1]} is not installed. Run "npm install" in the tracker's folder, then start the app again.`;
+  const prefix = /^(track|live|\w*Error( \[\w+\])?):\s*/; // Node puts an error's code in brackets
+  return lines.findLast((l) => prefix.test(l))?.replace(prefix, '').replace(/^(track|live):\s*/, '') ?? null;
+}
+
+// A reader that ended without a reason the page can show: what it printed last goes to the app's terminal.
+function unexplained(job, message) {
+  console.error(`${message} Its last output:\n${job.tail.trim() || '(none)'}`);
+  return job.tail.trim() ? `${message} The terminal running the app shows its last output.` : message;
 }
 
 // Stops a child process together with everything it started, and resolves once it has ended. A process that
@@ -160,7 +168,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
         if (error && job.state !== 'cancelled') sessions.setError(m, error);
       };
       job.child.on('error', (e) => finish(e.message));
-      job.child.on('close', (code) => finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The reader stopped with code ${code}.`));
+      job.child.on('close', (code) => finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The reader stopped with code ${code}.`)));
     },
 
     // Reads a live capture into session `m` with the live driver the command line uses (live.mjs), until it is
@@ -188,7 +196,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
         child.on('close', (code) => {
           if (job.reason) finish(job.reason);
           else if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
-          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The live reader stopped with code ${code}.`);
+          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The live reader stopped with code ${code}.`));
         });
       });
     },

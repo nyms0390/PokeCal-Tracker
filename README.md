@@ -19,6 +19,7 @@ Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` o
 ## App (Import and Battle)
 
 ```sh
+npm install   # once, and again after an update that adds a package
 npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 ```
 
