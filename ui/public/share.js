@@ -1,17 +1,14 @@
 // The window or screen this page shares, and the pictures of it that go to the reader. One module for both pages:
 // Import starts the share and then turns into the Battle page without loading a new document (battle.js), because a
 // share ends with the document that started it.
-import { guessArea, shape } from './game-area.js';
+import { guessArea, pictureSize, validArea } from './game-area.js';
 
 const PICTURE_MS = 250; // the rate the reader samples at (FEED_FPS in reader/source.mjs)
-// Between the narrowest and the widest screen a profile was measured on. A smaller window is drawn larger, so that one
-// enlarged during the capture is read at its new sharpness.
-const MIN_WIDTH = 1920, MAX_WIDTH = 2360;
 const JPEG_QUALITY = 0.92;
 
 export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
 
-let stream = null, video = null, ratio = null, fitTo = null, area = null, canvas = null, sendingTo = null, ticker = null, sending = false;
+let stream = null, video = null, ratio = null, fitTo = null, area = null, canvas = null, screenAspect = null, sendingTo = null, ticker = null, sending = false, lostAt = 0;
 const listeners = new Set();
 const changed = () => { for (const f of listeners) f(); };
 
@@ -20,20 +17,30 @@ export const sharing = () => !!stream;
 export const onShareChange = (f) => { listeners.add(f); };
 // The session this page feeds, also while its share is interrupted.
 export const feeding = () => sendingTo;
+// How long the share this page feeds a session with has been gone, in milliseconds.
+export const lostFor = () => (sendingTo && !stream ? Date.now() - lostAt : 0);
 export const source = () => (video ? { width: video.videoWidth, height: video.videoHeight, video } : null);
 export const gameArea = () => area;
 // `aspect`: the area is a guess for a game of this shape, made again when the window changes size. Without it the
 // area was set by hand and stays where it is.
 export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; ratio = video.videoWidth / video.videoHeight; changed(); }
-// A share picked anew for the same game: an area set by hand still fits a picture of the same shape, else it is a guess.
-export function refitGameArea(aspect) {
-  const same = Math.abs(ratio / (video.videoWidth / video.videoHeight) - 1) < 0.01;
-  if (area && !fitTo && same) changed(); else setGameArea(guessArea(video, aspect), aspect);
+// The game area of a window just picked, for a screen (`profile`) of shape `aspect`: the box last set by hand for that
+// screen when the picture has the same shape, else a guess. True when it is the box set by hand.
+export function chooseGameArea(profile, aspect) {
+  const was = remembered();
+  const same = was.area && was.profile === profile && Math.abs(was.shape / (video.videoWidth / video.videoHeight) - 1) < 0.01;
+  if (same) setGameArea(was.area); else setGameArea(guessArea(video, aspect), aspect);
+  return !!same;
 }
 
 // What the next capture starts from: { profile, area?, shape? }, the area only when it was set by hand.
 const REMEMBERED = 'pokecal-tracker.share';
-export const remembered = () => { try { return JSON.parse(localStorage.getItem(REMEMBERED)) ?? {}; } catch { return {}; } };
+export function remembered() {
+  try {
+    const { area, ...was } = JSON.parse(localStorage.getItem(REMEMBERED)) ?? {};
+    return validArea(area) ? { ...was, area } : was;
+  } catch { return {}; }
+}
 export function remember(profile) {
   try { localStorage.setItem(REMEMBERED, JSON.stringify({ profile, ...(fitTo ? {} : { area, shape: ratio }) })); } catch { /* storage is off: nothing is remembered */ }
 }
@@ -66,7 +73,7 @@ export async function pick() {
   drop();
   stream = next; video = v;
   const mine = next;
-  next.getVideoTracks()[0].addEventListener('ended', () => { if (stream === mine) { stream = null; changed(); } });
+  next.getVideoTracks()[0].addEventListener('ended', () => { if (stream === mine) { stream = null; lostAt = Date.now(); changed(); } });
   changed();
   return true;
 }
@@ -82,27 +89,25 @@ async function send() {
   if (sending || !stream || !sendingTo || !area || !video.videoWidth) return;
   sending = true;
   try {
-    // The reader found its boxes on the first picture's shape, so every later one is drawn to the same size: the game
-    // fills the picture whatever size its window has now.
-    if (!canvas) {
-      const { width, height } = shape(area, video.videoWidth, video.videoHeight), k = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)) / width;
-      canvas = document.createElement('canvas');
-      canvas.width = Math.round((width * k) / 2) * 2; canvas.height = Math.round((height * k) / 2) * 2;
-    }
+    // The reader sizes everything on the first picture, so every later one is drawn to the same size: the game fills
+    // the picture whatever size its window has now.
     const w = video.videoWidth, h = video.videoHeight;
+    canvas ??= Object.assign(document.createElement('canvas'), pictureSize(area.w * w, screenAspect));
     canvas.getContext('2d').drawImage(video, area.x * w, area.y * h, area.w * w, area.h * h, 0, 0, canvas.width, canvas.height);
     const jpeg = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', JPEG_QUALITY));
     if (jpeg && sendingTo) await fetch(`/api/logs/${encodeURIComponent(sendingTo)}/frame`, { method: 'POST', body: jpeg });
   } catch { /* the app is restarting or gone: the page's own requests say so */ } finally { sending = false; }
 }
 
-// Sends the game area to a session's reader until stopFeeding. A browser slows a hidden page's own timers to one a
-// second or less, but not a worker's, and this page is hidden behind the game most of the time.
-export function feed(id) {
-  if (sendingTo !== id) canvas = null;
-  sendingTo = id;
+// Sends the game area to a session's reader until endShare, in the shape of the screen it reads (`aspect`). A browser
+// slows a hidden page's own timers to one a second or less, but not a worker's, and this page is hidden behind the
+// game most of the time.
+export function feed(id, aspect) {
+  sendingTo = id; screenAspect = aspect; canvas = null;
   if (!ticker) {
-    ticker = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${PICTURE_MS})`], { type: 'text/javascript' })));
+    const script = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${PICTURE_MS})`], { type: 'text/javascript' }));
+    ticker = new Worker(script);
+    ticker.addEventListener('message', () => URL.revokeObjectURL(script), { once: true });
     ticker.onmessage = send;
   }
   send();

@@ -7,6 +7,18 @@ const TITLE_BAR = 0.12; // extra height up to this much of the picture is a titl
 
 export const shape = (area, width, height) => ({ width: area.w * width, height: area.h * height });
 
+// Whether `a` is an area at all: it may come from the browser's storage.
+export const validArea = (a) => ['x', 'y', 'w', 'h'].every((k) => Number.isFinite(a?.[k])) && a.x >= 0 && a.y >= 0 && a.w >= MIN && a.h >= MIN && a.x + a.w < 1.001 && a.y + a.h < 1.001;
+
+// The size to send the game's picture at. The shape is the screen's own, not the box's, so that a box corrected during
+// the capture gives the reader the game undistorted. The width is kept between 1.5 times the narrowest and once the
+// widest screen a profile was measured on: a smaller window is drawn larger, so that one enlarged later is read sharper.
+const MIN_WIDTH = 1920, MAX_WIDTH = 2360;
+export function pictureSize(areaWidth, aspect) {
+  const even = (v) => Math.round(v / 2) * 2, width = even(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, areaWidth)));
+  return { width, height: even(width / aspect) };
+}
+
 // The part of an RGBA picture inside its black borders. The whole picture while it shows little else (a dark scene).
 export function litArea({ data, width, height }) {
   const rows = new Int32Array(height), cols = new Int32Array(width);

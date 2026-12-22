@@ -1,6 +1,6 @@
 # Tracker app
 
-Status: **steps 1 and 2 and live capture are built** (Import for saved files, videos and a live capture; Replay with playback, corrections and live mode). The other steps below are approved in sketch form and not built. The owner approved the two-page design in the project thread on 2026-12-20; the sketch it is judged against is the "Tracker UI sketch" canvas shown there.
+Status: **steps 1 and 2 and live capture are built** (Import for saved files, videos and a live capture; Battle with playback, corrections and live mode). The other steps below are approved in sketch form and not built. The owner approved the two-page design in the project thread on 2026-12-20; the sketch it is judged against is the "Tracker UI sketch" canvas shown there.
 
 ## What it is
 
@@ -43,11 +43,11 @@ Below the sources: videos being read (with Cancel) and the list of turn logs, ea
 - **Choose what to share** opens the browser's own picker (`getDisplayMedia`: a window, a tab or a screen), so it needs no helper program on any system. macOS asks once to let the browser record the screen.
 - **Game area**: the whole picture with a box over it. The guess leaves out black borders and takes the largest area of the chosen screen's shape, at the bottom when the rest is as high as a title bar (up to 12% of the height), else in the middle. Corners are dragged, or moved by a pixel with the arrow keys (10 with Shift). The screen offered first is the nearest in shape, the player's own view before a broadcast. The last screen is kept in the browser, and the last box when it was corrected by hand, on Import or while live (used again for a window of the same shape). A guessed box is guessed again when the window changes size; a corrected one stays.
 - **One tab.** A share ends with the document that started it, so Start live does not load the Battle page: `battle.js` puts `replay.html`'s markup in place of Import's and starts its script. Leaving the page asks first (links in the page's own words, closing or reloading in the browser's) and ends the capture; the log is kept.
-- **To the reader**: four times a second the page draws the game area at a fixed size (1920 to 2360 wide, also from a smaller window) and posts it as a JPEG to `/api/logs/<id>/frame`. The timer runs in a worker, because a browser slows a hidden page's own timers to one a second or less. The app gives the reader's ffmpeg one endless stream (`/frames`, `track.mjs --url`) at a fixed rate, with the last picture repeated when no new one came. Only this machine's reader may open it. Nothing is written to disk but the reader's usual output.
-- **A share that breaks off** (ended from the browser's bar, the window closed) pauses the capture. Share again goes on in the same log. After 10 minutes with no picture the capture ends by itself and keeps its log.
+- **To the reader**: four times a second the page draws the game area at a fixed size (1920 to 2360 wide, in the shape of the chosen screen, so a box corrected later is read undistorted) and posts it as a JPEG to `/api/logs/<id>/frame`. The timer runs in a worker, because a browser slows a hidden page's own timers to one a second or less. The app gives the reader's ffmpeg one endless stream (`/frames`, `track.mjs --url`) at a fixed rate, with the last picture repeated when no new one came. It opens only with a key made for that capture, which the reader gets on its command line, so no web page can read it and its address can't be guessed (a program that lists this machine's processes can still see it). Nothing is written to disk but the reader's usual output.
+- **A share that breaks off** (ended from the browser's bar, the window closed) pauses the capture. Share again goes on in the same log. The reader waits as long as the app does, also before the first picture and while the picture is dark. After 10 minutes with no picture the capture ends by itself and keeps its log.
 - Game area can be corrected while live. For two minutes without a battle, the page asks whether the box is right.
 
-## Replay (built: playback)
+## Battle: a saved battle (built)
 
 `ui/replay-model.mjs` turns one game's events into steps, each holding the field after that event. It holds no wording: `ui/replay-text.mjs` turns a step or an HP value into words. The page and the tests import the same two files. It keeps one record per Pokémon per side for the whole game; the field is two slots pointing at records and the bench is every record that has been on the field and is not in a slot, so a Pokémon cannot appear twice and what is known about it (HP, the not-read mark, status, item, ability, Mega form) stays with it while it is off the field.
 
@@ -67,7 +67,7 @@ What the log does not hold is shown as unknown, not guessed:
 - Turns are counted by their choose screens, so if two matches were merged into one game and a turn number repeats, they stay separate turns.
 - Own HP read in points before its maximum is known shows the number with a striped bar.
 
-## Corrections on Replay (built)
+## Corrections on Battle (built)
 
 The Edit button above the step list switches corrections on. The editor then stands in place of the current step and follows it as you step. From it you can:
 

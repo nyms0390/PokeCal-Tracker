@@ -165,13 +165,13 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
 
     // Reads a live capture into session `m` with the live driver the command line uses (live.mjs), until it is
     // stopped or its source ends. Returns at once; the turn log grows while it runs.
-    // `shared`: the page feeds it the pictures of a window (frame, frames below).
-    capture(m, args, profile, { shared = false } = {}) {
+    // `key`: the page feeds it the pictures of a window (feed, below), and the reader opens their stream with this key.
+    capture(m, args, profile, { key = null } = {}) {
       const child = spawn(process.execPath, [join(root, 'live.mjs'), ...args, '--matches', '0', '--quiet', '--stop-on-stdin-end', ...(profile ? ['--profile', profile] : [])], { stdio: ['pipe', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
       child.stdin.on('error', () => {}); // it ended by itself just as it was asked to
       const job = start(m.id, 'live', child);
-      if (shared) {
-        job.feed = createFeed();
+      if (key) {
+        job.feed = createFeed({ key });
         job.gone = setInterval(() => {
           if (job.feed.idle() <= shareGoneMs || job.stopping) return;
           job.reason = `no picture came from the shared window for ${Math.ceil(shareGoneMs / 60_000)} minutes`;

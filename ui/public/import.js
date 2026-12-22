@@ -172,15 +172,13 @@ async function chooseWindow() {
   try {
     if (!await share.pick()) return;
     await profilesKnown;
-    const { width, height } = share.source(), was = share.remembered();
+    const was = share.remembered();
     const select = $('[data-setup-profile]');
     select.replaceChildren(...profiles.map((p) => el('option', { value: p.name, textContent: p.label ?? p.name })));
     chosen = profiles.some((p) => p.name === was.profile);
     if (chosen) select.value = was.profile; else offerScreen();
     box = null;
-    // The last box fits only a picture of the same shape.
-    const same = was.area && was.profile === select.value && Math.abs(was.shape / (width / height) - 1) < 0.01;
-    if (same) { corrected = true; share.setGameArea(was.area); } else fitToScreen();
+    corrected = share.chooseGameArea(select.value, setupProfile().aspect);
     box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
     showSetup(true);
     $('[data-setup-start]').focus();
@@ -204,14 +202,19 @@ $('[data-setup-form]').addEventListener('submit', async (e) => {
   const start = $('[data-setup-start]'), screen = setupProfile().name;
   start.disabled = true;
   share.remember(screen);
+  let made;
   try {
     const becomeIt = await battlePage();
-    const made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen }) });
-    share.feed(made.id);
+    made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen }) });
+    share.feed(made.id, setupProfile().aspect);
     left = true;
     clearTimeout(timer);
     await becomeIt(made.id);
-  } catch (err) { say(err.message); start.disabled = false; }
+  } catch (err) {
+    // Once the capture runs, its own page is the way on: opened anew, it offers Share again and Finish.
+    if (made) { location.href = `./replay.html?id=${encodeURIComponent(made.id)}`; return; }
+    say(err.message); start.disabled = false;
+  }
 });
 
 async function importVideoPath(path) {

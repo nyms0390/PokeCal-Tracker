@@ -2,8 +2,8 @@
 // routes around it, and the guess for the game area (ui/public/game-area.js). The browser side was run by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createServer, get as httpGet } from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ import { createApp } from '../ui/server.mjs';
 import { createFeed } from '../ui/frames.mjs';
 import { defaultCaptures } from '../ui/captures.mjs';
 import { frames, FFMPEG } from '../reader/source.mjs';
-import { fitArea, litArea, moveCorner, nearestProfile } from '../ui/public/game-area.js';
+import { fitArea, litArea, moveCorner, nearestProfile, pictureSize, validArea } from '../ui/public/game-area.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ocr = join(root, 'fixtures', 'live-1', 'ocr.jsonl');
@@ -50,7 +50,7 @@ test('a shared window is a live capture whose reader gets the pictures the page 
     const { id, source } = await a.start();
     assert.deepEqual(source, { kind: 'live', name: 'Shared window', shared: true, profile: 'player-zh' });
     const { url } = a.asked[0];
-    assert.equal(url, `${a.base}/api/logs/${id}/frames`);
+    assert.ok(url.startsWith(`${a.base}/api/logs/${id}/frames?key=`), url);
     assert.deepEqual(defaultCaptures.args({ url }, 'out'), ['track', 'out', '--url', url]);
 
     const res = await fetch(url);
@@ -75,18 +75,23 @@ test('a shared window is a live capture whose reader gets the pictures the page 
   } finally { await a.close(); }
 });
 
-test('what is no picture, comes from another site, or reads the stream from a web page is refused', async () => {
+test('what is no picture, comes from another site, or asks for the stream without its key is refused', async () => {
   const a = await app('silent');
   try {
     const { id } = await a.start();
     assert.equal((await a.frame(id, 'hello')).status, 400);
     assert.equal((await a.frame('nope', picture('x'))).status, 409);
     assert.equal((await fetch(`${a.base}/api/logs/${id}/frame`, { method: 'POST', body: picture('x'), headers: { origin: 'https://example.com' } })).status, 403);
-    const status = await new Promise((res, rej) => { httpGet(`${a.base}/api/logs/${id}/frames`, { headers: { 'sec-fetch-site': 'cross-site' } }, (r) => { r.resume(); res(r.statusCode); }).on('error', rej); });
-    assert.equal(status, 403);
+    // The key is in the address the reader was given and nowhere else, and each capture has its own.
+    const { url } = a.asked[0], key = new URL(url).searchParams.get('key');
+    for (const wrong of ['', '?key=', `?key=${key.slice(1)}x`]) assert.equal((await fetch(url.replace(/\?.*/, wrong))).status, 403, wrong);
+    for (const path of [`/api/logs/${id}`, '/api/logs']) assert.ok(!(await (await fetch(a.base + path)).text()).includes(key), path);
+    await a.stop(id);
+    await a.start();
+    assert.notEqual(new URL(a.asked[1].url).searchParams.get('key'), key);
     const res = await fetch(`${a.base}/api/import/live`, { method: 'POST', body: JSON.stringify({ source: 'shared', profile: 'nope' }) });
     assert.equal(res.status, 400);
-    assert.equal(readdirSync(a.dir).length, 1);
+    assert.equal(readdirSync(a.dir).length, 2);
   } finally { await a.close(); }
 });
 
@@ -143,6 +148,28 @@ test('the reader takes the stream as frames, through a break and a change of siz
   } finally { feed.close(); server.closeAllConnections(); await new Promise((res) => server.close(res)); }
 });
 
+test('the reader waits for a shared window that sends no picture yet, or a dark one', { skip: spawnSync(FFMPEG, ['-version']).status !== 0 && 'ffmpeg is not installed' }, async () => {
+  const jpeg = (color) => spawnSync(FFMPEG, ['-loglevel', 'error', '-f', 'lavfi', '-i', `color=${color}:s=320x180`, '-frames:v', '1', '-f', 'mjpeg', 'pipe:1']).stdout;
+  const feed = createFeed(), server = createServer((_req, res) => feed.attach(res));
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  // A device would be given up after a second of either.
+  const child = spawn(process.execPath, [join(root, 'track.mjs'), '--live', '--url', `http://127.0.0.1:${server.address().port}/`, '--stall', '1', '--no-ocr', '--stop-on-stdin-end'], { stdio: ['pipe', 'ignore', 'pipe'] });
+  let err = '', code = null; child.stderr.on('data', (d) => { err += d; });
+  const closed = new Promise((res) => child.once('close', (c) => { code = c; res(c); }));
+  try {
+    await sleep(2500);
+    assert.equal(code, null, err);
+    feed.push(jpeg('black'));
+    await sleep(3500);
+    assert.equal(code, null, err);
+    assert.doesNotMatch(err, /capturing/);
+    feed.push(jpeg('red'));
+    await until('the picture', () => /live: capturing the shared window at 320×180/.test(err));
+    child.stdin.end();
+    assert.equal(await closed, 0);
+  } finally { child.kill('SIGKILL'); await closed; feed.close(); server.closeAllConnections(); await new Promise((res) => server.close(res)); }
+});
+
 const near = (a, b) => { for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(a[k] - b[k]) < 0.005, `${k}: ${a[k]} is not ${b[k]}`); };
 test('the game area leaves out a title bar, black borders and the sides', () => {
   const aspect = 16 / 9;
@@ -167,10 +194,24 @@ test('a corner moves alone and stays inside the picture, the box never closes', 
   near(moveCorner(area, 'ne', 0, 1), { x: 0.1, y: 0.8, w: 0.1, h: 0.1 });
 });
 
+test('the picture sent has the shape of the game\'s screen, whatever box it was first taken from', () => {
+  const player = 16 / 9, ipad = 2360 / 1640;
+  assert.deepEqual(pictureSize(1280, player), { width: 1920, height: 1080 });
+  assert.deepEqual(pictureSize(2100, player), { width: 2100, height: 1182 });
+  assert.deepEqual(pictureSize(5000, ipad), { width: 2360, height: 1640 });
+});
+
+test('a remembered box that is no box inside the picture is not used', () => {
+  assert.ok(validArea({ x: 0, y: 0.06, w: 1, h: 0.94 }));
+  assert.ok(validArea({ x: 0.1 + 0.2, y: 0, w: 0.7, h: 1 })); // a little over 1 by rounding
+  for (const a of [null, undefined, 'x', {}, { x: 0, y: 0, w: 1 }, { x: 0, y: 0, w: 0, h: 1 }, { x: -0.1, y: 0, w: 1, h: 1 }, { x: 0.5, y: 0, w: 0.6, h: 1 }, { x: 0, y: 0, w: '1', h: 1 }, { x: 0, y: null, w: 1, h: 1 }]) assert.ok(!validArea(a), JSON.stringify(a));
+});
+
 test('the screen offered is the one of the nearest shape, the player\'s own view before a broadcast', async () => {
   const a = await app('silent');
   try {
     const all = await (await fetch(`${a.base}/api/profiles`)).json();
+    assert.ok(all.every((p) => p.aspect > 1), JSON.stringify(all));
     assert.equal(nearestProfile(all, 1280 / 748).label, 'Switch, Traditional Chinese');
     assert.equal(nearestProfile(all, 2360 / 1640).label, 'iPad, Traditional Chinese');
   } finally { await a.close(); }

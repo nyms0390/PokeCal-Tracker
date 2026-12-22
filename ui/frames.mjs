@@ -7,7 +7,7 @@ import { FEED_FPS } from '../reader/source.mjs';
 const BOUNDARY = 'frame';
 const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8;
 
-export function createFeed({ fps = FEED_FPS } = {}) {
+export function createFeed({ fps = FEED_FPS, key = null } = {}) {
   const readers = new Set();
   let last = null, at = Date.now(), closed = false;
   const send = (res) => {
@@ -16,6 +16,7 @@ export function createFeed({ fps = FEED_FPS } = {}) {
   };
   const timer = setInterval(() => { for (const res of readers) send(res); }, 1000 / fps);
   return {
+    key, // what a request for the stream has to bring
     // Takes the newest picture. False when it is not a JPEG.
     push(jpeg) {
       if (!isJpeg(jpeg)) return false;

@@ -16,7 +16,7 @@ PokéCal is pinned to one commit, so its weekly data updates don't change review
 
 Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR; a private repository on GitHub's free plan can't make a check required, so it doesn't block a merge.
 
-## App (Import and Replay)
+## App (Import and Battle)
 
 ```sh
 npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it

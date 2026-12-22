@@ -321,6 +321,7 @@ function showGame(index, stepIndex = 0) {
 const LIVE_POLL_MS = 1000;
 let liveTimer;
 const BEHIND_S = 5; // the log is normally 1 to 3 s behind the game; only more than this is worth a word
+const LET_GO_MS = 8_000; // longer than the app takes to call a share paused
 const QUIET_MS = 120_000; // no battle for this long: the game area may be wrong
 let view = 'video'; // what the person wants to see at the newest step of a shared window: 'video' or 'field'
 let fixing = null; // while the game area is being corrected: { area }, null until a corner was moved
@@ -406,8 +407,8 @@ function renderLive() {
   if (log.stopping) say('Stopping. The last text is being read.');
   else if (fixing) say('Is only the game in the box? Drag a corner to fix it.', { buttons: [['Done', endFixing, 'primary'], ['Cancel', () => { fixing = null; renderLive(); }]] });
   else if (lost) say('Sharing ended. Your turn log is kept.', { warn: true, buttons: [['Share again', shareAgain, 'primary'], ['Finish', () => endCapture()]] });
-  else if (!replay && !log.picture) say('Waiting for a picture');
   else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say('Nothing read yet. In a battle already? Check the box.', { warn: true, buttons: [['Check game area', startFixing]] });
+  else if (!replay && !log.picture) say('Waiting for a picture');
   else if (!replay) say('Waiting for a battle. Queue up, and the steps start by themselves.');
   else if (over) say('Waiting for the next game');
   else say(newest && last.type === 'turn' ? 'Choosing moves' : messageOf(replay.steps[at]));
@@ -436,9 +437,11 @@ async function shareAgain() {
   try {
     if (!await share.pick()) return;
     // The capture can end while the picker is open; then nothing takes the pictures.
-    if (!feedingThis()) { share.endShare(); return; }
+    if (!live() || log.stopping) { share.endShare(); return; }
     const { width, height } = share.source();
-    share.refitGameArea(profiles.find((p) => p.name === log.source.profile)?.aspect ?? width / height);
+    const aspect = profiles.find((p) => p.name === log.source.profile)?.aspect ?? width / height;
+    share.chooseGameArea(log.source.profile, aspect);
+    share.feed(log.id, aspect); // also from a page opened anew, which has not fed it before
     log.paused = false;
     renderLive();
   } catch (e) { say(e.message); }
@@ -449,6 +452,9 @@ function useLive(next) {
   const was = replay && { game: gameIndex, event: replay.steps[at].event, at, following: atNewest() };
   log = next;
   if (!live() && share.feeding()) share.endShare(); // the reader is gone, so nothing takes the pictures
+  // Pictures still come although this page's share is long gone: another tab feeds the capture now, and closing this
+  // one must not end it.
+  if (share.lostFor() > LET_GO_MS && !log.paused) share.endShare();
   if (log.state === 'failed') { $('[data-picker]').hidden = $('[data-replay]').hidden = true; say(log.message); return; }
   if (grew || !live()) {
     games = splitGames(log.events ?? []).filter((g) => g.events.length);

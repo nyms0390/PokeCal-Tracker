@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// The tracker's local app: two pages (Import, Replay) served on this machine only. docs/ui.md has the design.
+// The tracker's local app: two pages (Import, Battle) served on this machine only. docs/ui.md has the design.
 //   node ui/server.mjs [--port 4173] [--sessions <dir>] [--max-upload-gb 8] [--no-open]      (npm start)
 // This file answers HTTP requests and says what each import does. The sessions folder is ui/sessions.mjs and
 // running work is ui/jobs.mjs. None of them holds tracker logic: Import runs the same scripts the command
 // line does (parse.mjs for a saved OCR file, run-track.mjs for a video, live.mjs for a live capture).
 // No dependencies beyond Node's built-in modules.
 import { createServer as httpServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
@@ -15,6 +16,7 @@ import { baseOf } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
+import { aspectOf } from '../reader/gates.mjs';
 import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { clockSeconds, youtubeUrl } from './youtube.mjs';
@@ -34,7 +36,7 @@ const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-uplo
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), label: p.label ?? null, language: p.language ?? null, aspect: p.aspect ?? null, teamScreen: p.teamScreen === true };
+  return { name: f.replace(/\.json$/, ''), label: p.label ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {
@@ -191,8 +193,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const now = new Date(), two = (n) => String(n).padStart(2, '0');
     const title = `Live ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
     const m = sessions.create(title, { kind: 'live', name: choice.label, ...(shared ? { shared } : {}), ...(profile ? { profile } : {}) });
-    const source = shared ? { url: `http://127.0.0.1:${server.address().port}/api/logs/${encodeURIComponent(m.id)}/frames` } : choice.source;
-    jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { shared });
+    // The pictures open only with this key, which goes to the reader on its command line and into no answer of the app.
+    const key = shared ? randomBytes(16).toString('hex') : null;
+    const source = shared ? { url: `http://127.0.0.1:${server.address().port}/api/logs/${encodeURIComponent(m.id)}/frames?key=${key}` } : choice.source;
+    jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { key });
     return status(m.id);
   }
 
@@ -268,9 +272,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const frames = p.match(/^\/api\/logs\/([^/]+)\/(frame|frames)$/);
     if (frames && frames[2] === 'frame' && req.method === 'POST') return { json: await takeFrame(decodeId(frames[1]), req) };
     if (frames && frames[2] === 'frames' && req.method === 'GET') {
-      // For the reader on this machine only. Browsers say where a request comes from; ffmpeg does not.
-      if (req.headers['sec-fetch-site']) throw new HttpError(403, 'Only the reader can open this.');
-      return { feed: feedOf(decodeId(frames[1])) };
+      const feed = feedOf(decodeId(frames[1]));
+      if (url.searchParams.get('key') !== feed.key) throw new HttpError(403, 'Only the reader can open this.');
+      return { feed };
     }
     const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop)$/);
     if (act && req.method === 'POST') {

@@ -84,7 +84,8 @@ for (const [s, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.on
 if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('error', () => stop()).resume(); process.stdin.unref?.(); }
 // A device can open and then send nothing: ffmpeg waits for it without a word, so that is watched here. It counts
 // its own ticks, not the clock, so a computer that slept does not find its capture given up on waking.
-const stallS = +opt('--stall', 30), TICK_MS = 500;
+// A shared window is waited for: the app says when one is gone for good and ends the reader (ui/jobs.mjs).
+const stallS = input.url ? Infinity : +opt('--stall', 30), TICK_MS = 500;
 if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
 const watched = (p) => { ffProc = p; silentMs = 0; };
 
@@ -105,7 +106,7 @@ function nonBlackBox(f) {
 }
 async function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const open = () => { const a = inputArgs(inp, { probe: true }); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
+  const open = () => { const a = inputArgs(inp, { probe: true }); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: inp.url ? 0 : 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
   let r = await open();
   // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
   const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
