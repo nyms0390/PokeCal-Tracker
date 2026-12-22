@@ -48,6 +48,7 @@ a.button.primary { border-color: var(--accent); background: var(--accent); color
 a.button.primary:hover { background: var(--accent-dark); }
 button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button.danger-text { color: var(--danger-dark); }
+button.primary:disabled { opacity: .45; }
 button.icon { width: 44px; padding: 0; }
 input[type="text"] { font: inherit; font-size: var(--text-md); color: var(--ink); width: 100%; min-height: var(--control-height); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
 label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-sm); font-weight: 500; }
@@ -171,7 +172,8 @@ button.link:hover:not(:disabled) { background: none; color: var(--accent-dark); 
 label.field.quiet > span { font-size: var(--text-xs); color: var(--muted); }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); min-height: var(--control-height); }
 input[type="number"], select { font: inherit; font-size: var(--text-md); color: var(--ink); width: 100%; min-height: var(--control-height); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
-.time-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair[hidden] { display: none; }
 .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .team-set { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-soft); }
 .team-set-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }

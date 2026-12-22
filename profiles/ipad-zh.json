@@ -1,8 +1,8 @@
 {
   "name": "ipad-zh",
-  "label": "iPad, Traditional Chinese",
   "about": "Pokémon Champions on iPad, zh-TW UI, screen recording (2360×1640). Plates, field and COMMAND label as measured on a recording of 2026-12-22; an update of the game after November 2026 moved them. The template (choose.signature) is the older layout's, used only without OCR.",
   "aspect": 1.439,
+  "device": "iPad",
   "ref": [2360, 1640],
   "feed": [0, 0, 1, 1],
   "language": "zh-TW",

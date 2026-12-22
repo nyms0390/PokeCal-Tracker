@@ -28,12 +28,13 @@ export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; 
 // screen when the picture has the same shape, else a guess. True when it is the box set by hand.
 export function chooseGameArea(profile, aspect) {
   const was = remembered();
-  const same = was.area && was.profile === profile && Math.abs(was.shape / (video.videoWidth / video.videoHeight) - 1) < 0.01;
+  const same = !!was.area && was.profile === profile && knownWindow();
   if (same) setGameArea(was.area); else setGameArea(guessArea(video, aspect), aspect);
   return !!same;
 }
 
-// What the next capture starts from: { profile, area?, shape? }, the area only when it was set by hand.
+// What the next capture starts from: { profile, shape, area?, picked? }, the area only when it was set
+// by hand, `picked` when the game screen was.
 const REMEMBERED = 'pokecal-tracker.share';
 export function remembered() {
   try {
@@ -41,8 +42,10 @@ export function remembered() {
     return validArea(area) ? { ...was, area } : was;
   } catch { return {}; }
 }
-export function remember(profile) {
-  try { localStorage.setItem(REMEMBERED, JSON.stringify({ profile, ...(fitTo ? {} : { area, shape: ratio }) })); } catch { /* storage is off: nothing is remembered */ }
+// Whether the box or the screen remembered was set by hand on a picture of the shape now shared.
+export const knownWindow = () => { const was = remembered(); return !!(was.area || was.picked) && Math.abs(was.shape / (video.videoWidth / video.videoHeight) - 1) < 0.01; };
+export function remember(profile, picked = false) {
+  try { localStorage.setItem(REMEMBERED, JSON.stringify({ profile, shape: ratio, ...(picked ? { picked } : {}), ...(fitTo ? {} : { area }) })); } catch { /* storage is off: nothing is remembered */ }
 }
 
 function drop() {

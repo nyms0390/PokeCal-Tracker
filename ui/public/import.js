@@ -2,7 +2,9 @@
 import { $, el, say, api, clock } from './shared.js';
 import { battlePage } from './battle.js';
 import * as share from './share.js';
-import { areaEditor, guessArea, nearestProfile } from './game-area.js';
+import { areaEditor, guessArea } from './game-area.js';
+import { screenPicker } from './screen-picker.js';
+import { nearestRatio } from './screens.mjs';
 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : 'end'}` : '');
@@ -102,13 +104,17 @@ async function importFile(file) {
 }
 
 // The screen chosen for the next video: a profile's name, or '' to let the reader pick.
-const profile = () => $('[data-video-profile]').value;
-const LANGUAGE = { en: 'English', 'zh-TW': 'Traditional Chinese' };
+const videoScreen = screenPicker($('[data-video-profile]'), { automatic: true });
+const liveScreen = screenPicker($('[data-live-profile]'), { automatic: true });
+const setupScreen = screenPicker($('[data-setup-profile]'), { onPick: (list) => { if (list === 'shape') chosen = true; else spoken = setupScreen.language(); screenPicked(); } });
+const profile = videoScreen.value;
 let profiles = [];
-const profilesKnown = api('/api/profiles').then((all) => {
-  profiles = all;
-  for (const select of document.querySelectorAll('[data-profiles]')) select.append(...all.map((p) => el('option', { value: p.name, textContent: `${p.name} (${LANGUAGE[p.language] ?? p.language ?? 'any language'})` })));
-}, () => {});
+async function knowProfiles() {
+  if (profiles.length) return;
+  profiles = await api('/api/profiles');
+  for (const picker of [videoScreen, liveScreen, setupScreen]) picker.fill(profiles);
+}
+const asking = knowProfiles().catch(() => {}); // the video and device lists stay on Automatic; sharing asks again
 
 // What can be captured now. Asked again when the page gets the focus back, so a device plugged in or an OBS
 // camera started meanwhile shows up; the choice made stays while its device is still there.
@@ -142,7 +148,7 @@ window.addEventListener('focus', listCaptures);
 $('[data-live-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
   say('');
-  const { source, profile: screen } = Object.fromEntries(new FormData(e.target));
+  const source = $('[data-captures]').value, screen = liveScreen.value();
   if (source === SHARED.id) { chooseWindow(); return; }
   const button = $('[data-live-start]');
   button.disabled = true;
@@ -153,60 +159,67 @@ $('[data-live-form]').addEventListener('submit', async (e) => {
 });
 
 // ---------- sharing a window: pick it, check the game area, start ----------
-let corrected = false, box = null, chosen = false; // chosen: the screen was picked by a person, now or last time
+let corrected = false, box = null, chosen = false, spoken = null; // chosen: the game screen was picked by a person, now or last time; spoken: the language, now
 
 function showSetup(on) {
   $('[data-setup]').hidden = !on;
   for (const s of ['[data-sources]', '[data-jobs]', '[data-logs-card]']) $(s).hidden = on;
   $('[data-intro]').textContent = on ? 'Live capture' : 'Any source in, a turn log out.';
 }
-const setupProfile = () => profiles.find((p) => p.name === $('[data-setup-profile]').value);
+const shape = () => { const { width, height } = share.source(); return width / height; };
+const showStart = () => { $('[data-setup-start]').disabled = !setupScreen.value(); };
 function fitToScreen() {
-  const area = guessArea(share.source().video, setupProfile().aspect);
   corrected = false;
-  share.setGameArea(area, setupProfile().aspect);
+  fitted = setupScreen.ratio();
+  share.setGameArea(guessArea(share.source().video, fitted), fitted);
+  showStart();
 }
-const offerScreen = () => { const { width, height } = share.source(); $('[data-setup-profile]').value = nearestProfile(profiles, width / height).name; };
+// A box set by hand stays when only the language changes, not the shape.
+let fitted = null;
+function screenPicked() { if (corrected && setupScreen.ratio() === fitted) showStart(); else fitToScreen(); }
+// The picture gives the shape; the language is last time's, or the only one that shape is read in, or left open.
+const offerScreen = () => setupScreen.setRatio(shape(), spoken ?? profiles.find((p) => p.name === share.remembered().profile)?.language);
 async function chooseWindow() {
   say('');
   try {
     if (!await share.pick()) return;
-    await profilesKnown;
+    await asking;
+    try { await knowProfiles(); } catch (e) { share.endShare(); showSetup(false); throw e; }
+    spoken = null;
     const was = share.remembered();
-    const select = $('[data-setup-profile]');
-    select.replaceChildren(...profiles.map((p) => el('option', { value: p.name, textContent: p.label ?? p.name })));
-    chosen = profiles.some((p) => p.name === was.profile);
-    if (chosen) select.value = was.profile; else offerScreen();
+    // The same window as last time keeps its screen, whatever its shape, when the box or the screen was set by hand.
+    chosen = share.knownWindow() && profiles.some((p) => p.name === was.profile);
+    if (chosen) setupScreen.set(was.profile); else offerScreen();
     box = null;
-    corrected = share.chooseGameArea(select.value, setupProfile().aspect);
+    fitted = setupScreen.ratio();
+    corrected = share.chooseGameArea(setupScreen.value(), fitted);
+    showStart();
     box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
     showSetup(true);
-    $('[data-setup-start]').focus();
+    (setupScreen.value() ? $('[data-setup-start]') : $('[data-setup-profile] label:last-child select')).focus();
   } catch (e) { say(e.message); }
 }
-$('[data-setup-profile]').addEventListener('change', () => { chosen = true; fitToScreen(); });
 $('[data-setup-again]').addEventListener('click', chooseWindow);
 $('[data-setup-cancel]').addEventListener('click', () => { say(''); showSetup(false); share.endShare(); });
 share.onShareChange(() => {
   if (left || $('[data-setup]').hidden) return;
   if (!share.sharing()) { showSetup(false); say('Sharing ended before the capture started.'); return; }
   // A window can change size while it is looked at, most often right after it was picked.
-  const { width, height } = share.source();
-  if (!chosen && !corrected && $('[data-setup-profile]').value !== nearestProfile(profiles, width / height).name) { offerScreen(); fitToScreen(); return; }
+  if (!chosen && !corrected && setupScreen.ratio() !== nearestRatio(profiles, shape())) { offerScreen(); fitToScreen(); return; }
   if (!corrected) box?.set(share.gameArea());
 });
 
 $('[data-setup-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
   say('');
-  const start = $('[data-setup-start]'), screen = setupProfile().name;
+  const start = $('[data-setup-start]'), screen = setupScreen.value(), aspect = setupScreen.ratio();
   start.disabled = true;
-  share.remember(screen);
+  share.remember(screen, chosen);
   let made;
   try {
     const becomeIt = await battlePage();
     made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen }) });
-    share.feed(made.id, setupProfile().aspect);
+    share.feed(made.id, aspect);
     left = true;
     clearTimeout(timer);
     await becomeIt(made.id);

@@ -20,6 +20,7 @@ import { aspectOf } from '../reader/gates.mjs';
 import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { clockSeconds, youtubeUrl } from './youtube.mjs';
+import { screenText } from './screens.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
 export { stopProcess } from './jobs.mjs';
@@ -27,7 +28,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/edit.js': 'public/edit.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
@@ -36,7 +37,7 @@ const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-uplo
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), label: p.label ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
+  return { name: f.replace(/\.json$/, ''), device: p.device ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {
@@ -107,8 +108,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   function emptyHint(id, m) {
     const readAs = sessions.readAs(id);
     if (!readAs) return 'No battle text was read.';
-    const others = profiles().map((p) => p.name).filter((n) => n !== readAs);
-    return `No battle text was read. It was read as ${readAs}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the ${m.source.kind === 'live' ? 'capture' : 'video'} shows another screen or language, ${m.source.kind === 'live' ? 'start it' : 'read it'} again as ${others.join(' or ')}.` : ''}`;
+    const all = profiles(), others = all.filter((p) => p.name !== readAs).map((p) => screenText(all, p.name));
+    return `No battle text was read. It was read as ${screenText(all, readAs)}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the ${m.source.kind === 'live' ? 'capture' : 'video'} shows another screen or language, ${m.source.kind === 'live' ? 'start it' : 'read it'} again as ${others.join(' or ')}.` : ''}`;
   }
 
   const list = () => sessions.ids()

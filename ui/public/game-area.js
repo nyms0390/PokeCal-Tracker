@@ -50,12 +50,6 @@ export function moveCorner(area, corner, x, y) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-// The screen to offer for a picture: the profile of the nearest shape, and of those the player's own view.
-export function nearestProfile(profiles, aspect) {
-  const off = (p) => Math.abs(p.aspect - aspect);
-  return [...profiles].sort((a, b) => off(a) - off(b) || Number(b.teamScreen) - Number(a.teamScreen))[0] ?? null;
-}
-
 // ---------- in the page ----------
 const LOOK_WIDTH = 640; // black borders are looked for on a picture this wide
 

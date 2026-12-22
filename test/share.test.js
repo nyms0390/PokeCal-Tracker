@@ -12,7 +12,8 @@ import { createApp } from '../ui/server.mjs';
 import { createFeed } from '../ui/frames.mjs';
 import { defaultCaptures } from '../ui/captures.mjs';
 import { frames, FFMPEG } from '../reader/source.mjs';
-import { fitArea, litArea, moveCorner, nearestProfile, pictureSize, validArea } from '../ui/public/game-area.js';
+import { fitArea, litArea, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
+import { languages, nearestRatio, profileOf, ratios, ratioText } from '../ui/screens.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ocr = join(root, 'fixtures', 'live-1', 'ocr.jsonl');
@@ -207,12 +208,24 @@ test('a remembered box that is no box inside the picture is not used', () => {
   for (const a of [null, undefined, 'x', {}, { x: 0, y: 0, w: 1 }, { x: 0, y: 0, w: 0, h: 1 }, { x: -0.1, y: 0, w: 1, h: 1 }, { x: 0.5, y: 0, w: 0.6, h: 1 }, { x: 0, y: 0, w: '1', h: 1 }, { x: 0, y: null, w: 1, h: 1 }]) assert.ok(!validArea(a), JSON.stringify(a));
 });
 
-test('the screen offered is the one of the nearest shape, the player\'s own view before a broadcast', async () => {
+test('the picture\'s shape and a language name the screen; the language is open where the shape has two', async () => {
   const a = await app('silent');
   try {
     const all = await (await fetch(`${a.base}/api/profiles`)).json();
-    assert.ok(all.every((p) => p.aspect > 1), JSON.stringify(all));
-    assert.equal(nearestProfile(all, 1280 / 748).label, 'Switch, Traditional Chinese');
-    assert.equal(nearestProfile(all, 2360 / 1640).label, 'iPad, Traditional Chinese');
+    assert.deepEqual(ratios(all).map((r) => ratioText(all, r)), ['16:9 (Switch)', '1.44:1 (iPad)']);
+    const wide = nearestRatio(all, 1280 / 748), ipad = nearestRatio(all, 2360 / 1640); // the first with a title bar
+    assert.deepEqual([wide, ipad], ratios(all));
+
+    assert.equal(profileOf(all, ipad, null).name, 'ipad-zh');
+    assert.equal(profileOf(all, wide, null), null);
+    assert.equal(profileOf(all, wide, 'zh-TW').name, 'player-zh');
+    assert.equal(profileOf(all, wide, 'en').name, 'broadcast-en');
+    // A language that shape can't be read in gives way to the one it can.
+    assert.equal(profileOf(all, ipad, 'en').name, 'ipad-zh');
+    const shown = (ratio) => languages(all, ratio).map((l) => [l.text, l.can]).sort();
+    assert.deepEqual(shown(wide), [['English', true], ['繁體中文', true]]);
+    assert.deepEqual(shown(ipad), [['English (not supported yet)', false], ['繁體中文', true]]);
+    // Two profiles of one shape and language could not be told apart in the lists.
+    assert.equal(new Set(all.map((p) => `${p.aspect} ${p.language}`)).size, all.length);
   } finally { await a.close(); }
 });
