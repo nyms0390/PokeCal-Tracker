@@ -5,7 +5,7 @@
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { loadLexicon, match, levenshtein, megaForm } from './lexicon.mjs';
+import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexicon.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
@@ -104,6 +104,7 @@ function nicknameOf(table, text) {
 // the name beside it says, so a name on a plate that is not its icon's species is a nickname for it.
 const pokemonEntry = (name) => lex.allPokemon.find((p) => p.name === name);
 const baseOf = (name) => pokemonEntry(name)?.baseSpecies ?? name;
+const isSpecies = (name) => speciesName(lex, name);
 // The name the log uses for an icon's Pokémon: the one the game's text gives it, which is the base species for a
 // Mega and for a form (Basculegion for Basculegion-F, Floette for Floette-Eternal), as for a team paste. An icon
 // that could be several Pokémon (`alike`) names none.
@@ -1370,7 +1371,9 @@ if (ownTeams.length) {
     const m = r.events[0];
     // A game the reader saw none of your Pokémon in (a cut recording): the team select's species stand in; with
     // nothing read of your team at all, any sheet does.
-    const used = usedIn(r).you;
+    // Only names the catalog knows count: a name that is no Pokémon's (a nickname nothing identified, a misread one)
+    // says nothing about whose sheet this is, unlike a species the sheet lacks.
+    const used = usedIn(r).you.filter(isSpecies);
     const preview = (m.yourTeam ?? '').split(/\n\s*\n/).map((b) => b.split(' @ ')[0].trim()).filter(Boolean);
     const seen = used.length ? used : preview;
     const held = (x) => (seen.length ? assignSheets([x], { you: seen, opp: [] }, baseOf).you : x);
