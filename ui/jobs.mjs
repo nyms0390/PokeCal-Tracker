@@ -1,16 +1,20 @@
-// Work in progress on a session: copying a dropped video, parsing an OCR file, reading a video, reading a live capture.
+// Work in progress on a session: copying a dropped video, downloading part of a YouTube video, parsing an OCR
+// file, reading a video, reading a live capture.
 // A job exists only while it runs. What it leaves in the session folder (turn-log.jsonl, or the error in
 // session.json) says how it ended, so nothing here outlives the work.
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { createWriteStream, existsSync, readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { createWriteStream, existsSync, statSync, openSync, readSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { ytDlpArgs, ytDlpProgress, ytDlpTitle } from './youtube.mjs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const STDERR_TAIL = 2000; // characters of a child's stderr kept for its error message
+const STDOUT_LINE = 64 * 1024; // the longest stdout line from yt-dlp that is looked at
+const DOWNLOAD_STALL_MS = 5 * 60_000; // a download with nothing new for this long is stopped
 const STOP_GRACE_MS = 3000; // how long a child gets to end by itself before it is killed
 // A live capture reads what is queued and parses the whole session once more before it ends. That took about 0.3 s a
 // match when measured, so this is far more than an evening needs.
@@ -50,8 +54,34 @@ function lastOcrTime(file) {
   return 0;
 }
 
-export function createJobs({ sessions, maxUploadBytes }) {
-  const jobs = new Map(); // session id -> { state: 'copying' | 'parsing' | 'running' | 'live' | 'cancelled', child?, req?, duration?, ended? }
+// The files a YouTube download left in a session folder (clip.<ext>, and yt-dlp's partial and fragment files).
+const clips = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && f.name.startsWith('clip.')).map((f) => join(dir, f.name)) : []);
+const size = (files) => files.reduce((n, f) => { try { return n + statSync(f).size; } catch { return n; } }, 0);
+// The app downloading into a session folder writes its process id there (download.pid) until the clip is gone.
+const PID_FILE = 'download.pid';
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const downloadingElsewhere = (dir) => {
+  try { const pid = Number(readFileSync(join(dir, PID_FILE), 'utf8')); return pid > 0 && pid !== process.pid && alive(pid); } catch { return false; }
+};
+const NOT_INSTALLED = process.platform === 'darwin'
+  ? 'yt-dlp is not installed. Install it (brew install yt-dlp) and try again.'
+  : `yt-dlp is not installed. Install it (${process.platform === 'win32' ? 'winget install yt-dlp' : 'your distribution\'s package, or pipx install yt-dlp'}; see https://github.com/yt-dlp/yt-dlp) and try again.`;
+// Never throws: on Windows a file another program still holds (ffprobe, a virus scanner) cannot be removed yet, and
+// whatever is left is removed the next time the app starts.
+const removeClips = (dir) => {
+  for (const f of clips(dir)) { try { rmSync(f, { force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* removed at the next start */ } }
+  if (!clips(dir).length) rmSync(join(dir, PID_FILE), { force: true });
+};
+
+export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downloadStallMs = DOWNLOAD_STALL_MS }) {
+  // No job of this app runs yet, so a YouTube session's clip was left by an app stopped without cleaning up (a crash,
+  // a kill), unless another app on the same folder is still downloading it. Other sessions' files are the owner's.
+  for (const id of sessions.ids()) {
+    const dir = sessions.dir(id);
+    let kind; try { kind = sessions.meta(id).source?.kind; } catch { /* unreadable session.json */ }
+    if (kind === 'youtube' && !downloadingElsewhere(dir)) removeClips(dir);
+  }
+  const jobs = new Map(); // session id -> { state: 'copying' | 'downloading' | 'parsing' | 'running' | 'live' | 'cancelled', child?, req?, duration?, percent?, ended? }
   const script = (name, args) => spawn(process.execPath, [join(root, name), ...args], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   // Starts a job on a child process and keeps the end of its stderr for the error message.
   const start = (id, state, child) => {
@@ -95,6 +125,7 @@ export function createJobs({ sessions, maxUploadBytes }) {
       const job = jobs.get(id);
       if (!job || job.state === 'cancelled') return null;
       if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, ...liveStats(id) };
+      if (job.state === 'downloading') return { state: job.state, percent: job.percent ?? null };
       return job.state === 'running' ? { state: job.state, read: lastOcrTime(sessions.file(id, 'ocr.jsonl')), duration: job.duration ?? null } : { state: job.state };
     },
 
@@ -113,11 +144,14 @@ export function createJobs({ sessions, maxUploadBytes }) {
 
     // Reads a video into session `m` with the same script the command line uses (run-track.mjs). Returns at once.
     // `profile` names the screen to read it as; without one the reader picks by the shape of the picture.
-    read(m, videoFile, profile) {
+    // `removeAfter`: the video is a download of this session's own (a YouTube clip): removed once read, however
+    // the reading ends.
+    read(m, videoFile, profile, { removeAfter = false } = {}) {
       const job = start(m.id, 'running', script('run-track.mjs', [videoFile, sessions.dir(m.id), ...(profile ? ['--profile', profile] : [])]));
       execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', videoFile], (err, out) => { if (!err && +out > 0) job.duration = +out; });
       // Ends the job once: a cancelled one is being removed, a failed one keeps its reason in session.json.
       const finish = (error) => {
+        if (removeAfter) removeClips(sessions.dir(m.id));
         if (jobs.get(m.id) !== job) return;
         jobs.delete(m.id);
         if (error && job.state !== 'cancelled') sessions.setError(m, error);
@@ -148,6 +182,60 @@ export function createJobs({ sessions, maxUploadBytes }) {
       if (job?.state !== 'live') return false;
       await endLive(job);
       return true;
+    },
+
+    // Downloads the part `from`..`to` (seconds, or null) of a YouTube video into session `m` with yt-dlp, then reads it
+    // as `profile` and removes the download. Returns at once; `named(title)` is called with the video's title.
+    download(m, { url, from, to }, profile, named) {
+      const dir = sessions.dir(m.id);
+      const [cmd, ...pre] = ytDlp;
+      writeFileSync(join(dir, PID_FILE), String(process.pid));
+      const child = spawn(cmd, [...pre, ...ytDlpArgs({ url, from, to, dir })], { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+      const job = start(m.id, 'downloading', child);
+      let out = '', active = Date.now(), had = 0;
+      child.stdout.setEncoding('utf8'); // a character split between two chunks stays whole
+      child.stdout.on('data', (d) => {
+        active = Date.now();
+        out = (out + d).slice(-STDOUT_LINE); // a line is short; endless output without a line break is dropped
+        const lines = out.split('\n'); out = lines.pop();
+        for (const line of lines) {
+          const pct = ytDlpProgress(line), title = ytDlpTitle(line);
+          if (pct != null) job.percent = pct;
+          else if (title) named(title);
+        }
+      });
+      child.stderr.on('data', () => { active = Date.now(); });
+      // A download is held to the limit for a dropped video, and stopped when nothing has moved for a while (a hung
+      // network): yt-dlp has neither limit for a part cut out by ffmpeg.
+      const watch = setInterval(() => {
+        const now = size(clips(dir));
+        if (now !== had) { had = now; active = Date.now(); }
+        if (now > maxUploadBytes) job.reason = `This part of the video is larger than the limit for a dropped video (${gb(maxUploadBytes)}). Choose a shorter From–To.`;
+        else if (Date.now() - active > downloadStallMs) job.reason = `The download stopped making progress for ${Math.round(downloadStallMs / 1000)} s, so it was stopped. Try again.`;
+        if (job.reason) { clearInterval(watch); stopProcess(child); }
+      }, Math.min(1000, downloadStallMs / 2));
+      child.on('close', () => clearInterval(watch));
+      // Ends the download once: on success the reading takes over the session, else the reason is kept.
+      let ended = false;
+      const fail = (error) => {
+        if (ended) return; ended = true;
+        removeClips(dir);
+        if (jobs.get(m.id) !== job) return;
+        jobs.delete(m.id);
+        if (job.state !== 'cancelled') sessions.setError(sessions.meta(m.id), error);
+      };
+      child.on('error', (e) => { clearInterval(watch); fail(e.code === 'ENOENT' ? NOT_INSTALLED : `yt-dlp could not start: ${e.message}`); });
+      child.on('close', (code) => {
+        if (ended) return;
+        const clip = clips(dir).find((f) => /\.(mp4|webm|mkv|mov)$/i.test(f));
+        if (job.reason) return fail(job.reason);
+        if (code === 0 && !clip && job.state !== 'cancelled') return fail('yt-dlp downloaded nothing. A live stream can be read once it has ended.');
+        if (code !== 0 || !clip || job.state === 'cancelled') return fail(job.tail.split('\n').map((l) => l.trim()).findLast((l) => /^ERROR:/.test(l))?.replace(/^ERROR:\s*/, 'yt-dlp: ') ?? `yt-dlp stopped with code ${code}.`);
+        ended = true;
+        if (jobs.get(m.id) !== job) { removeClips(dir); return; }
+        jobs.delete(m.id);
+        this.read(sessions.meta(m.id), clip, profile, { removeAfter: true });
+      });
     },
 
     // Copies a dropped video from the request into `file`, up to the size limit. Rejects if it is stopped,

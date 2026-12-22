@@ -17,6 +17,7 @@ import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
 import { captureChoices, defaultCaptures } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
+import { clockSeconds, youtubeUrl } from './youtube.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
 export { stopProcess } from './jobs.mjs';
@@ -24,7 +25,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/edit.js': 'public/edit.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/edit.js': 'public/edit.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
 
@@ -32,7 +33,7 @@ const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-uplo
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), language: p.language ?? null, aspect: p.aspect ?? null };
+  return { name: f.replace(/\.json$/, ''), language: p.language ?? null, aspect: p.aspect ?? null, teamScreen: p.teamScreen === true };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {
@@ -79,9 +80,10 @@ const body = (req) => new Promise((res, rej) => {
 });
 
 // captures: where live captures come from, as { list, args } (ui/captures.mjs).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, captures = defaultCaptures }) {
+// ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, captures = defaultCaptures } = {}) {
   const sessions = createSessions(sessionsDir);
-  const jobs = createJobs({ sessions, maxUploadBytes });
+  const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs });
 
   // A session as the pages see it: its job while one runs, else done (a turn log is there) or failed.
   function status(id) {
@@ -91,7 +93,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, captures =
     if (job) return { ...m, message: null, ...job };
     if (sessions.hasLog(id)) {
       const games = sessions.games(id);
-      return { ...m, state: 'done', games, edited: sessions.edited(id), message: m.error ?? null, ...(['video', 'live'].includes(m.source?.kind) && !games.length ? { hint: emptyHint(id, m) } : {}) };
+      return { ...m, state: 'done', games, edited: sessions.edited(id), message: m.error ?? null, ...(['video', 'youtube', 'live'].includes(m.source?.kind) && !games.length ? { hint: emptyHint(id, m) } : {}) };
     }
     // No job and no turn log: the reader failed, or the app was stopped before this one finished.
     return { ...m, state: 'failed', message: m.error ?? 'Stopped before it finished.' };
@@ -154,6 +156,19 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, captures =
       throw e;
     }
     jobs.read(m, file, profile);
+    return status(m.id);
+  }
+
+  // Part of a YouTube video: downloaded into the session folder, read, then removed (ui/jobs.mjs).
+  function importYouTube(data, profileName) {
+    const profile = askedProfile(profileName);
+    const url = youtubeUrl(data.url);
+    if (!url) throw new HttpError(400, 'That is not a YouTube video link.');
+    const from = clockSeconds(data.from), to = clockSeconds(data.to);
+    if (Number.isNaN(from) || Number.isNaN(to)) throw new HttpError(400, 'Give times as 90, 1:30 or 1:02:03.');
+    if (to != null && to <= (from ?? 0)) throw new HttpError(400, 'The end time has to be after the start time.');
+    const m = sessions.create(`YouTube ${url.slice(-11)}`, { kind: 'youtube', url, from, to, ...(profile ? { profile } : {}) });
+    jobs.download(m, { url, from, to }, profile, (title) => { if (title) sessions.rename(m, title); });
     return status(m.id);
   }
 
@@ -252,7 +267,12 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, captures =
       if (typeof data?.path !== 'string') throw new HttpError(400, 'Expected JSON with a "path".');
       return { json: importVideo(data.path, data.profile), status: 201 };
     }
-    if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('profile'), req), status: 201 };
+    if (req.method === 'POST' && p === '/api/import/youtube') {
+      let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
+      if (typeof data?.url !== 'string') throw new HttpError(400, 'Expected JSON with a "url".');
+      return { json: importYouTube(data, data.profile), status: 201 };
+    }
+        if (req.method === 'POST' && p === '/api/import/video-upload') return { json: await importVideoUpload(url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('profile'), req), status: 201 };
     throw new HttpError(404, 'Not found.');
   }
 

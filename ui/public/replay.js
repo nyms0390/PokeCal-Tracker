@@ -1,5 +1,6 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { buildReplay, splitGames } from './replay-model.mjs';
+import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';
 
@@ -246,6 +247,37 @@ for (const b of document.querySelectorAll('[data-revert]')) {
   });
 }
 
+// The game's own team, from its match line: per set what it holds, and for your in-game team sheet whether its
+// stat points are exact.
+const SOURCE = { 'team-screen': 'From the in-game team sheet', 'open-sheet': 'From the open team sheet', preview: 'From team preview' };
+// Screens (profiles) that read your own team sheet; until they are known a paste is named by what it holds.
+let ownSheetProfiles = new Set();
+const profilesKnown = api('/api/profiles').then((all) => { ownSheetProfiles = new Set(all.filter((p) => p.teamScreen).map((p) => p.name)); }, () => {});
+function showTeam(match) {
+  const text = match?.yourTeam;
+  const v = teamView(text, { ownSheet: ownSheetProfiles.has(match?.profile) });
+  $('[data-team]').hidden = !v.sets.length;
+  if (!v.sets.length) return;
+  const screen = v.source === 'team-screen';
+  $('[data-team-source]').textContent = `${SOURCE[v.source]}${screen ? ` · ${v.exact} of ${v.onSheet} exact ·` : ' ·'}`;
+  $('[data-team-copy]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
+  $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
+    const why = s.missing.length ? `${s.missing.join(' and ')} not read` : 'not read';
+    if (s.fromPreview) {
+      return el('div', { className: 'team-set' },
+        el('div', { className: 'team-set-head' }, el('strong', { textContent: s.species })),
+        el('div', { className: 'supporting', textContent: [s.item, 'from team preview, not on the sheet'].filter(Boolean).join(' · ') }));
+    }
+    const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: s.exact ? 'Exact' : 'Stat points not read' }) : null;
+    const facts = [s.item ?? (screen ? 'item not read' : null), s.ability, s.nature].filter(Boolean).join(' · ');
+    return el('div', { className: 'team-set' },
+      el('div', { className: 'team-set-head' }, el('strong', { textContent: s.nickname ? `${s.nickname} (${s.species})` : s.species }), pill),
+      facts ? el('div', { className: 'supporting', textContent: facts }) : null,
+      screen ? el('div', { className: s.exact ? 'sps' : 'supporting', textContent: s.exact ? s.sps : `Stat points assumed (${why})` }) : null,
+      s.moves.length ? el('div', { className: 'moves' }, ...s.moves.map((m) => el('span', { className: 'pill', textContent: m }))) : null);
+  }));
+}
+
 function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
   if (!keepPlaying) stop(); // the step already waited for comes when it was due
   gameIndex = index;
@@ -260,6 +292,7 @@ function showGame(index, stepIndex = 0, { keepPlaying = false } = {}) {
     b.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.set('game', String(i + 1)); history.replaceState(null, '', u); showGame(i); });
     return b;
   }));
+  showTeam(games[index].match);
   $('[data-title]').textContent = `${log.title}, ${label(games[index], index)}`;
   document.title = `${log.title} · Replay · PokéCal Tracker`;
   if (!replay.steps.length) { $('[data-replay]').hidden = true; say('This game has no events to replay.'); return; }
@@ -342,7 +375,7 @@ async function start() {
         : [el('p', { textContent: 'No turn logs yet.' }), el('a', { className: 'button', href: './', textContent: 'Import one' })]));
       return;
     }
-    log = await api(`/api/logs/${encodeURIComponent(id)}`);
+    [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
     if (live()) { const first = log; log = undefined; useLive(first); return; }
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);
