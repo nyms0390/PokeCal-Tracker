@@ -56,6 +56,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
 - CI (`.github/workflows/ci.yml`) runs `npm test` on Linux and Windows for every PR; keep it passing. Pin every `uses:` to a full commit SHA with a trailing `# vX.Y.Z` comment, never a tag or branch.
+- `.github/workflows/muse-review-mail.yml` mails Muse from the owner's Gmail on every PR open, reopen and push, which starts Muse's review. It needs the repository secret `GMAIL_APP_PASSWORD`.
 
 ## Current goal and priorities
 
