@@ -351,6 +351,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (clear && +clear[1] < +clear[2]) return null; // hurt: "77/177" is no full 77
       // full-HP read: A sep A (sep read as a digit) or A/A
       if (groups.length === 2 && groups[1].endsWith(groups[0]) && groups[1].length <= groups[0].length + 1) return { cur: +groups[0], max: +groups[0], learned: true };
+      if (groups.length === 2 && groups[0].slice(0, -1) === groups[1] && groups[1].length >= 2) return { cur: +groups[1], max: +groups[1], learned: true };
       const n = digits.length;
       if (groups.length !== 2 && n % 2 === 1 && n >= 5) {
         const k = (n - 1) / 2;

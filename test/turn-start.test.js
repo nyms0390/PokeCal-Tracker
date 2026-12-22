@@ -72,6 +72,7 @@ test('a maximum learned from a hurt Pokémon invents no hit, and a later full re
     const noisy = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: raw }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '60/177' })]);
     assert.deepEqual(noisy.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 60, max: 177 }, raw);
   }
+  for (const full of ['177 7177', '1777 177']) assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: full })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 177, max: 177 }, full);
   assert.equal(parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, undefined);
   assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 77, max: 177 });
 });
