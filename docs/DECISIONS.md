@@ -126,4 +126,4 @@ A review comment pointed out that `pull_request` runs the workflow file from the
 
 - The trigger is `pull_request_target`, so the file on main always runs. The job uses nothing from the PR but its event data. A change to the mail takes effect once merged.
 - PRs that conflict with main are now mailed too. PRs from forks and Dependabot are still not mailed.
-- Not covered: someone who can push a branch could add another workflow that reads the secret. Closing that needs the secret in a GitHub environment limited to main, which a private repository gets only on a paid plan.
+- Not covered: someone who can push a branch could add a workflow, or give this one another trigger, and read the secret. Closing that needs the secret in a GitHub environment limited to main, which a private repository gets only on a paid plan.
