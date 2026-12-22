@@ -300,10 +300,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   {
     // Turn 1 comes after the leads are sent out: a choose-like screen before that (team select) isn't a turn.
     const sendOut = sentences.find((s) => /派出了/.test(s.text) || TEMPLATES.some((tp) => ['leads', 'sendout-you', 'sendout-opp'].includes(tp.kind) && tp.re.test(s.text)));
+    // With no battle text read before it, a screen counts only once HP is read on its plates: a capture is usually
+    // started in the menus, and one of those can look like the choose screen too.
+    const isBattle = (s) => TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves);
+    const firstBattle = Math.min(sendOut?.t ?? Infinity, sentences.find(isBattle)?.t ?? Infinity);
+    const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
+    const hpRead = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => /\d\s*[/%]/.test(l.text)))).map((f) => f.t);
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
       if (!game?.partial && sendOut && f.t < sendOut.t) continue;
-      const msgsBetween = sentences.filter((s) => s.t > lastChoose && s.t < f.t && TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves));
+      if (f.t < firstBattle && !hpRead.some((t) => t >= f.t && t - f.t <= RUN_GAP_S)) continue;
+      const msgsBetween = sentences.filter((s) => s.t > lastChoose && s.t < f.t && isBattle(s));
       if (!turns.length || msgsBetween.length) turns.push({ n: turns.length + 1, t: f.t, frames: [] });
       turns.at(-1).frames.push(f);
       lastChoose = f.t;
