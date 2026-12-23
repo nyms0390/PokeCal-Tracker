@@ -225,3 +225,10 @@ The owner asked for a review of all the commits that read a battle into the log 
 
 Not done, the owner's call: HP is still read by several rules of different strictness (is this a battle screen, a turn's plates, HP during a turn), and who took a place on the field is worked out in three separate ways. One rule for each would be a rewrite of those parts of `parse.mjs`.
 
+
+## One rule for HP, one pass for places (2026-12-23)
+
+Asked whether to rework the patched parts of the parser into single rules, the owner chose "HP rule and place changes".
+
+- **HP.** Every reading of an HP box in `parse.mjs` goes through one block, "HP as read": a number with its mark (`hpMarked`), what may be HP (`hpLike`), a full HP in points (`fullOwnHp`), HP in points against a known maximum (`ownHp`), a percentage (`parsePct`). What changed with it: a screen shows a battle on any full HP a turn would read as full, also with a two-digit maximum ("95195"); a maximum has two digits at least; during a turn "700%" is 100% and "00%" is no reading.
+- **Places** (who took which place on the field: `inferFaint`, and `missedSendOut` and `replaced` of the third capture's fixes) become one pass per turn once those fixes are on main.

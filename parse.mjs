@@ -32,25 +32,24 @@ const CJK = /[㐀-鿿]/g;
 const cjkCount = (s) => (s.match(CJK) ?? []).length;
 const letters = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
 const lines = (f, region) => f.regions[region] ?? [];
-// The "/" or "%" is often misread, as a digit or a letter, or lost: then two digits with at most one letter are HP.
-const readsAsHp = (text) => (text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1;
-// The choose frames of screens whose plates show a battle: HP with its "/" or "%", or without it beside a Pokémon's
-// name or icon, or an own HP that is a full one. A menu taken for the choose screen rarely has any of these, though a
-// number can stand where the HP would.
-const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
-function framesWithPlates(chooseFrames) {
-  const some = (f, isHp, fits) => Object.keys(f.regions).some((k) => /^(you|opp)_/.test(k) && k.endsWith('_hp') === isHp && lines(f, k).some((l) => fits(l.text)));
-  const shown = (f) => some(f, true, (t) => /\d\s*[/%]/.test(t)) || some(f, true, (t) => /^(\d{3})\D?\d?\1$/.test(t))
-    || (some(f, true, readsAsHp) && (Object.keys(f.icons ?? {}).some((k) => /^(you|opp)_/.test(k)) || some(f, false, (t) => match(lex.pokemon, t))));
-  const read = chooseFrames.filter(shown).map((f) => f.t);
-  return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
-}
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
-// What an HP box says, the same for a turn's plates and for where a game starts.
+
+// ---------- HP as read ----------
+// Every question the parser asks of an HP box is answered here: whether a screen shows a battle, where a game starts,
+// what a turn's plate says and what a plate showed during the turn. The "/" or "%" is often misread, as a digit or a
+// letter, or lost.
 const CLEAR_HP = /^(\d{1,3})\s*\/\s*(\d{2,3})$/; // HP in points read with its "/"
+// A number with its "/" or "%": HP beyond doubt.
+const hpMarked = (raw) => /\d\s*[/%％]/.test(raw);
+// What may be HP with its mark misread or lost: two digits, at most one letter. Proof of nothing by itself.
+const hpLike = (raw) => (raw.match(/\d/g) ?? []).length >= 2 && (raw.match(/\p{L}/gu) ?? []).length <= 1;
 // HP in points that is full, its "/" read, read as a digit or lost ("177/177", "1777177", "1777 177", "177177") -> the
-// maximum.
+// maximum. A maximum has two digits at least: "5 5" is no HP.
 function fullOwnHp(raw) {
+  const max = fullPair(raw);
+  return max >= 10 ? max : null;
+}
+function fullPair(raw) {
   const clear = raw.match(CLEAR_HP);
   if (clear && clear[1] !== clear[2]) return null; // "77/177" is hurt, "133/13" cut off: neither is full
   const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join('');
@@ -62,13 +61,39 @@ function fullOwnHp(raw) {
   if (groups.length === 1 && half >= 2 && digits.slice(0, half) === digits.slice(half)) return +digits.slice(half);
   return null;
 }
-// HP as a percentage, with its "%" or without.
-function parsePct(raw) {
-  const m = raw.match(/\d+/);
-  if (!m) return null;
-  let v = +m[0];
-  if (v > 100 && m[0].startsWith('7')) v = +('1' + m[0].slice(1)); // 1 read as 7
+// HP in points of a Pokémon whose maximum is known -> { cur, max }; of one whose maximum is not, only a full one.
+function ownHp(raw, max) {
+  if (!max) {
+    const full = fullOwnHp(raw);
+    return full == null ? null : { cur: full, max: full };
+  }
+  const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join(''), M = String(max);
+  if (groups.length === 2 && groups[1].endsWith(M) && +groups[0] <= max) return { cur: +groups[0], max };
+  if (!digits.endsWith(M)) return null;
+  let rest = digits.slice(0, -M.length);
+  if (!rest) return null;
+  if (+rest > max || rest.length > M.length) rest = rest.slice(0, -1); // drop the separator read as a digit
+  return rest && +rest <= max ? { cur: +rest, max } : null;
+}
+// HP as a percentage. `marked`: only a number with its "%" (a plate during a turn, where other things pass by).
+// "00" is no percentage: it is 100 with its 1 lost as likely as 0.
+function parsePct(raw, { marked = false } = {}) {
+  const m = raw.match(marked ? /(\d+)\s*[%％]/ : /(\d+)/);
+  if (!m || /^0\d/.test(m[1])) return null;
+  let v = +m[1];
+  if (v > 100 && m[1].startsWith('7')) v = +('1' + m[1].slice(1)); // 1 read as 7
   return v >= 0 && v <= 100 ? v : null;
+}
+// The choose frames of screens whose plates show a battle: HP with its "/" or "%", an own HP that is a full one, or
+// what may be HP beside a Pokémon's name or icon. A menu taken for the choose screen rarely has any of these, though a
+// number can stand where the HP would.
+const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
+function framesWithPlates(chooseFrames) {
+  const some = (f, isHp, fits) => Object.keys(f.regions).some((k) => /^(you|opp)_/.test(k) && k.endsWith('_hp') === isHp && lines(f, k).some((l) => fits(l.text)));
+  const shown = (f) => some(f, true, hpMarked) || some(f, true, (t) => fullOwnHp(t) != null)
+    || (some(f, true, hpLike) && (Object.keys(f.icons ?? {}).some((k) => /^(you|opp)_/.test(k)) || some(f, false, (t) => match(lex.pokemon, t))));
+  const read = chooseFrames.filter(shown).map((f) => f.t);
+  return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
 }
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
 // "Attack, Defense and Speed" / "攻擊、防禦" / "攻擊防禦" (no separator) -> the stat names.
@@ -398,26 +423,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const ownMax = {}; // species -> max HP
   const hurtOnly = new Set(); // species whose max HP is known only from reads below it
 
-  function parseOwnHp(raw, species) {
-    const groups = raw.split(/[^0-9]+/).filter(Boolean);
-    const digits = groups.join('');
-    const max = ownMax[species];
-    if (!max) {
-      const full = fullOwnHp(raw);
-      return full == null ? null : { cur: full, max: full, learned: true };
-    }
-    const M = String(max);
-    if (groups.length === 2 && groups[1].endsWith(M)) {
-      const cur = +groups[0];
-      if (cur <= max) return { cur, max };
-    }
-    if (!digits.endsWith(M)) return null;
-    let rest = digits.slice(0, -M.length);
-    if (!rest) return null;
-    if (+rest > max || rest.length > M.length) rest = rest.slice(0, -1); // drop the separator read as a digit
-    if (!rest || +rest > max) return null;
-    return { cur: +rest, max };
-  }
   // Two reads with a clear "/" that agree give the maximum, also of a Pokémon never seen at full HP (hit as it came
   // in, or a capture started mid-battle). Such a maximum may be one misread seen twice: later reads replace it.
   function learnOwnMax(species, raws) {
@@ -429,11 +434,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (agree.some((m) => m[1] === max)) hurtOnly.delete(species); else hurtOnly.add(species);
       return;
     }
-    const before = ownMax[species];
-    delete ownMax[species];
-    const full = raws.map((raw) => parseOwnHp(raw, species)).filter((r) => r?.learned).at(-1);
-    if (full) hurtOnly.delete(species);
-    if (full || before) ownMax[species] = full?.max ?? before;
+    const full = raws.map(fullOwnHp).filter((v) => v != null).at(-1);
+    if (full != null) { ownMax[species] = full; hurtOnly.delete(species); }
   }
   function plateSpecies(f, side, slot) {
     // A nickname can be any text (Latin on a zh-TW screen, one glyph), so it is looked up before the filters
@@ -474,7 +476,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         let hp = null;
         if (!pctSide(side)) {
           learnOwnMax(species, hps);
-          const reads = hps.map((raw) => parseOwnHp(raw, species)).filter(Boolean);
+          const reads = hps.map((raw) => ownHp(raw, ownMax[species])).filter(Boolean);
           hp = mode(reads.map((r) => `${r.cur}/${r.max}`));
           hp = hp ? { cur: +hp.split('/')[0], max: +hp.split('/')[1] } : null;
         } else {
@@ -1263,9 +1265,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (isChoose(f)) continue;
       for (const side of ['you', 'opp']) for (const slot of ['left', 'right']) {
         const raw = text(f, `${side}_${slot}_hp`);
-        const pct = pctSide(side) ? raw.match(/(?:^|\D)(100|[1-9]?\d)\s*[%％]/) : null;
-        const sp = (pct || (raw && !pctSide(side))) && plateSpecies(f, side, slot);
-        if (sp && (sp.conf !== 'unsure' || sp.unnamed)) (reads[`${side}:${sp.name}`] ??= []).push({ t: f.t, raw, v: pct && +pct[1] });
+        const pct = pctSide(side) ? parsePct(raw, { marked: true }) : null;
+        const sp = (pct != null || (raw && !pctSide(side))) && plateSpecies(f, side, slot);
+        if (sp && (sp.conf !== 'unsure' || sp.unnamed)) (reads[`${side}:${sp.name}`] ??= []).push({ t: f.t, raw, v: pct });
       }
     }
     // HP in points is read against the Pokémon's maximum. One that no choose screen showed gives it here.
@@ -1273,7 +1275,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const [side, sp] = k.split(':');
       if (pctSide(side)) continue;
       if (!ownMax[sp]) learnOwnMax(sp, rs.map((r) => r.raw));
-      for (const r of rs) r.v = parseOwnHp(r.raw, sp)?.cur ?? null;
+      for (const r of rs) r.v = ownHp(r.raw, ownMax[sp])?.cur ?? null;
       reads[k] = rs.filter((r) => r.v != null);
     }
     for (const [k, rs] of Object.entries(reads)) {
