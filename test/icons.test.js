@@ -218,6 +218,7 @@ test('sprites that look the same at the coarse size are settled by the fine pass
 test('sprite file names follow the Showdown form of the catalog name', () => {
   assert.deepEqual(['Pikachu', 'Raichu-Alola', 'Charizard-Mega-X', 'Mr. Rime', "Farfetch'd", 'Tapu Koko'].map(spriteId),
     ['pikachu', 'raichu-alola', 'charizard-mega-x', 'mr-rime', 'farfetchd', 'tapu-koko']);
+  assert.deepEqual(['Basculegion-F', 'Indeedee-F'].map(spriteId), ['basculegion-female', 'indeedee-female']);
 });
 
 // PNG as the sprite files are stored: 8-bit RGBA, each row with one of the five filters.
@@ -371,6 +372,11 @@ test('a sprite folder counts as whole only after a download ran to its end', asy
     globalThis.fetch = async (url) => ({ ok: true, status: 200, url, arrayBuffer: async () => { const b = png(120, 120, sprite(1).data, () => 0); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
     await fetchIcons(['Pikachu', 'Eevee'], { dir, log: () => {} });
     assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), true);
+    // A folder filled when some sprites had another file name (no naming number in the mark) lacks those.
+    const mark = readFileSync(join(dir, '.complete'), 'utf8');
+    writeFileSync(join(dir, '.complete'), mark.trim().split(' ').slice(0, 2).join(' '));
+    assert.equal(iconsComplete(['Pikachu', 'Eevee'], dir), false);
+    writeFileSync(join(dir, '.complete'), mark);
     // A catalog that has grown since needs another download.
     assert.equal(iconsComplete(['Pikachu', 'Eevee', 'Mew'], dir), false);
   } finally {

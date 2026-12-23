@@ -24,7 +24,7 @@ import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
 import { allProfiles, chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { profileByReading, reads } from './reader/locate.mjs';
-import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
+import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF, readsAsPlateHp } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { readTeamTab, teamArea, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
@@ -254,10 +254,10 @@ async function readJob(f, [name, r]) {
 }
 
 // An HP plate that is up during a turn. Most boxes that pass its gate are scenery: the name is read only where the HP
-// box holds a percentage, and a box without one leaves nothing in the line.
+// box holds HP in the form this side's plates have, and a box without it leaves nothing in the line.
 async function readPlate(f, [slot, nameRect, hpRect], regions) {
   const hp = await readJob(f, [`${slot}_hp`, hpRect]);
-  if (!hp.some((l) => /\d\s*[%％]/.test(l.text))) return;
+  if (!hp.some((l) => readsAsPlateHp(l.text, slot.startsWith('opp') || P.ownHp === 'pct'))) return;
   regions[`${slot}_hp`] = hp;
   regions[slot] = await readJob(f, [slot, nameRect]);
 }
