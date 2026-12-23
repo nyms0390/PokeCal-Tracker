@@ -4,9 +4,11 @@
 //      edges). Lines alone cannot tell the game from a bar's own line or from a panel inside the game.
 //   2. reads(): what a profile reads in a candidate, at the places the game draws its HP, its names and the word on
 //      the choose screen. The candidate and profile that read are the game and its screen (locate()).
-// Until a battle shows there is nothing to read, and locate() gives its best guess from the lines.
+//      Your own team menu (team-screen.mjs), opened before a battle, tells it too, by its tabs and cards.
+// Until one of these shows there is nothing to read, and locate() gives its best guess from the lines.
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
+import { teamArea, teamTab } from './team-screen.mjs';
 
 const LOOK_WIDTH = 960; // lines are looked for on a picture this wide
 const STEP = 5; // two neighbours this far apart in brightness lie on different sides of a line
@@ -145,8 +147,11 @@ function cut(frame, [bx, by, bw, bh], P, box) {
 
 // What profile `P` reads in `box`: 2 points for the choose screen's word, 1 for each HP in its place and form, half a
 // point for each name in the profile's script. -> { points, label, hp, names, sure }
+// Your own team menu, where the profile has it, counts as the choose screen's word and two HP; `hp` stays 0, so a box
+// that reads HP is always taken over one that shows the menu.
 // The HP is read first, and the rest only where two of them stand: most candidates end there.
 export async function reads(rec, P, frame, box) {
+  if (P.teamScreen && teamTab(teamArea(P, { ...frame, cx: box[0], cy: box[1], cw: box[2], ch: box[3] }))) return { points: 4, label: false, hp: 0, names: 0, sure: true };
   const lines = (name, b) => { const g = cut(frame, b, P, box); return regionLines({ singleLine: P.singleLine }, g, name, [0, 0, g.width, g.height]); };
   const read = async (jobs) => {
     const all = jobs.flatMap(([, ls]) => ls);

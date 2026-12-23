@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allProfiles } from '../reader/gates.mjs';
 import { areaToBox, boxToArea, byLikelihood, candidates, jpegSize, locate, profileByReading, reads } from '../reader/locate.mjs';
+import { TEAM_SCREEN } from '../reader/team-screen.mjs';
 import { createLocator } from '../ui/locator.mjs';
 import { createApp } from '../ui/server.mjs';
 
@@ -124,6 +125,20 @@ test('with no battle on screen nothing is found, and the guess is the likeliest 
   assert.equal(found, null);
   assert.equal(guess.ratio, 1.778);
   assert.ok(off(guess.box, box) < 0.005);
+});
+
+test('your own team menu, open before any battle, tells the box and the screen', async () => {
+  for (const [name, ratio] of [['player-zh', 16 / 9], ['ipad-zh', 1.439]]) {
+    const { f, box } = browserWindow(1200, 80, ratio), P = profile(name);
+    const [ax, ay, aw] = P.teamScreen, s = box[2] / P.refW, k = (aw * s) / 1280;
+    const menu = ([x, y, w, h], colour) => paint(f, [box[0] + ax * s + x * k, box[1] + ay * s + y * k, w * k, h * k], colour);
+    menu(TEAM_SCREEN.tabs.ability, [184, 233, 15]); menu(TEAM_SCREEN.tabs.status, [150, 161, 225]);
+    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x, y, 500, 128], [131, 119, 188]);
+    // Started as a broadcast, the menu shows it is the player's own screen.
+    const { found } = await locate({ rec, profiles, frame: f, first: 'broadcast-en' });
+    assert.equal(found?.profile, name);
+    assert.ok(off(found.box, box) < 0.01, `${name}: ${found.box} for ${box}`);
+  }
 });
 
 test('a picture that is the game cut a little short is found whole, though no line gives that rectangle', async () => {
