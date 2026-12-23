@@ -1,0 +1,185 @@
+// The zh-TW player views (iPad, Switch): the opponent's HP during a turn, send-outs with a title before the name, a
+// nickname nothing explains, and messages whose second line is short. From the owner's session of 2026-12-23.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadProfile } from '../reader/gates.mjs';
+import { splitLines } from '../reader/lines.mjs';
+import { oncePerLine, readsAsPlateHp } from '../reader/read.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const line = (text) => [{ text, conf: 1, x: 0, y: 0 }];
+
+// ---------- parser ----------
+// A battle as ocr.jsonl lines. Your HP is "cur/max", the opponent's a percentage.
+function battle(leads = '上吧！皮可西和丹丹漢堡！') {
+  const rows = [];
+  const add = (t, choose, regions) => rows.push({ t, choose, regions });
+  const b = {
+    choose(t, mons) {
+      const regions = Object.fromEntries(Object.entries(mons).flatMap(([slot, [name, hp]]) => [[slot, line(name)], [`${slot}_hp`, line(hp)]]));
+      add(t, true, regions); add(t + 0.25, true, regions);
+    },
+    say(t, msg) { add(t, false, { msg: line(msg) }); },
+    plate(t, slot, name, ...hps) { hps.forEach((hp, i) => add(t + i / 4, false, { [slot]: line(name), [`${slot}_hp`]: line(hp) })); },
+    log() {
+      const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+      try {
+        const input = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+        const all = [{ profile: 'player-zh' }, ...rows.sort((x, y) => x.t - y.t).map((r, i) => ({ frame: `s${i}`, i, ...r }))];
+        writeFileSync(input, all.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        execFileSync(process.execPath, ['parse.mjs', input, out], { cwd: root, stdio: 'pipe' });
+        return readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  };
+  b.say(1, '訓練家派出了風妖精和烈咬陸鯊！');
+  b.say(4, leads);
+  return b;
+}
+const START = { you_left: ['皮可西', '202/202'], you_right: ['熾焰咆哮虎', '170/170'], opp_left: ['風妖精', '100%'], opp_right: ['烈咬陸鯊', '100%'] };
+const opening = () => { const b = battle('上吧！皮可西和熾焰咆哮虎！'); b.choose(10, START); return b; };
+const of = (log, type) => log.filter((e) => e.type === type);
+const hps = (log, species) => of(log, 'hp').filter((e) => e.species === species).map((e) => [e.from, e.to, e.cause]);
+
+test('HP of both sides fills in during the turn: a percentage for the opponent, points for you', () => {
+  const b = opening();
+  b.say(20, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.plate(22, 'opp_left', '風妖精', '100%', '70%', '41%', '41%', '41%');
+  b.say(24, '對對手的風妖精效果絕佳！');
+  b.say(30, '對手的烈咬陸鯊使出了尖石攻擊！');
+  b.plate(32, 'you_right', '熾焰咆哮虎', '170/170', '120/170', '61/170', '611170', '61/170');
+  b.say(34, '對熾焰咆哮虎效果絕佳！');
+  const log = b.log();
+  assert.deepEqual(hps(log, 'Whimsicott'), [[100, 41, 'move']]);
+  assert.deepEqual(hps(log, 'Incineroar'), [[170, 61, 'move']]);
+});
+
+test('your Pokémon sent out in the middle of a turn has its HP read without a choose screen before', () => {
+  const b = opening();
+  b.say(18, '皮可西，回來！');
+  b.say(20, '上吧！巨沼怪！');
+  b.plate(21, 'you_left', '巨沼怪', '207/207', '207/207', '207/207');
+  b.say(30, '對手的烈咬陸鯊使出了地震！');
+  b.plate(32, 'you_left', '巨沼怪', '180/207', '120/207', '120/207', '120/207');
+  b.say(34, '對巨沼怪效果絕佳！');
+  assert.deepEqual(hps(b.log(), 'Swampert'), [[207, 120, 'move']]);
+});
+
+test('a title before the name of a Pokémon sent out does not lose the switch', () => {
+  for (const [said, species] of [['級別對戰大師巨金怪', 'Metagross'], ['帕底亞冠軍仆斬將軍', 'Kingambit'], ['參加了活動的噴火龍', 'Charizard'], ['一起接受過試煉的鋁鋼橋龍', 'Archaludon']]) {
+    const b = opening();
+    b.say(18, '訓練家換下了風妖精！');
+    b.say(20, `訓練家派出了${said}！`);
+    b.choose(40, { ...START, opp_left: [said.slice(species === 'Archaludon' || species === 'Kingambit' ? -4 : -3), '100%'] });
+    assert.deepEqual(of(b.log(), 'switch').map((e) => [e.side, e.slot, e.out, e.in]), [['opp', 'left', 'Whimsicott', species]], said);
+  }
+});
+
+test('your Pokémon under a nickname nothing explains keeps its place, its HP and its moves', () => {
+  const b = battle();
+  const own = { ...START, you_right: ['丹丹漢堡', '195/195'] };
+  b.choose(10, own);
+  b.say(20, '丹丹漢堡使出了暴風！');
+  b.say(30, '對手的烈咬陸鯊使出了地震！');
+  b.say(34, '對丹丹漢堡效果絕佳！');
+  b.choose(40, { ...own, you_right: ['丹丹漢堡', '90/195'] });
+  const log = b.log();
+  assert.deepEqual(of(log, 'turn').map((e) => e.active.you.right?.species), ['丹丹漢堡', '丹丹漢堡']);
+  assert.deepEqual(hps(log, '丹丹漢堡'), [[195, 90, 'move']]);
+  assert.deepEqual(of(log, 'move').map((e) => [e.species, e.slot, e.move]).slice(0, 1), [['丹丹漢堡', 'right', 'Hurricane']]);
+});
+
+test('text on a plate that no message calls a Pokémon by is not a nickname', () => {
+  const b = opening();
+  b.choose(40, { ...START, you_right: ['對戰搜尋', '170/170'] });
+  assert.ok(!JSON.stringify(b.log()).includes('對戰搜尋'));
+});
+
+test('a misread move is looked up among the moves its user can learn, and stays as read where two fit', () => {
+  const b = opening();
+  b.say(20, '對手的風妖精使出了順国！');
+  b.say(30, '對手的烈咬陸鯊使出了龍小！');
+  assert.deepEqual(of(b.log(), 'move').map((e) => [e.species, e.move]), [['Whimsicott', 'Tailwind'], ['Garchomp', '龍小']]);
+});
+
+test('a move line read twice, once garbled, is one move, whichever came first', () => {
+  for (const [first, second] of [['星国', '月亮之力'], ['月亮之力', '星国']]) {
+    const b = opening();
+    b.say(20, `皮可西使出了${first}！`);
+    b.say(21, `皮可西使出了${second}！`);
+    assert.deepEqual(of(b.log(), 'move').map((e) => e.move), ['Moonblast']);
+  }
+});
+
+test('the Y of a Mega Stone read as 丫 is not taken for the X', () => {
+  const b = opening();
+  b.say(20, '對手的噴火龍的噴火龍進化石丫和訓練家的全一環產生了反應！');
+  assert.ok(of(b.log(), 'reveal').some((e) => e.item === 'Charizardite Y'));
+});
+
+test('a Pokémon called back is not the one replaced after the next choose screen', () => {
+  const b = opening();
+  b.say(18, '訓練家換下了風妖精！'); // the send-out after it was missed
+  b.choose(40, { ...START, opp_left: ['仆斬將軍', '100%'] });
+  b.say(50, '對手的烈咬陸鯊倒下了！');
+  b.say(55, '訓練家派出了噴火龍！');
+  b.choose(70, { ...START, opp_left: ['仆斬將軍', '100%'], opp_right: ['噴火龍', '100%'] });
+  const last = of(b.log(), 'switch').at(-1);
+  assert.deepEqual([last.slot, last.in], ['right', 'Charizard']);
+  assert.notEqual(last.out, 'Whimsicott');
+});
+
+test('scenery read before a call-out does not hide the send-out, and leads on two lines are both named', () => {
+  const b = battle('XM上吧！皮可西！熾焰咆哮虎！');
+  b.choose(10, START);
+  b.say(18, '皮可西，回來！');
+  b.say(20, '一上吧！巨沼怪！');
+  const log = b.log();
+  assert.deepEqual(of(log, 'switch').map((e) => [e.out, e.in]), [['Clefable', 'Swampert']]);
+});
+
+// ---------- reader ----------
+test('both player views read HP during a turn', () => {
+  for (const name of ['ipad-zh', 'player-zh']) assert.equal(loadProfile(`${root}profiles/${name}.json`).hpDuringTurn, true, name);
+});
+
+test('HP on a plate is told from scenery: a percentage, or points of a maximum', () => {
+  for (const t of ['87%', '100％', '5 %']) assert.ok(readsAsPlateHp(t, true), t);
+  for (const t of ['87', '46/159', 'TOP']) assert.ok(!readsAsPlateHp(t, true), t);
+  for (const t of ['46/159', '191191', '1807180', '4/ 97', '176 / 176']) assert.ok(readsAsPlateHp(t, false), t);
+  for (const t of ['7', '87%', 'R12', '回合 3', '2026-12-23 20:36']) assert.ok(!readsAsPlateHp(t, false), t);
+});
+
+// Glyph-like strokes: bars at the top and bottom of each glyph and a few pixels between, as a soft picture leaves them.
+function frameWithLines(width, height, lines) {
+  const data = new Uint8Array(width * height * 3).fill(30);
+  for (const [x0, y0, glyphs, h] of lines) for (let g = 0; g < glyphs; g++) for (let y = 0; y < h; y++) {
+    const w = y < 3 || y >= h - 3 ? 24 : y % 6 < 3 ? 5 : 0;
+    for (let x = 0; x < w; x++) data.set([255, 255, 255], ((y0 + y) * width + x0 + g * 30 + x) * 3);
+  }
+  return { data, width, height };
+}
+
+test('a short line under a long one is cut as one whole line, not as its two halves', () => {
+  for (const glyphs of [3, 5, 8]) {
+    const ls = splitLines(frameWithLines(640, 160, [[20, 20, 20, 40], [20, 90, glyphs, 40]]), [0, 0, 640, 160]);
+    assert.equal(ls.length, 2, `${glyphs} glyphs`);
+    const [, y, , h] = ls[1].box;
+    assert.ok(y <= 90 && y + h >= 130, `cut at ${y}, ${h} high`);
+  }
+});
+
+test('two crops of one line are read once, the surer; two lines are both kept', () => {
+  const crop = (text, conf, y, h) => ({ text, conf, box: [0, y, 300, h] });
+  const texts = (...crops) => oncePerLine(crops).map((l) => l.text);
+  assert.deepEqual(texts(crop('對手的風妖精使出了', 0.9, 0, 60), crop('順風！', 0.8, 50, 60)), ['對手的風妖精使出了', '順風！']);
+  assert.deepEqual(texts(crop('順国！', 0.6, 50, 40), crop('順風！', 0.9, 70, 40)), ['順風！']);
+  assert.deepEqual(texts(crop('順風！', 0.9, 50, 40), crop('ー', 0.6, 60, 20)), ['順風！']);
+});

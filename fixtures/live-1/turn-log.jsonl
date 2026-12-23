@@ -15,7 +15,7 @@
 {"t":187.01,"src":"ocr","raw":"愛管侍使出了精神強念！","type":"move","conf":"sure","side":"you","slot":"right","species":"Indeedee-F","move":"Psychic","targets":["opp.right"]}
 {"t":189.01,"src":"ocr","raw":"對於對手的仆斬將軍，好像沒有效果…","type":"hp","conf":"likely","side":"opp","slot":"right","species":"Kingambit","from":100,"to":100,"unit":"pct","cause":"move","effect":"immune"}
 {"t":228.76,"src":"ocr","raw":"訓練家派出了大狃拉！","type":"switch","conf":"likely","side":"opp","slot":"left","out":null,"in":"Sneasler"}
-{"t":232.51,"src":"ocr","raw":"上吧！不怕人的紅蓮鎧騎！","type":"switch","conf":"unsure","side":"you","slot":"left","out":null,"in":"Armarouge"}
+{"t":232.51,"src":"ocr","raw":"上吧！不怕人的紅蓮鎧騎！","type":"switch","conf":"likely","side":"you","slot":"left","out":null,"in":"Armarouge"}
 {"type":"turn","n":2,"t":238.26,"src":"ocr","conf":"likely","raw":" | you.left: 紅蓮鎧騎 189 7189 | you.right: 愛管待 177777 | you.right: 愛管待 177m77 | you.right: 愛管待 1777177 | you.right: 愛管待 177-7177 | opp.left: 大扭拉 100% | opp.right: 仆新將軍 100%* | opp.right: 仆新將軍 100%","field":{"terrain":"psychic"},"active":{"you":{"left":{"species":"Armarouge","hp":{"cur":189,"max":189}},"right":{"species":"Indeedee-F","hp":{"cur":177,"max":177}}},"opp":{"left":{"species":"Sneasler","hp":{"pct":100}},"right":{"species":"Kingambit","hp":{"pct":100}}}}}
 {"t":271.26,"src":"ocr","raw":"對手的大狃拉使出了守住！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Sneasler","move":"Protect","targets":[]}
 {"t":276.76,"src":"ocr","raw":"愛管侍使出了看我嘛！","type":"move","conf":"sure","side":"you","slot":"right","species":"Indeedee-F","move":"Follow Me","targets":[]}

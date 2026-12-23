@@ -48,7 +48,7 @@ const text = (f, region) => lines(f, region).map((l) => l.text).join('');
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
 // "Attack, Defense and Speed" / "攻擊、防禦" / "攻擊防禦" (no separator) -> the stat names.
 const statParts = (stats) => (EN ? stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : stats.match(/攻擊|防禦|特攻|特防|速度|命中率|閃避率/g) ?? []);
-const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護摆擺势勢万萬众眾瞩矚开開变變强強时時战戰胜勝雾霧缭繚绕繞传傳觉覺动動体體让讓换換级級进進伤傷态態'].reduce((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]]]), []));
+const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護摆擺势勢万萬众眾瞩矚开開变變强強时時战戰胜勝雾霧缭繚绕繞传傳觉覺动動体體让讓换換级級进進伤傷态態来來脚腳电電龙龍灵靈风風闪閃无無训訓练練将將黄黃'].reduce((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]]]), []));
 const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
@@ -104,7 +104,8 @@ function teamNicknames(paste) {
 }
 // A nickname is matched as written, spaces aside. A near miss is not taken for it: nicknames are free text, so
 // one a glyph away can be another Pokémon (Sparkle and Sparkly), and a misread one stays in the log as read.
-const nickKey = (text) => String(text ?? '').replace(/\s+/g, '');
+// The recogniser gives some glyphs in their Simplified form on one screen and not on another (黄金, 黃金).
+const nickKey = (text) => String(text ?? '').replace(/\s+/g, '').replace(/./gu, (c) => SIMPLIFIED[c] ?? c);
 function nicknameOf(table, text) {
   const t = nickKey(text);
   const nick = t && Object.keys(table).find((n) => nickKey(n) === t);
@@ -131,13 +132,28 @@ function iconSpecies(ic) {
 function saidNames(sentences) {
   const said = new Set();
   for (const s of sentences) {
-    const g = TEMPLATES.map((tp) => s.text.match(tp.re)?.groups).find(Boolean);
+    const tp = TEMPLATES.find((x) => x.re.test(s.text));
+    const g = tp?.re.exec(s.text).groups;
     for (const who of [g?.who, g?.who2]) for (const part of (who ?? '').split(EN ? /\s+and\s+/ : '和')) {
       const k = nickKey(nameSide(part).name);
       if (k) said.add(k);
+      // A send-out can put a title before the name ("不怕人的黃金玄魚排").
+      if (!EN && /^(?:leads|sendout)/.test(tp?.kind) && k.includes('的')) said.add(k.slice(k.lastIndexOf('的') + 1));
     }
   }
   return said;
+}
+// Your own Pokémon whose name says no species and whose picture was not recognised either: a text its plate shows on
+// two samples or more, that the battle text also calls a Pokémon by, and that is like no species' name. It goes by that
+// name in the log (as its moves do), so its place on the field, its HP and its switches are kept.
+function unnamed(frames, said, nicknames) {
+  const seen = new Map();
+  for (const f of frames) for (const slot of ['left', 'right']) {
+    for (const k of new Set(lines(f, `you_${slot}`).map((l) => nickKey(l.text)))) {
+      if (k.length >= 2 && said.has(k) && !match(lex.pokemon, k) && !nicknameOf(nicknames.you, k)) seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+  }
+  return [...seen].filter(([, n]) => n >= 2).map(([k]) => k);
 }
 // side -> nickname -> species, from the plates of these frames. A nickname is only needed to read the battle text,
 // and anything can lie over a plate (a video caption, a level, a misread name). So a text on a plate counts when
@@ -231,11 +247,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     .replace(/(['’‘`]s)(?=[A-Z])/g, '$1 ')
     .replace(/\b(used|sent out|withdrew)(?=[A-Z])/g, '$1 ')
     .replace(/\b(Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed)(?=rose|fell|harshly|severely|won|was)/g, '$1 ');
-  const joinLines = (ls) => ls.join(EN ? ' ' : '').replace(/\bSp\.\s*(Atk|Def)/g, 'Sp.$1'); // keep "Sp. Atk" from ending a sentence
+  // keep "Sp. Atk" from ending a sentence. In zh-TW nothing comes before a call-out or "對手的": what is read there is
+  // scenery ("一上吧！", "XMMM上吧！").
+  const joinLines = (ls) => (EN ? ls.join(' ').replace(/\bSp\.\s*(Atk|Def)/g, 'Sp.$1') : ls.join('').replace(/^(?:一|[^㐀-鿿！。])+(?=上吧|去吧|對手的)/, ''));
   const END = EN ? /[!.…]$/ : /[！。!…]$/;
   // "上吧！X！" / "去吧！X！" / "Go! X!" are one message: glue the call-out to the name after it.
   const splitSentences = (s) => (s.match(EN ? /(?:[^!.]|\.(?=[A-Za-z]))+[!.]/g : /[^！。!…]+[！。!…]+/g) ?? []).map((p) => p.trim()).reduce((acc, part) => {
     if (acc.length && /^(?:上吧|去吧|就決定是你了|Go)[！!]$/.test(acc.at(-1))) acc[acc.length - 1] += (EN ? ' ' : '') + part;
+    // "上吧！X！" with "Y！" on the box's second line: your two leads.
+    else if (acc.length && /^(?:上吧|去吧)[！!][^！!]+[！!]$/.test(acc.at(-1)) && !TEMPLATES.some((tp) => tp.re.test(part))) acc[acc.length - 1] += part;
     else acc.push(part);
     return acc;
   }, []);
@@ -339,6 +359,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   };
   const byNickname = (side, text) => {
     const n = nicknameOf(nicknames[side], text);
+    if (!n && side === 'you' && nicknames.unnamed?.includes(nickKey(text))) return { name: nickKey(text), dist: 0, conf: 'unsure', unnamed: true };
     if (!n) return null;
     usedNicknames[side][n.nick] = n.species;
     return { name: n.species, dist: 0, conf: 'sure' };
@@ -510,6 +531,35 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   let ended = false, forfeitAt = null;
   // Player names: own from preview, opponent learned from 派出/換下 with a non-own name.
   const species = (side, raw) => resolve(side, EN ? stripTitle(raw) : raw);
+  // A zh-TW send-out can put the Pokémon's title before its name, with 的 or without: "不怕人的黃金玄魚排", "帕底亞冠軍
+  // 烈咬陸鯊". The name is then the longest end of the text that is a known nickname or a species' name as written, or
+  // what stands after the last 的.
+  const sentOut = (side, raw) => {
+    const whole = species(side, raw);
+    if (EN || whole?.dist === 0) return whole;
+    const glyphs = [...raw];
+    const ends = glyphs.map((_, i) => glyphs.slice(i).join('')).slice(1).filter((x) => [...x].length >= 2);
+    for (const end of ends) {
+      const sp = species(side, end);
+      if (sp?.dist === 0) return sp;
+    }
+    return (raw.includes('的') ? species(side, raw.slice(raw.lastIndexOf('的') + 1)) : null) ?? whole;
+  };
+  // A move the catalog match leaves open is looked for among the moves this Pokémon can learn: a two-glyph name with one
+  // glyph misread ("順国") says little by itself. Two that fit equally well settle nothing.
+  const moveOf = (sp, raw) => {
+    const mv = match(lex.moves, raw);
+    const pool = !mv && sp && new Set(lex.allPokemon.filter((p) => baseOf(p.name) === baseOf(sp)).flatMap((p) => p.moves ?? []));
+    if (!pool?.size) return mv;
+    const text = raw.replace(/\s+/g, ''), best = new Map();
+    for (const k of lex.moves.keys) {
+      if (!pool.has(k.entry.id)) continue;
+      const d = levenshtein(text, k.key);
+      if (d <= Math.floor([...k.key].length / 2)) best.set(k.name, Math.min(d, best.get(k.name) ?? Infinity));
+    }
+    const low = Math.min(...best.values()), fits = [...best].filter(([, d]) => d === low);
+    return fits.length === 1 ? { name: fits[0][0], dist: low, conf: 'unsure' } : null;
+  };
   // Helpers for the message cases below.
   const teamSide = (team) => (/^(?:your|我方|己方)/i.test(team) ? 'you' : 'opp');
   const monOf = (who) => {
@@ -569,6 +619,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         }
       }
       ev.tu.snapshot = snap;
+      // Whoever was called back has been replaced by now, also when the send-out line was missed.
+      pendingOut.you = pendingOut.opp = null;
       turnNumber = ev.tu.n;
       if (trickRoomUntil != null && turnNumber > trickRoomUntil) trickRoomUntil = null;
       const trickRoom = trickRoomUntil != null ? { trickRoom: true, trickRoomTurns: trickRoomUntil - turnNumber + 1 } : {};
@@ -615,8 +667,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         case 'move': {
           const { side, name } = nameSide(g.who);
           const sp = species(side, name);
-          const mv = match(lex.moves, g.move);
+          const mv = moveOf(sp?.name, g.move);
           const spName = sp ? curName(side, sp.name) : name;
+          // The same line read twice, once with its move garbled ("丹丹漢堡使出了星国！", then "…暴風！"): one move.
+          const again = lastMove?.side === side && lastMove.species === spName && s.t - lastMove.t <= 2.5;
+          if (again && !mv) break;
+          if (again && !MOVE_DATA.has(lastMove.move)) events.splice(events.indexOf(lastMove), 1);
           lastMove = { ...base, type: 'move', conf: conf(sp, mv), side, slot: sp ? slotOf(side, sp.name) : null, species: spName, move: mv?.name ?? g.move, targets: [],
             // Expanding Force hits both foes in Psychic Terrain.
             tgt: mv?.name === 'Expanding Force' && terrain === 'psychic' ? 'allAdjacentFoes' : MOVE_DATA.get(mv?.name)?.target };
@@ -655,7 +711,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // "X was dragged out!" (Roar, Dragon Tail, Red Card): the side is in the name.
           const side = tp.kind === 'drag-out' ? nameSide(g.who).side : tp.kind === 'sendout-opp' ? 'opp' : 'you';
           if (side === 'opp' && g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
-          const sp = species(side, tp.kind === 'drag-out' ? nameSide(g.who).name : g.who);
+          const sp = tp.kind === 'drag-out' ? species(side, nameSide(g.who).name) : sentOut(side, g.who);
           if (!sp) break;
           if (!known[side].includes(sp.name)) known[side].push(sp.name);
           const out = pendingOut[side];
@@ -675,7 +731,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const side = g.player !== undefined ? 'opp' : 'you'; // "派出了A和B！" with the trainer's name lost is still the opponent
           if (g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
           for (const w of [g.who, g.who2]) {
-            const sp = species(side, stripTitle(w));
+            const sp = sentOut(side, stripTitle(w));
             if (sp && !known[side].includes(sp.name)) known[side].push(sp.name);
           }
           break;
@@ -689,7 +745,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
             if (side === 'you') playerNames.you = g.player.trim();
             else if (side === 'opp') playerNames.opp ??= g.player.trim();
           }
-          const im = match(lex.items, g.item);
+          // The Y of a Mega Stone ("噴火龍進化石Y") is read as 丫, which is as near to X.
+          const im = match(lex.items, g.item.replace(/丫$/, 'Y'));
           if (sp && im) {
             const key = `${side}:${sp.name}:${im.name}`;
             if (!seenItemReveal.has(key)) {
@@ -1128,10 +1185,19 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     for (const f of frames) {
       if (isChoose(f)) continue;
       for (const side of ['you', 'opp']) for (const slot of ['left', 'right']) {
-        const m = pctSide(side) && text(f, `${side}_${slot}_hp`).match(/(?:^|\D)(100|[1-9]?\d)\s*[%％]/);
-        const sp = m && plateSpecies(f, side, slot);
-        if (sp && sp.conf !== 'unsure') (reads[`${side}:${sp.name}`] ??= []).push({ t: f.t, v: +m[1] });
+        const raw = text(f, `${side}_${slot}_hp`);
+        const pct = pctSide(side) ? raw.match(/(?:^|\D)(100|[1-9]?\d)\s*[%％]/) : null;
+        const sp = (pct || (raw && !pctSide(side))) && plateSpecies(f, side, slot);
+        if (sp && (sp.conf !== 'unsure' || sp.unnamed)) (reads[`${side}:${sp.name}`] ??= []).push({ t: f.t, raw, v: pct && +pct[1] });
       }
+    }
+    // HP in points is read against the Pokémon's maximum. One that no choose screen showed gives it here.
+    for (const [k, rs] of Object.entries(reads)) {
+      const [side, sp] = k.split(':');
+      if (pctSide(side)) continue;
+      if (!ownMax[sp]) learnOwnMax(sp, rs.map((r) => r.raw));
+      for (const r of rs) r.v = parseOwnHp(r.raw, sp)?.cur ?? null;
+      reads[k] = rs.filter((r) => r.v != null);
     }
     for (const [k, rs] of Object.entries(reads)) {
       const runs = []; // the same number on samples in a row
@@ -1558,10 +1624,13 @@ const fromTeam = teamPath ? teamNicknames(readFileSync(teamPath, 'utf8')) : {};
 const perGame = games.map((g) => {
   const { sentences } = parseGame(g.frames, 0, { sentencesOnly: true });
   const found = megaNicknames(sentences);
-  const seen = iconNicknames(g.frames, saidNames(sentences));
-  return { you: { ...seen.you, ...fromTeam, ...found.you }, opp: { ...seen.opp, ...found.opp } };
+  const said = saidNames(sentences), seen = iconNicknames(g.frames, said);
+  return { you: { ...seen.you, ...fromTeam, ...found.you }, opp: { ...seen.opp, ...found.opp }, said };
 });
-const parseAll = (nicknamesFor) => games.map((g, i) => parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null, { nicknames: nicknamesFor(i) }));
+const parseAll = (nicknamesFor) => games.map((g, i) => {
+  const { you, opp } = nicknamesFor(i);
+  return parseGame(g.frames, numbered ? { n: i + 1, partial: g.partial } : null, { nicknames: { you, opp, unnamed: unnamed(g.frames, perGame[i].said, { you }) } });
+});
 let results = parseAll((i) => perGame[i]);
 const player = (side) => results.map((r) => r.events[0].players[side]);
 const names = { you: player('you'), opp: player('opp') };
