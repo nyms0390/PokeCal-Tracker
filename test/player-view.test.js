@@ -186,6 +186,78 @@ test('a game whose leads were missed starts at its first choose screen, once the
   assert.equal(two({ ...next, you_left: ['巨沼怪', '207207'] }), 2, 'a "/" that was lost');
 });
 
+test('a game that started at its choose screen keeps its turns when a Pokémon is sent out later', () => {
+  const next = { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: ['噴火龍', '100%'], opp_right: ['風妖精', '100%'] };
+  const b = opening();
+  b.say(20, '皮可西使出了月亮之力！');
+  b.say(30, '被對手打敗了！');
+  b.choose(150, next);
+  b.say(160, '對手的噴火龍使出了守住！');
+  b.say(165, '皮可西使出了月亮之力！');
+  b.choose(180, next);
+  b.say(188, '皮可西，回來！'); b.say(190, '上吧！熾焰咆哮虎！');
+  b.say(195, '對手的噴火龍使出了噴射火焰！');
+  b.choose(210, { ...next, you_right: ['熾焰咆哮虎', '170/170'] });
+  const log = b.log(), second = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.deepEqual(of(second, 'turn').map((e) => [e.n, e.t]), [[1, 150], [2, 180], [3, 210]]);
+  assert.deepEqual(of(second, 'move').map((e) => e.slot), ['left', 'right', 'left']);
+});
+
+test('a line read after the end of a game does not let a menu before the next leads be turn 1', () => {
+  const b = opening();
+  b.say(20, '皮可西使出了月亮之力！');
+  b.say(30, '被對手打敗了！');
+  b.say(32, '皮可西使出了月亮之力！');
+  b.choose(100, {});
+  b.say(141, '訓練家派出了風妖精和烈咬陸鯊！'); b.say(144, '上吧！皮可西和熾焰咆哮虎！');
+  b.choose(150, START);
+  b.say(160, '對手的烈咬陸鯊使出了守住！');
+  b.choose(170, START);
+  const log = b.log(), second = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.deepEqual(of(second, 'turn').map((e) => [e.n, e.t]), [[1, 150], [2, 170]]);
+});
+
+test('a full HP starts the next game as the turn reads it: a lost "%" or "/" is still full', () => {
+  const two = (over) => {
+    const b = opening();
+    b.say(20, '皮可西使出了月亮之力！');
+    b.say(30, '被對手打敗了！');
+    for (const t of [150, 150.5, 180]) b.choose(t, { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: ['噴火龍', '100%'], opp_right: ['風妖精', '100%'], ...over });
+    b.say(160, '對手的噴火龍使出了守住！');
+    return of(b.log(), 'match').length;
+  };
+  assert.equal(two({ opp_left: ['噴火龍', '100'] }), 2, 'the "%" was lost');
+  assert.equal(two({ you_right: ['皮可西', '95195'] }), 2, 'the "/" read as a digit, a maximum of two digits');
+  assert.equal(two({ opp_left: ['噴火龍', '40'] }), 1, 'hurt, the "%" lost');
+  assert.equal(two({ you_right: ['皮可西', '95/202'] }), 1, 'hurt');
+});
+
+test('a menu taken for the choose screen before the leads does not split their two lines', () => {
+  const b = battle('XM上吧！皮可西！丹丹漢堡！');
+  b.choose(0.5, {});
+  b.choose(10, { ...START, you_right: ['丹丹漢堡', '195/195'] });
+  assert.equal(of(b.log(), 'turn')[0].active.you.right?.species, '丹丹漢堡');
+});
+
+test('a Pokémon that leaves and comes back in one turn keeps the HP it left with', () => {
+  for (const plate of [false, true]) {
+    const b = opening();
+    b.say(20, '對手的烈咬陸鯊使出了尖石攻擊！');
+    b.plate(22, 'you_right', '熾焰咆哮虎', '170/170', '120/170', '61/170', '61/170', '61/170');
+    b.say(24, '對熾焰咆哮虎效果絕佳！');
+    b.say(30, '熾焰咆哮虎使出了急速折返！');
+    b.say(34, '上吧！巨沼怪！');
+    b.plate(35, 'you_right', '巨沼怪', '207/207', '207/207', '207/207');
+    b.say(40, '對手的風妖精使出了月亮之力！');
+    b.plate(42, 'you_right', '巨沼怪', '207/207', '100/207', '0/207', '0/207', '0/207');
+    b.say(44, '巨沼怪倒下了！');
+    b.say(50, '上吧！熾焰咆哮虎！');
+    if (plate) b.plate(51, 'you_right', '熾焰咆哮虎', '61/170', '61/170', '61/170');
+    b.choose(60, { ...START, you_right: ['熾焰咆哮虎', '61/170'] });
+    assert.deepEqual(hps(b.log(), 'Incineroar'), [[170, 61, 'move']], plate ? 'its plate read on the way back' : 'no plate on the way back');
+  }
+});
+
 test('a message just after the end of a game does not take that end away from it', () => {
   const b = opening();
   b.say(20, '皮可西使出了月亮之力！');

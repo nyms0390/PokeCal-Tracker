@@ -45,6 +45,30 @@ function framesWithPlates(chooseFrames) {
   return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
 }
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
+// What an HP box says, the same for a turn's plates and for where a game starts.
+const CLEAR_HP = /^(\d{1,3})\s*\/\s*(\d{2,3})$/; // HP in points read with its "/"
+// HP in points that is full, its "/" read, read as a digit or lost ("177/177", "1777177", "1777 177", "177177") -> the
+// maximum.
+function fullOwnHp(raw) {
+  const clear = raw.match(CLEAR_HP);
+  if (clear && clear[1] !== clear[2]) return null; // "77/177" is hurt, "133/13" cut off: neither is full
+  const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join('');
+  if (groups.length === 2 && groups[1].endsWith(groups[0]) && groups[1].length <= groups[0].length + 1) return +groups[0];
+  if (groups.length === 2 && groups[0].slice(0, -1) === groups[1] && groups[1].length >= 2) return +groups[1];
+  const k = (digits.length - 1) / 2;
+  if (groups.length !== 2 && digits.length >= 5 && Number.isInteger(k) && digits.slice(0, k) === digits.slice(k + 1)) return +digits.slice(k + 1);
+  const half = digits.length / 2; // the "/" lost: "207207"
+  if (groups.length === 1 && half >= 2 && digits.slice(0, half) === digits.slice(half)) return +digits.slice(half);
+  return null;
+}
+// HP as a percentage, with its "%" or without.
+function parsePct(raw) {
+  const m = raw.match(/\d+/);
+  if (!m) return null;
+  let v = +m[0];
+  if (v > 100 && m[0].startsWith('7')) v = +('1' + m[0].slice(1)); // 1 read as 7
+  return v >= 0 && v <= 100 ? v : null;
+}
 // English send-out lines add a trainer title: "Floette the Champion-Tiered", "Incineroar the Great Friend".
 // "Attack, Defense and Speed" / "攻擊、防禦" / "攻擊防禦" (no separator) -> the stat names.
 const statParts = (stats) => (EN ? stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : stats.match(/攻擊|防禦|特攻|特防|速度|命中率|閃避率/g) ?? []);
@@ -264,7 +288,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const moveHits = lines(f, 'moves').filter((l) => cjkCount(l.text) >= 2 && match(lex.moves, l.text.replace(/^[^㐀-鿿]+/, ''))?.dist <= 1).length;
     return moveHits >= 3;
   };
-  const firstChoose = frames.find(isChoose)?.t ?? Infinity;
+  // The choose screens that show a battle: a menu before it can be taken for one.
+  const battleScreens = framesWithPlates(frames.filter(isChoose));
+  const firstChoose = battleScreens[0]?.t ?? Infinity;
   const norm = (s) => s.replace(/[！。!，,\s]/g, '');
   const near = (a, b) => {
     const A = norm(a), B = norm(b);
@@ -333,12 +359,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const turns = [];
   {
     // Turn 1 comes after the leads are sent out: a choose-like screen before that (team select) isn't a turn.
-    const sendOut = sentences.find((s) => /派出了/.test(s.text) || TEMPLATES.some((tp) => ['leads', 'sendout-you', 'sendout-opp'].includes(tp.kind) && tp.re.test(s.text)));
+    // A send-out after the first screen that shows the battle is a switch, in a game whose leads lines were not read.
+    const sendOut = sentences.find((s) => s.t < firstChoose && (/派出了/.test(s.text) || TEMPLATES.some((tp) => ['leads', 'sendout-you', 'sendout-opp'].includes(tp.kind) && tp.re.test(s.text))));
     // With no battle text read before it, a screen counts only once its plates are read: a capture is usually
     // started in the menus, and one of those can look like the choose screen too.
     const isBattle = (s) => TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves);
     const firstBattle = Math.min(sendOut?.t ?? Infinity, sentences.find(isBattle)?.t ?? Infinity);
-    const withPlates = new Set(framesWithPlates(chooseFrames));
+    const withPlates = new Set(battleScreens);
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
       if (!game?.partial && sendOut && f.t < sendOut.t) continue;
@@ -366,7 +393,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return { name: n.species, dist: 0, conf: 'sure' };
   };
   const ownMax = {}; // species -> max HP
-  const CLEAR_HP = /^(\d{1,3})\s*\/\s*(\d{2,3})$/; // an own-HP read with its "/"
   const hurtOnly = new Set(); // species whose max HP is known only from reads below it
 
   function parseOwnHp(raw, species) {
@@ -374,17 +400,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const digits = groups.join('');
     const max = ownMax[species];
     if (!max) {
-      const clear = raw.match(CLEAR_HP);
-      if (clear && clear[1] !== clear[2]) return null; // "77/177" is hurt, "133/13" cut off: neither is full
-      // full-HP read: A sep A (sep read as a digit) or A/A
-      if (groups.length === 2 && groups[1].endsWith(groups[0]) && groups[1].length <= groups[0].length + 1) return { cur: +groups[0], max: +groups[0], learned: true };
-      if (groups.length === 2 && groups[0].slice(0, -1) === groups[1] && groups[1].length >= 2) return { cur: +groups[1], max: +groups[1], learned: true };
-      const n = digits.length;
-      if (groups.length !== 2 && n % 2 === 1 && n >= 5) {
-        const k = (n - 1) / 2;
-        if (digits.slice(0, k) === digits.slice(k + 1)) return { cur: +digits.slice(0, k), max: +digits.slice(k + 1), learned: true };
-      }
-      return null;
+      const full = fullOwnHp(raw);
+      return full == null ? null : { cur: full, max: full, learned: true };
     }
     const M = String(max);
     if (groups.length === 2 && groups[1].endsWith(M)) {
@@ -415,14 +432,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (full) hurtOnly.delete(species);
     if (full || before) ownMax[species] = full?.max ?? before;
   }
-  function parseOppPct(raw) {
-    const m = raw.match(/\d+/);
-    if (!m) return null;
-    let v = +m[0];
-    if (v > 100 && m[0].startsWith('7')) v = +('1' + m[0].slice(1)); // 1 read as 7
-    return v >= 0 && v <= 100 ? v : null;
-  }
-
   function plateSpecies(f, side, slot) {
     // A nickname can be any text (Latin on a zh-TW screen, one glyph), so it is looked up before the filters
     // that keep only what a species name can be.
@@ -466,7 +475,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           hp = mode(reads.map((r) => `${r.cur}/${r.max}`));
           hp = hp ? { cur: +hp.split('/')[0], max: +hp.split('/')[1] } : null;
         } else {
-          const v = mode(hps.map(parseOppPct).filter((x) => x != null));
+          const v = mode(hps.map(parsePct).filter((x) => x != null));
           hp = v != null ? { pct: v } : null;
         }
         active[side][slot] = { species, ...(hp ? { hp } : {}) };
@@ -507,7 +516,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const stoneOf = {}; // "side:species" -> Mega Stone, from the line before the Mega Evolution
   // With that line missed, the letter of the form the plate's icon shows most ("Lucario-Mega-Z" -> " Z").
   const iconStone = (side, sp) => {
-    const form = iconForm(frames, side, sp, /-Mega/);
+    const form = iconForm(frames, side, sp, true);
     return form ? form.replace(/^.*-Mega-?/, ' ') : null;
   };
   const curName = (side, sp) => megaOf[`${side}:${sp}`] ?? sp;
@@ -1343,10 +1352,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     for (const e of inTurn.filter((e) => e.type === 'switch' && e.in)) {
       const sp = base0(e.in);
-      const k = `${e.side}:${sp}`;
-      // First seen coming in means full HP, unless the recording missed what happened to it before.
-      const start = lastKnown[k] ?? (pctSide(e.side) ? 100 : game?.partial && hurtOnly.has(sp) ? null : ownMax[sp] ?? null);
-      mons.push({ side: e.side, species: sp, start, max: ownMax[sp], t0: e.t, slot: e.slot, fresh: !(k in lastKnown) });
+      mons.push({ side: e.side, species: sp, max: ownMax[sp], t0: e.t, slot: e.slot, cameIn: true });
     }
     // Spread moves print nothing on a neutral hit: each mon in range (foes; for Earthquake-like moves the ally
     // too) with no result, protect or faint line for it before the next move took an unlogged hit.
@@ -1400,6 +1406,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const next = b?.[m.side]?.[m.slot];
       const end = fainted ? 0 : out ? null : next?.species === m.species && next.hp ? (pctSide(m.side) ? next.hp.pct : next.hp.cur) : null;
       const k = `${m.side}:${m.species}`;
+      // Its HP as it comes in is what it left with, also when that was earlier in this turn (the stays are in order).
+      // First seen coming in means full HP, unless the recording missed what happened to it before.
+      if (m.cameIn) {
+        m.fresh = !(k in lastKnown);
+        m.start = lastKnown[k] ?? (pctSide(m.side) ? 100 : game?.partial && hurtOnly.has(m.species) ? null : ownMax[m.species] ?? null);
+      }
       if (end != null) lastKnown[k] = end; else if (out && !mine.length && m.start != null) lastKnown[k] = m.start;
       // An unattributed crit ("擊中了要害！" after a move with no named target) goes to the one mon that lost HP.
       // A recording that starts mid-game: a Pokémon not seen before had lost HP already if its plate comes up standing
@@ -1522,17 +1534,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 const moveId = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 // The icon settles it before that: it shows the form itself.
 const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)/;
-// The form of a species that matches `which` and that the plates' icons of one side show on two samples or more, and
-// more often than any other look of that species that is not a Mega (for a Mega: than any other Mega).
-function iconForm(frames, side, species, which) {
+// The form of a species that the plates' icons of one side show on two samples or more, and more often than any other
+// of its looks: among its Megas (`mega`), or among the others, where only a regional form (REGIONAL) is an answer.
+function iconForm(frames, side, species, mega) {
   const base = baseOf(species), count = new Map();
   for (const f of frames) for (const slot of ['left', 'right']) {
     const ic = f.icons?.[`${side}_${slot}`];
     if (!ic?.species || ic.alike?.length || baseOf(ic.species) !== base) continue;
-    if (/-Mega/.test(ic.species) === (which.source === '-Mega')) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
+    if (/-Mega/.test(ic.species) === mega) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
   }
   const [best, next] = [...count].sort((a, b) => b[1] - a[1]);
-  return best && best[1] >= 2 && best[1] > (next?.[1] ?? 0) && which.test(best[0]) ? best[0] : null;
+  return best && best[1] >= 2 && best[1] > (next?.[1] ?? 0) && (mega || REGIONAL.test(best[0])) ? best[0] : null;
 }
 function fixForms(events, frames) {
   const byName = new Map(lex.allPokemon.map((p) => [p.name, p]));
@@ -1547,7 +1559,7 @@ function fixForms(events, frames) {
     ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean));
   for (const k of named) {
     const [side, name] = k.split('|');
-    const form = byName.has(name) && !/-Mega/.test(name) ? iconForm(frames, side, name, REGIONAL) : null;
+    const form = byName.has(name) && !/-Mega/.test(name) ? iconForm(frames, side, name, false) : null;
     if (form && form !== name) rename.set(k, form);
   }
   for (const [k, moves] of used) {
@@ -1617,7 +1629,7 @@ function splitGames(frames) {
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
   const shown = framesWithPlates(frames.filter((f) => f.choose));
-  const isFull = (hp) => /^\D*100\s*[%％]/.test(hp) || /(?:^|\D)(\d{2,3})\s*[/|]\s*\1(?:\D|$)/.test(hp) || /^\D*(\d{3})\D?\d?\1\D*$/.test(hp);
+  const isFull = (plate, hp) => (pctSide(plate.split('_')[0]) ? parsePct(hp) === 100 : fullOwnHp(hp) != null);
   const starts = [];
   // Only on the player's own screens (they show the team preview): a broadcast can replay a first turn after the win.
   for (const [i, e] of profile.preview ? ends.entries() : []) {
@@ -1627,7 +1639,7 @@ function splitGames(frames) {
     if (!first) continue;
     const next = sentences.find((x) => x.t > first.t && x.tp?.resolves)?.t ?? Infinity;
     const same = shown.filter((f) => f.t >= first.t && f.t < Math.min(until, next)); // the whole first choice of moves
-    if (!same.some((f) => { const hps = PLATES.map((p) => text(f, `${p}_hp`)).filter(Boolean); return hps.length >= 3 && hps.every(isFull); })) continue;
+    if (!same.some((f) => { const hps = PLATES.map((p) => [p, text(f, `${p}_hp`)]).filter(([, hp]) => hp); return hps.length >= 3 && hps.every(([p, hp]) => isFull(p, hp)); })) continue;
     const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && first.t - x.t <= PAIR && x.tp?.resolves);
     const t = Math.min(first.t, said?.t ?? Infinity);
     starts.push({ text: '', t, last: t, tp: { kind: 'start' } });
@@ -1669,7 +1681,7 @@ function splitGames(frames) {
     // In the last game the choose screens after that message count too, once their plates are read: live, it is the
     // game being played, and its newest turn would otherwise wait for the next message.
     let last = lastMsg ? Math.max(lastMsg.last, lastPlate?.t ?? 0) : Infinity;
-    if (i === games.length - 1) for (const { t: c } of framesWithPlates(frames.filter((f) => f.choose))) if (c > last && c - last < IDLE) last = c;
+    if (i === games.length - 1) for (const { t: c } of shown) if (c > last && c - last < IDLE) last = c;
     const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });

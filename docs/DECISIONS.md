@@ -205,3 +205,15 @@ The owner ran that version on a second player-view match the same evening ("Anot
 - **The match after it was not in the log**, though its messages and HP were read: its leads lines were not (one was cut short, the other missed), and only those started a game. After a game has ended, a choose screen whose HP are all full now starts the next one too. This holds for the player's own screens only: a broadcast can replay a first turn after the win. The full plates are not used without an end before them: the owner had dropped that signal, since a game's own first turns can keep everyone at full HP.
 - **Forms with one name.** 呆呆王 was logged as Slowking, though its icon showed Slowking-Galar: a regional form is now taken from the plate's icon, seen twice or more. A species with two Megas is told by its stone in the line before (路卡利歐進化石Z: Lucario-Mega-Z), or by its icon. Before, the log said Lucario-Mega or Charizard-Mega and the review could not use them.
 - **A target that was missed** by a spread move had an entry "100% to 100%". It has none now.
+
+## Review of the battle log fixes (2026-12-23)
+
+The owner asked for a review of all the commits that read a battle into the log ("Make sure the fix is clean."). Two reviewers with no part in the work read the parser and the reader as they stand on main. Four wrong logs were reproduced and fixed, each at its cause:
+
+- **A match that started at its choose screen lost its turns** up to its first send-out: with no leads line, the first switch was taken for the leads. Leads are now the send-outs before the first screen that shows the battle.
+- **A Pokémon that left and came back in one turn** got a second HP change that never happened. Its HP on the way back is now what it left with.
+- **The next match was not started** when one HP on its first screen lost its "%" or "/", though the turn itself read that HP as full. Where a game starts and what a turn shows now read HP with the same rule (`fullOwnHp`, `parsePct`); a full HP with its "/" lost ("207207") is full for both.
+- **A menu taken for the choose screen before the leads** split a two-line leads message. The first choose screen is now the first one that shows a battle, as for turn 1.
+
+Not done, the owner's call: HP is still read by several rules of different strictness (is this a battle screen, a turn's plates, HP during a turn), and who took a place on the field is worked out in three separate ways. One rule for each would be a rewrite of those parts of `parse.mjs`.
+
