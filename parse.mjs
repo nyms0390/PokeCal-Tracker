@@ -761,7 +761,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // The Y of a Mega Stone ("噴火龍進化石Y") is read as 丫, which is as near to X.
           const im = match(lex.items, g.item.replace(/丫$/, 'Y'));
           if (sp && im) {
-            if (tp.kind === 'mega-trigger') stoneOf[`${side}:${sp.name}`] = im.name;
+            if (tp.kind === 'mega-trigger') stoneOf[`${side}:${sp.name}`] = { name: im.name, letter: /[XYZＸＹＺ乙]$/i.test(g.item.replace(/丫$/, 'Y')) };
             const key = `${side}:${sp.name}:${im.name}`;
             if (!seenItemReveal.has(key)) {
               seenItemReveal.add(key);
@@ -774,7 +774,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const { side, name } = nameSide(g.who);
           const sp = species(side, name);
           if (!sp) break;
-          const form = megaForm(lex, sp.name, stoneOf[`${side}:${sp.name}`] ?? iconStone(side, sp.name));
+          // A stone whose letter was lost looks like the one without, or like the nearest: the icon goes before it.
+          const stone = stoneOf[`${side}:${sp.name}`];
+          const form = megaForm(lex, sp.name, stone?.letter ? stone.name : iconStone(side, sp.name));
           megaOf[`${side}:${sp.name}`] = form;
           emit({ ...base, type: 'mega', conf: conf(sp), side, slot: slotOf(side, sp.name), species: sp.name, form });
           break;
@@ -1608,19 +1610,25 @@ function splitGames(frames) {
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
-  const from = (prev, s) => (prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5);
+  const from = (prev, s) => {
+    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5;
+    return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
+  };
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
   const shown = framesWithPlates(frames.filter((f) => f.choose));
-  const isFull = (hp) => /^\D*100\s*[%％]/.test(hp) || /(?:^|\D)(\d{2,3})\s*[/|]\s*\1(?:\D|$)/.test(hp);
+  const isFull = (hp) => /^\D*100\s*[%％]/.test(hp) || /(?:^|\D)(\d{2,3})\s*[/|]\s*\1(?:\D|$)/.test(hp) || /^\D*(\d{3})\D?\d?\1\D*$/.test(hp);
   const starts = [];
-  for (const [i, e] of ends.entries()) {
+  // Only on the player's own screens (they show the team preview): a broadcast can replay a first turn after the win.
+  for (const [i, e] of profile.preview ? ends.entries() : []) {
     const until = ends[i + 1]?.t ?? Infinity;
     if (leads.some((x) => x.t > e.last && x.t < until)) continue;
     const first = shown.find((f) => f.t > e.last && f.t < until);
-    const same = first ? shown.filter((f) => f.t >= first.t && f.t - first.t <= RUN_GAP_S) : [];
+    if (!first) continue;
+    const next = sentences.find((x) => x.t > first.t && x.tp?.resolves)?.t ?? Infinity;
+    const same = shown.filter((f) => f.t >= first.t && f.t < Math.min(until, next)); // the whole first choice of moves
     if (!same.some((f) => { const hps = PLATES.map((p) => text(f, `${p}_hp`)).filter(Boolean); return hps.length >= 3 && hps.every(isFull); })) continue;
-    const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && x.tp?.resolves);
+    const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && first.t - x.t <= PAIR && x.tp?.resolves);
     const t = Math.min(first.t, said?.t ?? Infinity);
     starts.push({ text: '', t, last: t, tp: { kind: 'start' } });
   }

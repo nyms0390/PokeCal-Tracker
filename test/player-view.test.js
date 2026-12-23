@@ -183,6 +183,18 @@ test('a game whose leads were missed starts at its first choose screen, once the
   assert.equal(two(next), 2);
   assert.equal(two({ ...next, opp_left: ['噴火龍', '40%'] }), 1, 'a hurt Pokémon: not a first turn');
   assert.equal(two(next, false), 1, 'no end before it');
+  assert.equal(two({ ...next, you_left: ['巨沼怪', '207207'] }), 2, 'a "/" that was lost');
+});
+
+test('a message just after the end of a game does not take that end away from it', () => {
+  const b = opening();
+  b.say(20, '皮可西使出了月亮之力！');
+  b.say(30, '被對手打敗了！');
+  b.say(32, '皮可西使出了月亮之力！');
+  b.choose(150, START);
+  b.say(160, '對手的烈咬陸鯊使出了守住！');
+  const log = b.log();
+  assert.deepEqual(log.filter((e) => ['match', 'turn', 'end'].includes(e.type)).map((e) => e.type), ['match', 'turn', 'end', 'match', 'turn']);
 });
 
 test('the Mega Stone tells which of two Mega forms it is, and the icon does where that line was missed', () => {
@@ -197,6 +209,8 @@ test('the Mega Stone tells which of two Mega forms it is, and the icon does wher
   assert.equal(mega('噴火龍進化石X'), 'Charizard-Mega-X');
   assert.equal(mega(null, 'Charizard-Mega-Y'), 'Charizard-Mega-Y');
   assert.equal(mega(null, null), 'Charizard-Mega');
+  assert.equal(mega('噴火龍進化石', 'Charizard-Mega-Y'), 'Charizard-Mega-Y', 'a stone whose letter was lost');
+  assert.equal(mega('噴火龍進化石'), 'Charizard-Mega');
 });
 
 test('a regional form, whose name is the same, is taken from its icon', () => {

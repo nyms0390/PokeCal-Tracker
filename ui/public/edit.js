@@ -109,7 +109,7 @@ function lineupOf(state) {
     for (const slot of SLOTS) {
       const mon = state.active?.[side]?.[slot];
       if (!mon || mon.fainted) continue;
-      const base = mon.species.replace(/-Mega(-[XY])?$/, '');
+      const base = mon.species.replace(/-Mega(-[XYZ])?$/, '');
       (out[side] ??= {})[slot] = { species: base, ...(mon.mega ? { mega: true } : {}), ...(mon.hp && (mon.hp.pct != null || mon.hp.max != null) ? { hp: mon.hp } : {}), ...(mon.status ? { status: mon.status } : {}) };
     }
   }

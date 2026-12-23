@@ -19,7 +19,7 @@
 const SIDES = ['you', 'opp'];
 const SLOTS = ['left', 'right'];
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const baseOf = (species) => String(species ?? '').replace(/-Mega(-[XY])?$/, '');
+const baseOf = (species) => String(species ?? '').replace(/-Mega(-[XYZ])?$/, '');
 
 export function splitGames(events) {
   const games = [];
