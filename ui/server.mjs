@@ -38,7 +38,7 @@ const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-uplo
 const profiles = () => readdirSync(join(root, 'profiles')).filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => {
   const p = JSON.parse(readFileSync(join(root, 'profiles', f), 'utf8'));
   // Named by its file, which is what the reader's --profile looks up.
-  return { name: f.replace(/\.json$/, ''), device: p.device ?? null, view: p.view ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: p.teamScreen === true };
+  return { name: f.replace(/\.json$/, ''), device: p.device ?? null, view: p.view ?? null, language: p.language ?? null, aspect: aspectOf(p), teamScreen: Boolean(p.teamScreen) };
 });
 // The profile an import asked for: a known name, or nothing (the reader then picks by the picture's shape).
 function askedProfile(value) {
@@ -229,7 +229,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const answer = await locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
     // Which screens the pictures of a running capture were read as (readAs, below).
     const log = url.searchParams.get('log');
-    if (log && answer.found && jobs.feed(log)) {
+    // The team menu is no reason to keep a log: it shows before a battle, and its turns are what is weighed.
+    if (log && answer.found && !answer.found.menu && jobs.feed(log)) {
       for (const id of readIn.keys()) if (!jobs.feed(id)) readIn.delete(id); // captures that ended
       const times = readIn.get(log) ?? new Map();
       readIn.set(log, times.set(answer.found.profile, (times.get(answer.found.profile) ?? 0) + 1));

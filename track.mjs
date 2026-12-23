@@ -16,7 +16,7 @@
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
 // (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // A profile with "sheet": true also reads open team sheets (reader/sheet.mjs) into a line's `sheet` field, and one
-// with "teamScreen": true the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
+// with a "teamScreen" box the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,7 @@ import { allProfiles, chooseFeature, pearson, pickProfile, rect, Sampler } from 
 import { profileByReading, reads } from './reader/locate.mjs';
 import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
-import { readTeamTab, teamTab } from './reader/team-screen.mjs';
+import { readTeamTab, teamArea, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
@@ -218,7 +218,7 @@ if (opt('--learn-choose-video')) {
 
 // Open team sheets (profiles with "sheet": true): read as text, a few times per showing (reader/sheet.mjs).
 const sheetGate = P.sheet ? new SheetGate() : null;
-// Your own team sheet ("teamScreen": true): each of its two tabs read the same way, a few times while it is open.
+// Your own team sheet ("teamScreen": where the menu stands): each of its two tabs read the same way, a few times while it is open.
 // While a tab stays open it is read again every 20 s, so the parser sees one visit to the menu (own-team.mjs).
 const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
 
@@ -323,12 +323,12 @@ try {
       }
     }
     if (teamGate && rec) {
-      const tab = teamTab(f);
+      const menu = teamArea(P, f), tab = teamTab(menu);
       // The team menu is neither battle nor team select (its list looks like a team preview): nothing else on it is read.
       if (tab) jobs = [];
       if (teamGate.next(tab, t)) {
         const t0 = performance.now();
-        line.teamScreen = await readTeamTab(rec, f, tab);
+        line.teamScreen = await readTeamTab(rec, menu, tab);
         stats.ocrMs += performance.now() - t0;
         stats.teamScreens = (stats.teamScreens ?? 0) + 1;
         if (!jobs.length && !s.choose && !line.sheet) { pending.push({ line, ready: true, done: Promise.resolve(), jobs: 0 }); }

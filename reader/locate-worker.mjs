@@ -35,7 +35,7 @@ process.on('message', async ({ id, jpeg, also = [], first = null }) => {
     const frame = await decode(Buffer.from(jpeg));
     rec ??= await loadRecognizer({ ...(await modelFiles('ppocrv6-small', {})), threads: 2 });
     const { found, guess } = await locate({ rec, profiles, frame, also: also.map((a) => areaToBox(a, frame)), first });
-    process.send({ id, found: found && { area: boxToArea(found.box, frame), profile: found.profile }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
+    process.send({ id, found: found && { area: boxToArea(found.box, frame), profile: found.profile, ...(found.menu ? { menu: true } : {}) }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
   } catch (e) { process.send({ id, error: e.message }); }
 });
 process.on('disconnect', () => process.exit(0));
