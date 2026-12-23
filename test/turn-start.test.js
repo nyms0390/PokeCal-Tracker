@@ -48,6 +48,15 @@ test('an HP read without its slash or percent sign still shows a battle, and a m
   for (const other of ['49,400VP', '3', 'No.12']) assert.deepEqual(first({ opp_left_hp: other }), [], other);
 });
 
+test('a full HP shows a battle whatever its size: the turn reads "95195" as 95 of 95, so the screen counts too', () => {
+  // Nicknamed plates and no icons: only the HP can show the battle.
+  const plates = (hp) => ({ ...EMPTY, opp_left: '小可愛', you_left: '阿呆', you_left_hp: hp });
+  const first = (hp) => parse([msg(0.5, ''), choose(3), choose(3.25, plates(hp)), choose(3.5, plates(hp))]).filter((e) => e.type === 'turn');
+  assert.deepEqual(first('95195').map((e) => e.t), [3]);
+  assert.deepEqual(first('1777177').map((e) => e.t), [3]);
+  assert.deepEqual(first('95185'), [], 'halves that differ are no full HP');
+});
+
 test('your own Pokémon first seen damaged gets its HP, once two samples agree on its maximum', () => {
   const hpOf = (...reads) => parse([msg(0.5, ''), choose(3), ...reads.map((hp, i) => choose(3.25 + i / 4, { ...PLATES, you_left_hp: hp }))]).find((e) => e.type === 'turn').active.you.left.hp;
   assert.deepEqual(hpOf('133/177', '133/177'), { cur: 133, max: 177 });
