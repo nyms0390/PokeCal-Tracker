@@ -213,3 +213,15 @@ A third capture that evening ("More records incoming.") held three matches, 25 m
 - **A switch whose send-out line was misread** (上吧！西海王 for 西獅海壬) was dropped, and the hits on that Pokémon had no place. Whoever stands in the place of the one called back on the next choose screen is now logged as sent out, `src` `inferred`. Not when that place changed hands again in between (a faint, a pivot, a Pokémon dragged out). The first record of the evening gains a switch by this too.
 - **A send-out into a full side in the last turn** takes the place of the one of the two that does not move after it (conf `unsure`).
 - **A plate at 0% misread once** as it goes away no longer makes a change to "not read".
+
+## Review of the battle log fixes (2026-12-23)
+
+The owner asked for a review of all the commits that read a battle into the log ("Make sure the fix is clean."). Two reviewers with no part in the work read the parser and the reader as they stand on main. Four wrong logs were reproduced and fixed, each at its cause:
+
+- **A match that started at its choose screen lost its turns** up to its first send-out: with no leads line, the first switch was taken for the leads. Leads are now the send-outs before the first screen that shows the battle.
+- **A Pokémon that left and came back in one turn** got a second HP change that never happened. Its HP on the way back is now what it left with.
+- **The next match was not started** when one HP on its first screen lost its "%" or "/", though the turn itself read that HP as full. Where a game starts and what a turn shows now read HP with the same rule (`fullOwnHp`, `parsePct`); a full HP with its "/" lost ("207207") is full for both.
+- **A menu taken for the choose screen before the leads** split a two-line leads message. The first choose screen is now the first one that shows a battle, as for turn 1.
+
+Not done, the owner's call: HP is still read by several rules of different strictness (is this a battle screen, a turn's plates, HP during a turn), and who took a place on the field is worked out in three separate ways. One rule for each would be a rewrite of those parts of `parse.mjs`.
+
