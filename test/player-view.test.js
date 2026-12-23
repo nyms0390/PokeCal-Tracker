@@ -137,6 +137,14 @@ test('a Pokémon called back is not the one replaced after the next choose scree
   assert.notEqual(last.out, 'Whimsicott');
 });
 
+test('a percentage with its 1 lost ("00%") or read as 7 ("700%") is not taken for 0%', () => {
+  const b = opening();
+  b.say(20, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.plate(22, 'opp_left', '風妖精', '700%', '00%', '00%', '70%', '41%', '41%', '41%');
+  b.say(24, '對對手的風妖精效果絕佳！');
+  assert.deepEqual(hps(b.log(), 'Whimsicott'), [[100, 41, 'move']]);
+});
+
 test('scenery read before a call-out does not hide the send-out', () => {
   const b = opening();
   b.say(18, '皮可西，回來！');
