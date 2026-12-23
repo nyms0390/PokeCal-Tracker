@@ -172,8 +172,6 @@ function render() {
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
-  const current = $('[data-steps] [aria-current], [data-steps] .editor');
-  if (current && live()) keepInPanel(current); else current?.scrollIntoView({ block: 'nearest' });
 
   const play = $('[data-act="play"]');
   play.textContent = playing ? 'Pause' : atNewest() ? 'Replay' : 'Play';
@@ -181,14 +179,20 @@ function render() {
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
   renderLive();
+  // Last, because the parts above set how high the list is.
+  const current = $('[data-steps] [aria-current], [data-steps] .editor');
+  if (current) keepInList(current);
+  // A correction is asked for by the person, and in a narrow window its form stands in a list shown whole.
+  if (editing) current?.scrollIntoView({ block: 'nearest' });
   drawArrow(step.focus);
 }
 
-// Scrolls the step panel, not the page: a live capture adds steps while the person looks at something else.
-function keepInPanel(node) {
-  const panel = node.closest('.steps'), a = node.getBoundingClientRect(), b = panel.getBoundingClientRect(), gap = 16, head = 48; // head: the turn's heading above it
-  if (a.bottom + gap > b.bottom) panel.scrollTop += a.bottom + gap - b.bottom;
-  else if (a.top - head < b.top) panel.scrollTop -= b.top - a.top + head;
+// Scrolls the step list, not the page: steps change by themselves (playing, live) while the person looks at something else.
+function keepInList(node) {
+  const list = $('[data-steps]'), a = node.getBoundingClientRect(), b = list.getBoundingClientRect(), gap = 16, head = 48; // head: the turn's heading above it
+  // Something taller than the list (a correction's form) shows its start.
+  if (a.top - head < b.top || a.height + gap > b.height) list.scrollTop += a.top - head - b.top;
+  else if (a.bottom + gap > b.bottom) list.scrollTop += a.bottom + gap - b.bottom;
 }
 
 function stop() { playing = false; clearTimeout(timer); }

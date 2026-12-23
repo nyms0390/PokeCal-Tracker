@@ -117,9 +117,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .bench { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
-.steps { display: flex; flex-direction: column; gap: 2px; padding: 16px; }
+/* As high as the field beside it, whatever the list holds: the list scrolls under its heading, the page does not grow. */
+.steps { display: flex; flex-direction: column; gap: 2px; padding: 16px; contain: size; }
 .steps-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 8px; }
-.steps ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+/* The padding leaves room for the focus ring, which the scrolling edge would cut. */
+.steps ol { list-style: none; margin: -4px; padding: 4px; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .step { width: 100%; display: grid; grid-template-columns: 44px 1fr; gap: 8px; text-align: left; justify-content: start; min-height: 40px; padding: 8px 10px; border: 1px solid transparent; box-shadow: none; background: transparent; color: var(--muted); font-size: var(--text-sm); }
 .step .time { color: var(--muted); font-weight: 400; }
 .step.done { color: var(--ink); }
@@ -136,6 +138,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 @media (max-width: 900px) {
   .sources { grid-template-columns: 1fr; }
   .replay-main { grid-template-columns: 1fr; }
+  /* Under the field: no height to follow, so a limit of its own. A correction's form is shown whole. */
+  .steps { contain: none; }
+  .steps:not(:has(.editor)) { max-height: 320px; }
   .log-row { grid-template-columns: 1fr 1fr; }
   .log-row .actions { justify-content: flex-start; }
   .stage { min-height: 0; }
@@ -220,8 +225,6 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .message-actions button { min-height: 38px; }
 .live .stage-foot .stage-head { min-height: 24px; }
 .live .bench { margin-left: auto; min-height: 24px; }
-/* The steps scroll inside a panel as high as the game beside it. */
-.live .steps { contain: size; overflow-y: auto; }
 .turn-head { font-weight: 700; padding: 10px 2px 4px; }
 .turn-head:first-child { padding-top: 0; }
-@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live .steps { contain: none; max-height: 320px; } .live-picture, .live .field-view { min-height: 0; } .live .field-view { aspect-ratio: auto; } }
+@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live-picture, .live .field-view { min-height: 0; } .live .field-view { aspect-ratio: auto; } }
