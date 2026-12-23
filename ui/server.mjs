@@ -109,7 +109,11 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const readAs = sessions.readAs(id);
     if (!readAs) return 'No battle text was read.';
     const all = profiles(), others = all.filter((p) => p.name !== readAs).map((p) => screenText(all, p.name));
-    return `No battle text was read. It was read as ${screenText(all, readAs)}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the ${m.source.kind === 'live' ? 'capture' : 'video'} shows another screen or language, ${m.source.kind === 'live' ? 'start it' : 'read it'} again as ${others.join(' or ')}.` : ''}`;
+    const { text, choose } = sessions.found(id);
+    const found = choose ? 'A move-choice screen was found, but no battle could be read from it.'
+      : text ? `Text was read, but no move-choice screen was found.${m.source.shared ? ' If this was a battle, the box may not have matched the game\'s edges.' : ''}`
+        : 'No battle text was read.';
+    return `${found} It was read as ${screenText(all, readAs)}${m.source.profile ? ', as asked' : ', picked from the shape of the picture'}.${others.length ? ` If the ${m.source.kind === 'live' ? 'capture' : 'video'} shows another screen or language, ${m.source.kind === 'live' ? 'start it' : 'read it'} again as ${others.join(' or ')}.` : ''}`;
   }
 
   const list = () => sessions.ids()

@@ -5,7 +5,8 @@ import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
 import { createApp, stopProcess } from '../ui/server.mjs';
 
 const fixture = (name, file) => readFileSync(new URL(`../fixtures/${name}/${file}`, import.meta.url), 'utf8');
@@ -345,6 +346,17 @@ test('a video that was read without finding a battle says which screen it was re
   writeFileSync(join(dir, 'session.json'), JSON.stringify({ id: 'quiet', title: 'quiet', source: { kind: 'video', name: 'quiet.mp4', profile: 'broadcast-en' }, created: new Date().toISOString() }));
   const named = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
   assert.match(named.hint, /read as 16:9 \(Switch\), Broadcast, English, as asked/);
+  // With text read, "no text" would be wrong. The turn logs are what the parser makes of these readings.
+  const line = (t, regions, choose = false) => JSON.stringify({ t, frame: `s${t}`, i: t, choose, regions: Object.fromEntries(Object.entries(regions).map(([k, v]) => [k, [{ text: v, conf: 0.98, x: 0.1, y: 0.4 }]])) });
+  const hintFor = async (...rows) => {
+    writeFileSync(join(dir, 'ocr.jsonl'), `${['{"profile":"broadcast-en"}', ...rows].join('\n')}\n`);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../parse.mjs', import.meta.url)), join(dir, 'ocr.jsonl'), join(dir, 'turn-log.jsonl')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet').hint;
+  };
+  const leads = [line(1, { msg: 'Alex sent out Garchomp and Whimsicott!' }), line(5, { msg: 'Sam sent out Incineroar and Rillaboom!' }), line(9, { msg: 'Garchomp used Protect!' })];
+  assert.match(await hintFor(...leads), /^Text was read, but no move-choice screen was found\. .*as asked\./);
+  assert.match(await hintFor(line(1, { msg: 'Password' }), line(3, {}, true), line(4, {}, true)), /^A move-choice screen was found, but no battle could be read from it\./);
   await fetch(`${base}/api/logs/quiet`, { method: 'DELETE' });
   // A log with a battle in it has no hint.
   const made = await (await post('/api/import/file?name=fine.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();

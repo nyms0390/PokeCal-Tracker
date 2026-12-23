@@ -85,6 +85,12 @@ export function createSessions(sessionsDir) {
         try { return JSON.parse(buf.toString('utf8', 0, readSync(fd, buf, 0, buf.length, 0)).split('\n', 1)[0]).profile ?? null; } finally { closeSync(fd); }
       } catch { return null; }
     },
+    // What the reader found: text in the message box, a move-choice screen.
+    found(id) {
+      let ocr = '';
+      try { ocr = readFileSync(file(id, 'ocr.jsonl'), 'utf8'); } catch { /* nothing was read */ }
+      return { text: ocr.includes('"msg":[{'), choose: ocr.includes('"choose":true') };
+    },
     // Names the turn log's exact content, so a page can say which version it is correcting.
     rev: (id) => createHash('sha256').update(readFileSync(file(id, 'turn-log.jsonl'))).digest('hex').slice(0, 16),
 

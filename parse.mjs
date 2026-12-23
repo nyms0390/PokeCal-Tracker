@@ -32,11 +32,16 @@ const cjkCount = (s) => (s.match(CJK) ?? []).length;
 const letters = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
 const lines = (f, region) => f.regions[region] ?? [];
 // The "/" or "%" is often misread, as a digit or a letter, or lost: then two digits with at most one letter are HP.
-const readsAsHp = (text) => /\d\s*[/%]/.test(text) || ((text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1);
-// The choose frames of screens with HP read on their plates; a menu taken for the choose screen has none.
+const readsAsHp = (text) => (text.match(/\d/g) ?? []).length >= 2 && (text.match(/\p{L}/gu) ?? []).length <= 1;
+// The choose frames of screens whose plates show a battle: HP with its "/" or "%", or without it beside a Pokémon's
+// name or icon, or an own HP that is a full one. A menu taken for the choose screen rarely has any of these, though a
+// number can stand where the HP would.
 const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
-function framesWithHp(chooseFrames) {
-  const read = chooseFrames.filter((f) => Object.keys(f.regions).some((k) => k.endsWith('_hp') && lines(f, k).some((l) => readsAsHp(l.text)))).map((f) => f.t);
+function framesWithPlates(chooseFrames) {
+  const some = (f, isHp, fits) => Object.keys(f.regions).some((k) => /^(you|opp)_/.test(k) && k.endsWith('_hp') === isHp && lines(f, k).some((l) => fits(l.text)));
+  const shown = (f) => some(f, true, (t) => /\d\s*[/%]/.test(t)) || some(f, true, (t) => /^(\d{3})\D?\d?\1$/.test(t))
+    || (some(f, true, readsAsHp) && (Object.keys(f.icons ?? {}).some((k) => /^(you|opp)_/.test(k)) || some(f, false, (t) => match(lex.pokemon, t))));
+  const read = chooseFrames.filter(shown).map((f) => f.t);
   return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
 }
 const text = (f, region) => lines(f, region).map((l) => l.text).join('');
@@ -308,15 +313,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   {
     // Turn 1 comes after the leads are sent out: a choose-like screen before that (team select) isn't a turn.
     const sendOut = sentences.find((s) => /派出了/.test(s.text) || TEMPLATES.some((tp) => ['leads', 'sendout-you', 'sendout-opp'].includes(tp.kind) && tp.re.test(s.text)));
-    // With no battle text read before it, a screen counts only once HP is read on its plates: a capture is usually
+    // With no battle text read before it, a screen counts only once its plates are read: a capture is usually
     // started in the menus, and one of those can look like the choose screen too.
     const isBattle = (s) => TEMPLATES.some((tp) => tp.re.test(s.text) && tp.resolves);
     const firstBattle = Math.min(sendOut?.t ?? Infinity, sentences.find(isBattle)?.t ?? Infinity);
-    const withHp = new Set(framesWithHp(chooseFrames));
+    const withPlates = new Set(framesWithPlates(chooseFrames));
     let lastChoose = -Infinity;
     for (const f of chooseFrames) {
       if (!game?.partial && sendOut && f.t < sendOut.t) continue;
-      if (f.t < firstBattle && !withHp.has(f)) continue;
+      if (f.t < firstBattle && !withPlates.has(f)) continue;
       const msgsBetween = sentences.filter((s) => s.t > lastChoose && s.t < f.t && isBattle(s));
       if (!turns.length || msgsBetween.length) turns.push({ n: turns.length + 1, t: f.t, frames: [] });
       turns.at(-1).frames.push(f);
@@ -1337,10 +1342,10 @@ function splitGames(frames) {
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
-    // In the last game the choose screens after that message count too, once their HP is read: live, it is the game being played, and its
-    // newest turn would otherwise wait for the next message.
+    // In the last game the choose screens after that message count too, once their plates are read: live, it is the
+    // game being played, and its newest turn would otherwise wait for the next message.
     let last = lastMsg?.last ?? Infinity;
-    if (i === games.length - 1) for (const { t: c } of framesWithHp(frames.filter((f) => f.choose))) if (c > last && c - last < IDLE) last = c;
+    if (i === games.length - 1) for (const { t: c } of framesWithPlates(frames.filter((f) => f.choose))) if (c > last && c - last < IDLE) last = c;
     const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
     if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });

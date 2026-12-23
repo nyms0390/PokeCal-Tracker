@@ -89,6 +89,13 @@ test('live, a turn is there as soon as its choose screen is, not only after the 
   // Without HP on its plates it may be a menu after a battle whose result line was missed.
   const menu = [0, 0.25, 0.5].map((d) => choose(40 + d, EMPTY));
   assert.deepEqual(turns(parse([...start, ...menu])), [17]);
+  // Nicknames name no Pokémon: then the plate's icon does, or an own HP that reads as a full one.
+  const nicknamed = (more, frame = {}) => [0, 0.25, 0.5].map((d) => ({ ...choose(40 + d, { ...EMPTY, opp_left: '阿寶', you_left: '小花', opp_left_hp: '100', ...more }), ...frame }));
+  assert.deepEqual(turns(parse([...start, ...nicknamed({ you_left_hp: '1777177' })])), [17, 40]);
+  assert.deepEqual(turns(parse([...start, ...nicknamed({}, { icons: { opp_left: { species: 'Garchomp', score: 0.9, margin: 0.2 } } })])), [17, 40]);
+  // Nor is a menu whose numbers stand where the HP would.
+  const numbers = [0, 0.25, 0.5].map((d) => choose(40 + d, { ...EMPTY, opp_right_hp: '12', you_left_hp: '49,400' }));
+  assert.deepEqual(turns(parse([...start, ...numbers])), [17]);
   // A screen a minute or more after the last sign of the battle isn't part of it.
   assert.deepEqual(turns(parse([...start, ...at(95)])), [17]);
 });
