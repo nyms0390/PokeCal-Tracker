@@ -133,11 +133,16 @@ test('your own team menu, open before any battle, tells the box and the screen',
     const [ax, ay, aw] = P.teamScreen, s = box[2] / P.refW, k = (aw * s) / 1280;
     const menu = ([x, y, w, h], colour) => paint(f, [box[0] + ax * s + x * k, box[1] + ay * s + y * k, w * k, h * k], colour);
     menu(TEAM_SCREEN.tabs.ability, [184, 233, 15]); menu(TEAM_SCREEN.tabs.status, [150, 161, 225]);
-    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x, y, 500, 128], [131, 119, 188]);
-    // Started as a broadcast, the menu shows it is the player's own screen.
-    const { found } = await locate({ rec, profiles, frame: f, first: 'broadcast-en' });
-    assert.equal(found?.profile, name);
-    assert.ok(off(found.box, box) < 0.01, `${name}: ${found.box} for ${box}`);
+    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x - 2, y - 2, 497, 126], [131, 119, 188]);
+    // Started as a broadcast, the menu shows it is the player's own screen. The box in use, 1% off, still shows the
+    // menu's colours, and the middle of the iPad's screen is the Switch's menu: the right box wins over both.
+    const low = [box[0], box[1] - Math.round(box[3] * 0.008), box[2], box[3]], middle = [box[0], Math.round(box[1] + ay * s), box[2], Math.round((box[2] * 9) / 16)];
+    for (const [also, first] of [[[], 'broadcast-en'], [[low], name], [[middle], 'player-zh']]) {
+      const { found } = await locate({ rec, profiles, frame: f, also, first });
+      assert.equal(found?.profile, name);
+      assert.ok(found.menu);
+      assert.ok(off(found.box, box) < 0.004, `${name}, ${also}: ${found.box} for ${box}`);
+    }
   }
 });
 

@@ -28,6 +28,8 @@ export const TEAM_SCREEN = {
   value: [[136, 44], [372, 44]], sp: [[206, 40], [436, 44]], arrow: [[88, 26], [324, 26]],
   // A plain patch of each card's body, left of the item icon.
   body: [8, 100, 16, 16],
+  // Straight parts of a card's border, from its origin: [x, y, length, 'v' or 'h'].
+  border: [[-2, 60, 50, 'v'], [495, 20, 60, 'v'], [330, -2, 140, 'h'], [30, 124, 400, 'h']],
 };
 // Between the two captures' colours: lime 174,231,0 and lavender 146,160,230 on the Switch stills, 193,235,30 and
 // 154,163,221 in the iPad recording, which is paler throughout.
@@ -71,6 +73,17 @@ export function teamTab(f) {
   // The card bodies are blue-violet: blue well above red and green (by 49 and 60 at least in the iPad recording).
   const shown = cards().every((o) => { const [r, g, b] = meanColour(f, at(o, TEAM_SCREEN.body)); return b > 150 && b - r > 35 && b - g > 35; });
   return shown ? tab : null;
+}
+
+// How well the six cards' borders stand where they should: the mean colour step across them. teamTab's patches still
+// match a few percent off, where the text no longer reads; this drops to less than half within 4 px of 1280.
+export function menuFit(f) {
+  let sum = 0, n = 0;
+  for (const o of cards()) for (const [x, y, len, dir] of TEAM_SCREEN.border) for (const e of [-1, 0, 1]) {
+    const side = (d) => meanColour(f, at(o, dir === 'v' ? [x + e + d, y, 2, len] : [x, y + e + d, len, 2]));
+    sum += dist(side(-2), side(0)); n++;
+  }
+  return sum / n;
 }
 
 // One line of text in a box: the widest band of ink in it (a two-glyph name read in a wide box loses a glyph). The

@@ -144,17 +144,22 @@ test('a capture started as the wrong screen goes on as another one: a new reader
 });
 
 test('a capture with turns goes on as it is when its own screen was read in its pictures; else it is switched and the old log set aside', async () => {
-  // The app's finder, standing in: every picture reads as the broadcast.
-  const locator = { locate: async () => ({ found: { area: { x: 0, y: 0, w: 1, h: 1 }, profile: 'broadcast-en' }, guess: null }), close() {} };
+  // The app's finder, standing in: a picture shows the iPad's team menu at first, then every one reads as the broadcast.
+  const area = { x: 0, y: 0, w: 1, h: 1 };
+  let found = { area, profile: 'ipad-zh', menu: true };
+  const locator = { locate: async () => ({ found, guess: null }), close() {} };
   const a = await app(null, { locator });
   const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
   const look = (id) => fetch(`${a.base}/api/locate?log=${id}`, { method: 'POST', body: picture('x') });
   const turns = (id, folder = '') => { try { return /"type":"turn"/.test(readFileSync(join(a.dir, id, folder, 'turn-log.jsonl'), 'utf8')); } catch { return false; } };
   try {
-    // Started as the iPad by mistake: turns of noise, and no look ever read the picture as the iPad.
+    // Started as the iPad by mistake: turns of noise, and no look ever read a battle as the iPad: its team menu alone is no
+    // reason to keep them.
     const { id } = await a.start('ipad-zh');
     const share = setInterval(() => a.frame(id, picture('x')), 50);
     await until('the first turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    for (let n = 0; n < 2; n++) assert.equal((await look(id)).status, 200);
+    found = { area, profile: 'broadcast-en' };
     assert.equal((await look(id)).status, 200);
     const res = await screen(id, 'broadcast-en');
     assert.equal(res.status, 200);

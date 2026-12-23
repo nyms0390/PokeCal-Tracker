@@ -8,7 +8,7 @@
 // Until one of these shows there is nothing to read, and locate() gives its best guess from the lines.
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
-import { teamArea, teamTab } from './team-screen.mjs';
+import { menuFit, teamArea, teamTab } from './team-screen.mjs';
 
 const LOOK_WIDTH = 960; // lines are looked for on a picture this wide
 const STEP = 5; // two neighbours this far apart in brightness lie on different sides of a line
@@ -145,13 +145,14 @@ function cut(frame, [bx, by, bw, bh], P, box) {
   return { data, width: w, height: h };
 }
 
+const inBox = (frame, [cx, cy, cw, ch]) => ({ ...frame, cx, cy, cw, ch });
+
 // What profile `P` reads in `box`: 2 points for the choose screen's word, 1 for each HP in its place and form, half a
 // point for each name in the profile's script. -> { points, label, hp, names, sure }
-// Your own team menu, where the profile has it, counts as the choose screen's word and two HP; `hp` stays 0, so a box
-// that reads HP is always taken over one that shows the menu.
+// Your own team menu, where the profile has it, is enough too (`menu`); locate() takes its box by other rules.
 // The HP is read first, and the rest only where two of them stand: most candidates end there.
 export async function reads(rec, P, frame, box) {
-  if (P.teamScreen && teamTab(teamArea(P, { ...frame, cx: box[0], cy: box[1], cw: box[2], ch: box[3] }))) return { points: 4, label: false, hp: 0, names: 0, sure: true };
+  if (P.teamScreen && teamTab(teamArea(P, inBox(frame, box)))) return { points: 4, label: false, hp: 0, names: 0, sure: true, menu: true };
   const lines = (name, b) => { const g = cut(frame, b, P, box); return regionLines({ singleLine: P.singleLine }, g, name, [0, 0, g.width, g.height]); };
   const read = async (jobs) => {
     const all = jobs.flatMap(([, ls]) => ls);
@@ -180,7 +181,7 @@ export async function reads(rec, P, frame, box) {
 
 // The game in `frame`: which box and which of `profiles` read. `also`: boxes to try besides the ones found (the box in
 // use, one set by hand), `first`: the name of the profile to prefer among equals.
-// -> { found: { box, profile, points } | null, guess: { box, ratio } | null }
+// -> { found: { box, profile, points, menu? } | null, guess: { box, ratio } | null }
 // `found` is what could be read; `guess` is the likeliest rectangle by its lines alone, for when nothing can.
 export async function locate({ rec, profiles, frame, also = [], first = null, limit = 6 }) {
   const ratios = [...new Set(profiles.map((p) => p.aspect))];
@@ -201,9 +202,11 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   // The likeliest by its lines stays unless another reads clearly more, or more of the HP: a border just inside the game's edge reads
   // as well as the game, give or take a name.
   let best = null;
+  const menus = [];
   for (const c of tries) {
     for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
       const r = await reads(rec, P, frame, c.box);
+      if (r.menu) { menus.push({ ...c, P, points: r.points }); continue; }
       if (r.sure && (!best || r.points > best.points + 1 || r.hp > best.hp)) best = { box: c.box, profile: P.name, points: r.points, hp: r.hp };
       if (r.hp >= 4) break; // no other screen has its HP in these four places
     }
@@ -212,7 +215,43 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
     if (best?.hp >= 4) break;
   }
   if (best) delete best.hp;
+  else best = menuBox(menus, frame);
   return { found: best, guess };
+}
+
+// The team menu says which screen it is, but its box only roughly: its colours still match in a box a few percent off,
+// where its text no longer reads. So the likeliest box of each shape is moved until the cards' borders fit, which also
+// finds a box no line gives (a window whose own border is a few pixels wide). And the iPad's menu is the Switch's in
+// the middle of a taller screen, where both fit alike: then the taller box is the game.
+const FITS_ALIKE = 0.9;
+function menuBox(menus, frame) {
+  if (!menus.length) return null;
+  const fit = (m, box) => menuFit(teamArea(m.P, inBox(frame, box)));
+  const settled = [...new Set(menus.map((m) => m.P))].map((P) => {
+    const m = menus.filter((c) => c.P === P).map((c) => ({ ...c, fit: fit(c, c.box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
+    return { ...m, ...snap(m, (box) => fit(m, box), frame) };
+  });
+  const best = Math.max(...settled.map((m) => m.fit));
+  const { box, P, points } = settled.filter((m) => m.fit >= best * FITS_ALIKE).sort((a, b) => a.ratio - b.ratio)[0];
+  return { box, profile: P.name, points, menu: true };
+}
+// The box near `start` that fits best: moved up and down, then sideways, then made wider or narrower about its middle,
+// each within 2% of its width, twice over. It stays in the picture and keeps its shape.
+function snap(start, fit, { width, height }) {
+  let best = { box: start.box, fit: start.fit };
+  const reach = Math.round(start.box[2] * 0.02);
+  const moves = [(b, d) => [b[0], b[1] + d, b[2], b[3]], (b, d) => [b[0] + d, b[1], b[2], b[3]],
+    ([x, y, w, h], d) => { const nw = w + d, nh = Math.round(nw / start.ratio); return [x - Math.round(d / 2), y - Math.round((nh - h) / 2), nw, nh]; }];
+  for (let round = 0; round < 2; round++) for (const move of moves) {
+    const from = best.box;
+    for (let d = -reach; d <= reach; d++) {
+      const box = move(from, d);
+      if (!d || box[0] < 0 || box[1] < 0 || box[0] + box[2] > width || box[1] + box[3] > height) continue;
+      const f = fit(box);
+      if (f > best.fit) best = { box, fit: f };
+    }
+  }
+  return best;
 }
 
 // The whole picture as the game, when it has nearly one of the shapes.

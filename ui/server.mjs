@@ -229,7 +229,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const answer = await locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
     // Which screens the pictures of a running capture were read as (readAs, below).
     const log = url.searchParams.get('log');
-    if (log && answer.found && jobs.feed(log)) {
+    // The team menu is no reason to keep a log: it shows before a battle, and its turns are what is weighed.
+    if (log && answer.found && !answer.found.menu && jobs.feed(log)) {
       for (const id of readIn.keys()) if (!jobs.feed(id)) readIn.delete(id); // captures that ended
       const times = readIn.get(log) ?? new Map();
       readIn.set(log, times.set(answer.found.profile, (times.get(answer.found.profile) ?? 0) + 1));
