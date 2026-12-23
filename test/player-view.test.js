@@ -7,9 +7,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadProfile } from '../reader/gates.mjs';
+import { loadProfile, Sampler } from '../reader/gates.mjs';
 import { splitLines } from '../reader/lines.mjs';
-import { oncePerLine, readsAsPlateHp } from '../reader/read.mjs';
+import { oncePerLine, readRegion, readsAsPlateHp } from '../reader/read.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const line = (text) => [{ text, conf: 1, x: 0, y: 0 }];
@@ -25,6 +25,7 @@ function battle(leads = '上吧！皮可西和丹丹漢堡！') {
       add(t, true, regions); add(t + 0.25, true, regions);
     },
     icon(t, slot, species) { add(t, false, {}); Object.assign(rows.at(-1), { icons: { [slot]: { species, shiny: false, score: 0.9, margin: 0.2 } } }); },
+    raw(t, regions) { add(t, false, regions); },
     say(t, msg) { add(t, false, { msg: line(msg) }); },
     plate(t, slot, name, ...hps) { hps.forEach((hp, i) => add(t + i / 4, false, { [slot]: line(name), [`${slot}_hp`]: line(hp) })); },
     log() {
@@ -320,6 +321,158 @@ test('a foe a spread move missed has no HP entry', () => {
 // ---------- reader ----------
 test('both player views read HP during a turn', () => {
   for (const name of ['ipad-zh', 'player-zh']) assert.equal(loadProfile(`${root}profiles/${name}.json`).hpDuringTurn, true, name);
+});
+
+test('a switch whose send-out was misread is taken from the next choose screen, before the turn\'s hits', () => {
+  const b = opening();
+  b.say(18, '皮可西，回來！');
+  b.say(20, '上吧！巨怪'); // as read live: a glyph and the ！ lost
+  b.say(30, '對手的烈咬陸鯊使出了地震！');
+  b.say(34, '對巨沼怪效果絕佳！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  const log = b.log();
+  assert.deepEqual(of(log, 'switch').map((e) => [e.t, e.slot, e.out, e.in, e.src]), [[18.01, 'left', 'Clefable', 'Swampert', 'inferred']]);
+  assert.equal(of(log, 'hp').find((e) => e.species === 'Swampert').slot, 'left');
+});
+
+test('a Pokémon called back is not replaced twice, nor by one that came in after a faint', () => {
+  const read = opening();
+  read.say(18, '皮可西，回來！'); read.say(20, '上吧！巨沼怪！');
+  read.say(30, '對手的烈咬陸鯊使出了地震！');
+  read.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  assert.equal(of(read.log(), 'switch').length, 1);
+  const fainted = opening();
+  fainted.say(18, '皮可西，回來！');
+  fainted.say(30, '對手的烈咬陸鯊使出了地震！'); fainted.say(34, '巨沼怪倒下了！'); fainted.say(38, '上吧！賽富豪！');
+  fainted.choose(44, { ...START, you_left: ['賽富豪', '164/164'] });
+  assert.equal(of(fainted.log(), 'switch').some((e) => e.src === 'inferred'), false);
+});
+
+test('a call-back and its send-out read in one frame are one switch', () => {
+  const b = opening();
+  b.raw(18, { msg: [{ text: '皮可西，回來！', conf: 1, x: 0, y: 0.3 }, { text: '上吧！巨沼怪！', conf: 1, x: 0, y: 0.7 }] });
+  b.say(30, '對手的烈咬陸鯊使出了地震！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['left', 'Clefable', 'Swampert', 'ocr']]);
+});
+
+test('no switch is made up where the place changed hands again before the next choose screen', () => {
+  const inferred = (...msgs) => {
+    const b = opening();
+    b.say(18, '皮可西，回來！');
+    msgs.forEach((m, i) => b.say(24 + 3 * i, m));
+    b.choose(40, { ...START, you_left: ['賽富豪', '164/164'] });
+    return of(b.log(), 'switch').filter((e) => e.src === 'inferred').length;
+  };
+  assert.equal(inferred('賽富豪使出了力量寶石！'), 1);
+  assert.equal(inferred('對手的烈咬陸鯊使出了龍尾！', '賽富豪被拖出來戰鬥了！'), 0);
+  assert.equal(inferred('巨沼怪使出了快速折返！', '巨沼怪要回到小明的身邊了！'), 0);
+});
+
+test('a misread send-out is told from the one for a partner that fainted in the same turn', () => {
+  const b = opening();
+  b.say(18, '皮可西，回來！');
+  b.say(30, '熾焰咆哮虎倒下了！'); b.say(34, '上吧！賽富豪！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '207/207'], you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.in, e.src]), [['left', 'Swampert', 'inferred'], ['right', 'Gholdengo', 'ocr']]);
+});
+
+test('a pivot whose send-out was misread is one switch too', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了拋下狠話！'); b.say(22, '熾焰咆哮虎要回到小明的身邊了！');
+  b.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
+});
+
+test('a match keeps its team select when the result line before it was missed', () => {
+  const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
+  const b = opening();
+  b.say(20, '皮可西使出了月亮之力！');
+  b.raw(110, { preview_name: line('躺豆人'), preview_own: team.map((text, i) => ({ text, conf: 1, x: 0, y: i / 12 })) });
+  b.say(150, '小明派出了風妖精和烈咬陸鯊！'); b.say(153, '上吧！賽富豪和路卡利歐！');
+  b.choose(160, { ...START, you_left: ['賽富豪', '164/164'], you_right: ['路卡利歐', '148/148'] });
+  const games = of(b.log(), 'match');
+  assert.equal(games.length, 2);
+  assert.match(games[1].yourTeam, /Gholdengo @ Choice Scarf/);
+  assert.equal(games[1].players.you, '躺豆人');
+});
+
+test('a send-out in the last turn replaces the one of the two that does not move after it', () => {
+  const b = opening();
+  b.say(20, '上吧！巨沼怪！');
+  b.say(24, '皮可西使出了月亮之力！');
+  b.say(30, '有一方選擇了投降。');
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.conf]), [['right', 'Incineroar', 'Swampert', 'unsure']]);
+});
+
+test('a 0% plate misread for one sample is no change of HP', () => {
+  const b = opening();
+  b.say(20, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.plate(22, 'opp_left', '風妖精', '100%', '40%', '0%', '0%', '0%');
+  b.plate(26, 'opp_left', '風妖精', '10%', '0%', '0%');
+  b.say(27.5, '對手的風妖精倒下了！');
+  assert.deepEqual(hps(b.log(), 'Whimsicott'), [[100, 0, 'move']]);
+});
+
+test('stream chat over the name box is not the player\'s name', () => {
+  const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
+  const match = (name) => {
+    const b = opening();
+    b.raw(0, { preview_name: line(name), preview_own: team.map((text, i) => ({ text, conf: 1, x: 0, y: i / 12 })) });
+    return of(b.log(), 'match')[0];
+  };
+  assert.equal(match('看到你還是那度樂觀我就感到欣慰').players.you, null);
+  assert.equal(match('躺豆人').players.you, '躺豆人');
+  assert.match(match('躺豆人').yourTeam, /Garchomp @ Garchompite Z[^]*Primarina @ Leftovers[^]*Indeedee(?:-F)? @ Rocky Helmet/);
+});
+
+// ---------- reader ----------
+test('every match of a capture has its team select read, not only the first', () => {
+  for (const name of ['player-zh', 'ipad-zh']) {
+    const P = loadProfile(`${root}profiles/${name}.json`), s = new Sampler(P);
+    const f = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
+    let t = 0;
+    const read = (seen = false) => Array.from({ length: 4 }, () => s.next(f, t += 0.25, seen).jobs.map((j) => j[0])).flat().filter((r) => r.startsWith('preview'));
+    assert.deepEqual(read(), ['preview_name'], name);
+    s.previewNameSeen = true;
+    assert.deepEqual(read(), ['preview_own'], name);
+    read(true); // the battle's choose screen
+    assert.deepEqual(read(), [], name);
+    // Battle lines, one with the button's last word in it, and what is no result line to the parser either.
+    for (const text of ['對手的烈咬陸鯊倒下了！', '大掃除完畢！', '皮可西打敗了對手的風妖精！', '打敗了']) {
+      s.sawMessage([text]);
+      assert.deepEqual(read(), [], `${name} ${text}`);
+    }
+    for (const over of [['成功戰勝了', '訓練家！'], ['打敗了！'], ['輸給了小明！'], ['敗給了小明！'], ['0', '有一方選擇了投降。']]) {
+      s.sawMessage(over);
+      assert.deepEqual(read(), ['preview_name'], `${name} ${over}`);
+      read(true);
+    }
+  }
+});
+
+test('the team select button is enough to look for your team: the name can be covered, the result line missed', () => {
+  const P = loadProfile(`${root}profiles/player-zh.json`), s = new Sampler(P);
+  const f = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
+  let t = 0;
+  const read = (seen = false) => Array.from({ length: 4 }, () => s.next(f, t += 0.25, seen).jobs.map((j) => j[0])).flat().filter((r) => r.startsWith('preview'));
+  read(true);
+  s.sawMessage(['4/4', '選摆完畢']);
+  assert.deepEqual(read().sort(), ['preview_name', 'preview_own']);
+  s.sawMessage(['選擇完畢']); // still up: nothing new to read
+  assert.deepEqual(read(), []);
+});
+
+test('your team list is cut at the places of its six names and items', async () => {
+  const P = loadProfile(`${root}profiles/player-zh.json`);
+  const f = { data: new Uint8Array(1280 * 720 * 3).fill(20), width: 1280, height: 720 };
+  const cut = [];
+  const rec = { read: async (ls) => ls.map((l) => { cut.push(l.box); return { text: `行${cut.length}`, conf: 0.9 }; }) };
+  const { lines } = await readRegion(rec, P, f, 'preview_own', P.previewOwn);
+  assert.deepEqual(lines.map((l) => l.text), Array.from({ length: 12 }, (_, i) => `行${i + 1}`));
+  // Measured on a frame of the session of 2026-12-23, 23:08: middles of the first and last card's lines.
+  for (const [i, y] of [[0, 126], [1, 156], [10, 546], [11, 577]]) assert.ok(cut[i][1] < y - 8 && cut[i][1] + cut[i][3] > y + 8, `line ${i}: ${cut[i]}`);
+  assert.deepEqual(lines.map((l) => l.y), lines.map((l) => l.y).toSorted((a, b) => a - b));
 });
 
 test('HP on a plate is told from scenery: a percentage, or points of a maximum', () => {

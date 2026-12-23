@@ -8,10 +8,11 @@
 //   - HP during a turn (profiles with "hpDuringTurn"): a plate that shows up between choose screens is read while its
 //     number moves and twice more once it stands still, so parse.mjs can tell a settled value from a passing one.
 //   - win screen (profiles with "result"): the WIN! box, on samples with its red ground and white letters.
-//   - team preview: grayscale thumbnail gate, only before the first choose screen.
+//   - team preview: grayscale thumbnail gate, only before a game's first choose screen (sawMessage says a game is over).
 // Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy, cw, ch).
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { endsGame } from '../templates.mjs';
 
 export const PLATE_NAMES = new Set(['opp_left', 'opp_right', 'you_left', 'you_right']);
 
@@ -29,7 +30,8 @@ export function loadProfile(path) {
     language: j.language, ownHp: j.ownHp ?? 'hp', msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
     chooseLabel: ch.label ?? null, chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
-    previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
+    previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, previewRows: j.preview?.rows ?? null,
+    previewDone: j.preview?.done ? new RegExp(j.preview.done) : null, plates,
     icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {}, sheet: Boolean(j.sheet), hpDuringTurn: Boolean(j.hpDuringTurn), result: j.result ?? null, teamScreen: j.teamScreen ?? null,
   };
 }
@@ -185,8 +187,18 @@ export class Sampler {
     this.thumbs = {};
     this.thumbBoxes = P.previewName && P.previewOwn ? [['preview_name', P.previewName], ['preview_own', P.previewOwn]] : [];
     this.chooseRun = 0; this.runReads = 0; this.lastPlateT = -Infinity; this.chooseSamples = 0;
-    this.previewNameSeen = false;
+    this.previewNameSeen = false; this.selectSeen = false;
     this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
+  }
+
+  // The lines the message box read. A capture runs over many games: a result line, or the team select screen's own
+  // button (`preview.done`, it stands in the message box), means the next team preview is to be looked for. The button
+  // also stands in for the player's name, which a video's overlay can cover.
+  sawMessage(lines) {
+    if (!this.thumbBoxes.length) return;
+    const select = !!this.P.previewDone && lines.some((l) => this.P.previewDone.test(l.trim()));
+    if ((select && !this.selectSeen) || endsGame(lines)) { this.chooseSamples = 0; this.thumbs = {}; this.previewNameSeen = false; }
+    this.selectSeen = select;
   }
 
   // `labelSeen`: for a profile whose choose screen has a label to read (chooseLabel in read.mjs), whether it was there.
@@ -216,7 +228,7 @@ export class Sampler {
         s.prev = th;
         const changed = !s.last || meanAbs(th, s.last) > 6;
         let want = s.stable >= this.stableSamples && changed;
-        if (name === 'preview_own') want = want && this.previewNameSeen;
+        if (name === 'preview_own') want = want && (this.previewNameSeen || this.selectSeen);
         if (want) { s.last = th; jobs.push([name, rect(P, f, b), false]); }
         this.thumbs[name] = s;
       }

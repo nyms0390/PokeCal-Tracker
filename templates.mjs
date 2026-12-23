@@ -304,3 +304,12 @@ export const STAT_AMOUNTS = [
 ];
 export const TERRAIN_MESSAGES = TEMPLATES.filter((t) => t.kind === 'terrain');
 export const WEATHER_MESSAGES = TEMPLATES.filter((t) => t.kind === 'weather');
+
+// The lines that end a game, in both languages.
+export const END_KINDS = ['win', 'lose', 'lost', 'forfeit'];
+// Whether the lines of the message box, as read, are one of them (zh-TW; the English profiles show no team preview, so
+// their reader does not ask). A line with fewer than two Chinese characters or three letters is scenery beside the text.
+export function endsGame(lines) {
+  const text = lines.map((l) => l.replace(/\s+/g, '')).filter((l) => /[㐀-鿿].*[㐀-鿿]|[A-Za-z]{3}/.test(l)).join('');
+  return END_KINDS.includes(TEMPLATES.find((tp) => tp.re.test(text))?.kind);
+}

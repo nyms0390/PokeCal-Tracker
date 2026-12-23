@@ -21,6 +21,7 @@ const allFrames = rows.filter((r) => r.regions);
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');
 const profile = JSON.parse(readFileSync(profileArg.endsWith('.json') ? profileArg : new URL(`./profiles/${profileArg}.json`, import.meta.url), 'utf8'));
 const EN = profile.language === 'en';
+const { END_KINDS } = zh;
 const { TEMPLATES, STAT_NAMES, STAT_AMOUNTS } = EN ? en : zh;
 const bannerRegions = (profile.banners ?? [{ name: 'ability' }]).map((b) => b.name);
 // Own HP as cur/max (iPad, own side) or % (broadcast: both sides).
@@ -101,6 +102,8 @@ const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護�
 const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
+// A player's name has at most this many letters: longer text in the name box is a video's overlay (stream chat).
+const NAME_MAX = 12;
 const GENERIC_PLAYER = /^(?:訓練家|對手|寶可夢訓練家|Trainer|Opponent)$/;
 // Catalog move data (target type, category) by English name.
 const MOVE_DATA = new Map(lex.moves.entries.map((m) => [m.name, m]));
@@ -271,7 +274,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     const last = pf.at(-1);
     if (last) {
-      preview.players.you = mode(pf.map((f) => text(f, 'preview_name').trim()).filter(Boolean));
+      preview.players.you = mode(pf.map((f) => text(f, 'preview_name').trim()).filter((n) => n && [...n].length <= NAME_MAX));
       preview.t = pf[0].t;
     }
   }
@@ -727,6 +730,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const side = tp.kind === 'withdraw-opp' ? 'opp' : 'you';
           const sp = species(side, g.who);
           if (sp) pendingOut[side] = { species: sp.name, slot: slotOf(side, sp.name), conf: sp.conf };
+          const missed = sp && missedSendOut(side, s);
+          if (missed) {
+            emit({ ...base, t: +(s.t + 0.01).toFixed(2), src: 'inferred', type: 'switch', conf: 'likely', side, slot: missed.slot, out: curName(side, sp.name), in: curName(side, missed.species) });
+            board[side][missed.slot] = missed.species;
+            delete stages[`${side}:${missed.species}`];
+            pendingOut[side] = null;
+            lastSwitchIn = { side, species: missed.species, t: s.t };
+          }
           break;
         }
         case 'sendout-you':
@@ -738,7 +749,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const sp = tp.kind === 'drag-out' ? species(side, nameSide(g.who).name) : sentOut(side, g.who);
           if (!sp) break;
           if (!known[side].includes(sp.name)) known[side].push(sp.name);
-          const out = pendingOut[side];
+          const out = pendingOut[side] ?? replaced(side, sp.name, s);
           let slot = out?.slot ?? lastFainted[side].shift() ?? null;
           if (!slot && !out) slot = inferFaint(side, sp.name, s);
           if (!slot && !Object.keys(board[side]).length) break; // leads, before the first choose screen
@@ -1182,6 +1193,46 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     emit(e);
   }
 
+  // A Pokémon was called back and the line that names the next one was not read: whoever stands in its place on the next
+  // choose screen came in for it, unless the place changed hands again before that.
+  function missedSendOut(side, s) {
+    const slot = pendingOut[side].slot, next = turns.find((tu) => tu.t > s.t);
+    if (!slot || !next) return null;
+    next.snapshot ??= turnSnapshot(next);
+    const newcomer = next.snapshot.active[side][slot]?.species;
+    if (!newcomer || Object.values(board[side]).includes(newcomer)) return null;
+    const other = slot === 'left' ? 'right' : 'left', partner = board[side][other], beside = next.snapshot.active[side][other]?.species;
+    for (const x of sentences.slice(sentences.indexOf(s) + 1)) {
+      if (x.t >= next.t) break;
+      const tp = TEMPLATES.find((q) => q.re.test(x.text)), g = tp?.re.exec(x.text).groups;
+      // A send-out that was read is this one's, unless it names who came in beside it.
+      const came = tp?.kind === `sendout-${side}` && sentOut(side, g.who)?.name;
+      if (came && came !== beside) return null;
+      // The place changed hands again: a faint, a pivot, a Pokémon dragged out, or a move by one that is not there later.
+      if (tp?.kind === 'return-you' && side === 'you') return null;
+      if (!['faint', 'drag-out', 'move'].includes(tp?.kind) || nameSide(g.who).side !== side) continue;
+      const by = tp.kind !== 'drag-out' && species(side, nameSide(g.who).name)?.name;
+      if (!by || !(by === partner || (tp.kind === 'move' && [newcomer, beside, board[side][slot]].includes(by)))) return null;
+    }
+    return { slot, species: newcomer };
+  }
+
+  // A send-out into a full side with no line before it, in a turn that no choose screen follows (the game ends): the one
+  // of the two that still moves stayed, so the other was called back.
+  function replaced(side, newcomer, s) {
+    const { left, right } = board[side];
+    if (!left || !right || [left, right].includes(newcomer) || turns.some((tu) => tu.t > s.t)) return null;
+    const moved = new Set();
+    for (const x of sentences.slice(sentences.indexOf(s) + 1)) {
+      const who = TEMPLATES.find((q) => q.kind === 'move' && q.re.test(x.text))?.re.exec(x.text).groups.who;
+      const m = who && nameSide(who);
+      if (m && m.side === side) moved.add(species(side, m.name)?.name);
+    }
+    if (moved.has(left) === moved.has(right)) return null;
+    const slot = moved.has(left) ? 'right' : 'left';
+    return { species: board[side][slot], slot, conf: 'unsure' };
+  }
+
   // A send-out with no "come back" line and no faint message to free a slot: the faint line was missed.
   // The mon of this side that is gone from the next choose screen's plates fainted; the newcomer takes its slot.
   function inferFaint(side, newcomer, s) {
@@ -1257,6 +1308,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const lineNear = (up, t) => mine.some((e) => isHeal(e) === up && Math.abs(e.t - t) <= 4);
     for (const s of settled[k] ?? []) {
       if (s.t0 < t0 || s.t0 >= t1) continue;
+      if (v === 0 && s.v === 0) continue; // a plate at 0% misread for one sample as it goes away
       if (s.turn && !lineNear(s.v < s.path[0], s.t)) continue; // a misread digit turns round as well: the line decides
       const ups = s.path.map((x, i) => Math.sign((s.path[i + 1] ?? s.v) - x));
       const way = ups.length && ups.every((u) => u === ups[0]) ? ups[0] : 0;
@@ -1620,12 +1672,14 @@ function splitGames(frames) {
   const leadSide = (x) => (x.tp.re.exec(x.text).groups?.player !== undefined ? 'opp' : 'you');
   const faintSide = (x) => (/^(?:[Tt]he opposing |對手的)/.test(x.tp.re.exec(x.text).groups?.who ?? '') ? 'opp' : 'you');
   const leads = sentences.filter((x) => is(x, 'leads'));
-  const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit', 'result');
+  const isEnd = (x) => is(x, ...END_KINDS, 'result');
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
   const from = (prev, s) => {
-    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5;
+    // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
+    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
+    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : Math.min(select?.t ?? Infinity, s.t - 5);
     return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
   };
 
