@@ -24,6 +24,7 @@ function battle(leads = '上吧！皮可西和丹丹漢堡！') {
       const regions = Object.fromEntries(Object.entries(mons).flatMap(([slot, [name, hp]]) => [[slot, line(name)], [`${slot}_hp`, line(hp)]]));
       add(t, true, regions); add(t + 0.25, true, regions);
     },
+    icon(t, slot, species) { add(t, false, {}); Object.assign(rows.at(-1), { icons: { [slot]: { species, shiny: false, score: 0.9, margin: 0.2 } } }); },
     say(t, msg) { add(t, false, { msg: line(msg) }); },
     plate(t, slot, name, ...hps) { hps.forEach((hp, i) => add(t + i / 4, false, { [slot]: line(name), [`${slot}_hp`]: line(hp) })); },
     log() {
@@ -167,6 +168,59 @@ test('a nickname that ends in the name of a species is not taken for a title and
   b.choose(40, { ...START, opp_left: ['我愛噴火龍', '100%'] });
   b.say(50, '對手的我愛噴火龍使出了逆鱗！');
   assert.ok(!JSON.stringify(b.log()).includes('Charizard'));
+});
+
+test('a game whose leads were missed starts at its first choose screen, once the game before has ended', () => {
+  const next = { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: ['噴火龍', '100%'], opp_right: ['風妖精', '100%'] };
+  const two = (mons, end = true) => {
+    const b = opening();
+    b.say(20, '皮可西使出了月亮之力！');
+    if (end) { b.say(30, '有一方選擇了投降。'); b.say(32, '被對手打敗了！'); }
+    b.choose(150, mons);
+    b.say(160, '對手的噴火龍使出了守住！');
+    return of(b.log(), 'match').length;
+  };
+  assert.equal(two(next), 2);
+  assert.equal(two({ ...next, opp_left: ['噴火龍', '40%'] }), 1, 'a hurt Pokémon: not a first turn');
+  assert.equal(two(next, false), 1, 'no end before it');
+});
+
+test('the Mega Stone tells which of two Mega forms it is, and the icon does where that line was missed', () => {
+  const mega = (stone, icon) => {
+    const b = opening();
+    if (stone) b.say(20, `對手的噴火龍的${stone}和訓練家的全一環產生了反應！`);
+    b.say(25, '對手的噴火龍超級進化成了超級噴火龍！');
+    if (icon) for (const t of [26, 27, 28]) b.icon(t, 'opp_left', icon);
+    return of(b.log(), 'mega')[0].form;
+  };
+  assert.equal(mega('噴火龍進化石Y'), 'Charizard-Mega-Y');
+  assert.equal(mega('噴火龍進化石X'), 'Charizard-Mega-X');
+  assert.equal(mega(null, 'Charizard-Mega-Y'), 'Charizard-Mega-Y');
+  assert.equal(mega(null, null), 'Charizard-Mega');
+});
+
+test('a regional form, whose name is the same, is taken from its icon', () => {
+  const forms = (...icons) => {
+    const b = opening();
+    b.say(18, '皮可西，回來！');
+    b.say(20, '上吧！呆呆王！');
+    icons.forEach((ic, i) => b.icon(22 + i, 'you_left', ic));
+    b.say(30, '呆呆王使出了守住！');
+    return [of(b.log(), 'switch')[0].in, of(b.log(), 'move')[0].species];
+  };
+  assert.deepEqual(forms('Slowking-Galar', 'Slowking-Galar'), ['Slowking-Galar', 'Slowking-Galar']);
+  assert.deepEqual(forms('Slowking-Galar'), ['Slowking', 'Slowking']);
+  assert.deepEqual(forms('Slowking-Galar', 'Slowking-Galar', 'Slowking', 'Slowking', 'Slowking'), ['Slowking', 'Slowking']);
+});
+
+test('a foe a spread move missed has no HP entry', () => {
+  const b = opening();
+  b.say(20, '熾焰咆哮虎使出了熱風！');
+  b.say(22, '沒有擊中對手的烈咬陸鯊！');
+  b.choose(40, { ...START, opp_left: ['風妖精', '60%'] });
+  const log = b.log();
+  assert.deepEqual(hps(log, 'Garchomp'), []);
+  assert.deepEqual(hps(log, 'Whimsicott'), [[100, 60, 'move']]);
 });
 
 // ---------- reader ----------

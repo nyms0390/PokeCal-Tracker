@@ -73,9 +73,11 @@ export function match(tab, raw, { prefer = [] } = {}) {
   return { name: best.name, dist: best.dist, conf: best.dist === 0 ? 'sure' : best.dist === 1 ? 'likely' : 'unsure' };
 }
 
-export function megaForm(lex, species) {
-  const e = lex.allPokemon.find((p) => p.baseSpecies === species && /^Mega/.test(p.forme ?? ''));
-  return e?.name ?? `${species}-Mega`;
+// Its Mega Stone tells apart the forms of a species that has two (Lucarionite, Lucarionite Z).
+export function megaForm(lex, species, stone = null) {
+  const letter = stone?.match(/ ([XYZ])$/)?.[1];
+  const form = `${species}-Mega${letter ? `-${letter}` : ''}`;
+  return lex.allPokemon.some((p) => p.name === form) ? form : `${species}-Mega`;
 }
 
 // Whether `name` is one the parser writes for a real Pokémon: a catalog entry, a base species the catalog has only

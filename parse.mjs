@@ -504,6 +504,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const pendingOut = { you: null, opp: null };
   const base0 = (s) => s?.replace(/-Mega.*/, '') ?? null;
   const megaOf = {}; // "side:species" -> form
+  const stoneOf = {}; // "side:species" -> Mega Stone, from the line before the Mega Evolution
+  // With that line missed, the letter of the form the plate's icon shows most ("Lucario-Mega-Z" -> " Z").
+  const iconStone = (side, sp) => {
+    const form = iconForm(frames, side, sp, /-Mega/);
+    return form ? form.replace(/^.*-Mega-?/, ' ') : null;
+  };
   const curName = (side, sp) => megaOf[`${side}:${sp}`] ?? sp;
   let terrain = null;
   // Trick Room lasts five turns counting the one it was set in: the last turn it covers.
@@ -755,6 +761,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // The Y of a Mega Stone ("噴火龍進化石Y") is read as 丫, which is as near to X.
           const im = match(lex.items, g.item.replace(/丫$/, 'Y'));
           if (sp && im) {
+            if (tp.kind === 'mega-trigger') stoneOf[`${side}:${sp.name}`] = im.name;
             const key = `${side}:${sp.name}:${im.name}`;
             if (!seenItemReveal.has(key)) {
               seenItemReveal.add(key);
@@ -767,7 +774,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const { side, name } = nameSide(g.who);
           const sp = species(side, name);
           if (!sp) break;
-          const form = megaForm(lex, sp.name);
+          const form = megaForm(lex, sp.name, stoneOf[`${side}:${sp.name}`] ?? iconStone(side, sp.name));
           megaOf[`${side}:${sp.name}`] = form;
           emit({ ...base, type: 'mega', conf: conf(sp), side, slot: slotOf(side, sp.name), species: sp.name, form });
           break;
@@ -976,6 +983,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // The target of the last move, even though it took no damage.
           const m = monOf(g.who);
           addTarget(m.side, m.slot);
+          if (m.sp) protectedAt.push({ side: m.side, species: m.sp.name, t: s.t }); // no damage, as behind Protect
           break;
         }
         case 'item-endure':
@@ -1498,7 +1506,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       conf: preview.you.length === 6 ? 'likely' : 'unsure', raw: preview.you.map((p) => p.raw).join(' | ') });
   }
   if (forfeitAt && !ended) emit({ ...forfeitAt, type: 'end', conf: 'unsure', winner: null, forfeit: true });
-  fixForms(events);
+  fixForms(events, frames);
   events[0].players.you = playerNames.you ?? null;
   events[0].players.opp = playerNames.opp ?? null;
   const used = Object.fromEntries(Object.entries(usedNicknames).filter(([, t]) => Object.keys(t).length));
@@ -1510,7 +1518,21 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 // Forms share a zh-TW name (風速狗 is Arcanine and Arcanine-Hisui), so the name alone picks one. A move the picked
 // form can't learn but exactly one sibling form can (Head Smash) settles it: relabel that side's species everywhere.
 const moveId = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-function fixForms(events) {
+// The icon settles it before that: it shows the form itself.
+const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)/;
+// The form of a species that matches `which` and that the plates' icons of one side show on two samples or more, and
+// more often than any other look of that species that is not a Mega (for a Mega: than any other Mega).
+function iconForm(frames, side, species, which) {
+  const base = baseOf(species), count = new Map();
+  for (const f of frames) for (const slot of ['left', 'right']) {
+    const ic = f.icons?.[`${side}_${slot}`];
+    if (!ic?.species || ic.alike?.length || baseOf(ic.species) !== base) continue;
+    if (/-Mega/.test(ic.species) === (which.source === '-Mega')) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
+  }
+  const [best, next] = [...count].sort((a, b) => b[1] - a[1]);
+  return best && best[1] >= 2 && best[1] > (next?.[1] ?? 0) && which.test(best[0]) ? best[0] : null;
+}
+function fixForms(events, frames) {
   const byName = new Map(lex.allPokemon.map((p) => [p.name, p]));
   const used = new Map(); // "side|species" -> Set of move ids
   for (const e of events) if (e.type === 'move' && e.side && e.species) {
@@ -1519,17 +1541,26 @@ function fixForms(events) {
     used.get(k).add(moveId(e.move));
   }
   const rename = new Map(); // "side|species" -> form
+  const named = new Set(events.flatMap((e) => [...(e.side ? ['species', 'in', 'out'].map((f) => e[f] && `${e.side}|${e[f]}`) : []),
+    ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean));
+  for (const k of named) {
+    const [side, name] = k.split('|');
+    const form = byName.has(name) && !/-Mega/.test(name) ? iconForm(frames, side, name, REGIONAL) : null;
+    if (form && form !== name) rename.set(k, form);
+  }
   for (const [k, moves] of used) {
+    if (rename.has(k)) continue;
     const [side, name] = k.split('|');
     const p = byName.get(name);
     if (!p?.moves || [...moves].every((m) => p.moves.includes(m))) continue;
     const base = p.baseSpecies ?? p.name;
-    const fits = lex.allPokemon.filter((q) => q.name !== name && (q.baseSpecies ?? q.name) === base && !/^Mega/.test(q.forme ?? '')
+    const fits = lex.allPokemon.filter((q) => q.name !== name && (q.baseSpecies ?? q.name) === base && !/-Mega/.test(q.name)
       && q.moves && [...moves].every((m) => q.moves.includes(m)));
     if (fits.length === 1) rename.set(`${side}|${name}`, fits[0].name);
   }
   if (!rename.size) return;
   const to = (side, n) => rename.get(`${side}|${n}`) ?? n;
+  if (events[0].oppPreview) events[0].oppPreview = events[0].oppPreview.map((n) => to('opp', n));
   for (const e of events) {
     if (e.side) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') e[f] = to(e.side, e[f]);
     if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) a.species = to(side, a.species);
@@ -1547,6 +1578,8 @@ function fixForms(events) {
 //    that only happens when both sides replace two fainted Pokémon at once, so not when each side has lost
 //    exactly two, both in the last turn.
 // Anything else, such as one side naming two replacements in one line, stays in its game (R-20261218-02).
+// The leads lines are up for a moment and can be missed. So once a game has ended, a choose screen with every HP on
+// it full starts the next one too, when no leads line stands between: only turn 1 looks like that.
 // A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
 // after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
 // line comes before the result line) or, with no end line, just after its last battle message. Frames before
@@ -1573,10 +1606,27 @@ function splitGames(frames) {
   const leads = sentences.filter((x) => is(x, 'leads'));
   const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit', 'result');
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
+  // A forfeit line and the result after it are one end: the last of them.
+  const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
   const from = (prev, s) => (prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5);
 
+  // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
+  const shown = framesWithPlates(frames.filter((f) => f.choose));
+  const isFull = (hp) => /^\D*100\s*[%％]/.test(hp) || /(?:^|\D)(\d{2,3})\s*[/|]\s*\1(?:\D|$)/.test(hp);
+  const starts = [];
+  for (const [i, e] of ends.entries()) {
+    const until = ends[i + 1]?.t ?? Infinity;
+    if (leads.some((x) => x.t > e.last && x.t < until)) continue;
+    const first = shown.find((f) => f.t > e.last && f.t < until);
+    const same = first ? shown.filter((f) => f.t >= first.t && f.t - first.t <= RUN_GAP_S) : [];
+    if (!same.some((f) => { const hps = PLATES.map((p) => text(f, `${p}_hp`)).filter(Boolean); return hps.length >= 3 && hps.every(isFull); })) continue;
+    const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && x.tp?.resolves);
+    const t = Math.min(first.t, said?.t ?? Infinity);
+    starts.push({ text: '', t, last: t, tp: { kind: 'start' } });
+  }
+
   const games = []; // { t: leads line, from: first frame time, end: end line or null }
-  for (const s of leads) {
+  for (const s of [...leads, ...starts].sort((a, b) => a.t - b.t)) {
     const cur = games.at(-1);
     if (cur) {
       const since = sentences.filter((x) => x.t > cur.t && x.t < s.t);
@@ -1587,7 +1637,7 @@ function splitGames(frames) {
       const last = Math.max(cur.t, ...since.map((x) => x.last), ...chooseTs.filter((c) => c > cur.t && c < s.t));
       const lastChoose = Math.max(-Infinity, ...chooseTs.filter((c) => c < s.t));
       const doubleOut = (side) => faints[side].length === 2 && faints[side].every((t) => t > lastChoose);
-      const paired = leads.some((o) => o !== s && leadSide(o) !== leadSide(s) && Math.abs(o.t - s.t) <= PAIR && !chooseIn(Math.min(o.t, s.t), Math.max(o.t, s.t)));
+      const paired = is(s, 'leads') && leads.some((o) => o !== s && leadSide(o) !== leadSide(s) && Math.abs(o.t - s.t) <= PAIR && !chooseIn(Math.min(o.t, s.t), Math.max(o.t, s.t)));
       const fresh = chooseIn(cur.t, s.t) && paired && !(doubleOut('you') && doubleOut('opp'));
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
