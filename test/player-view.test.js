@@ -289,6 +289,21 @@ test('no switch is made up where the place changed hands again before the next c
   assert.equal(inferred('巨沼怪使出了快速折返！', '巨沼怪要回到小明的身邊了！'), 0);
 });
 
+test('a misread send-out is told from the one for a partner that fainted in the same turn', () => {
+  const b = opening();
+  b.say(18, '皮可西，回來！');
+  b.say(30, '熾焰咆哮虎倒下了！'); b.say(34, '上吧！賽富豪！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '207/207'], you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.in, e.src]), [['left', 'Swampert', 'inferred'], ['right', 'Gholdengo', 'ocr']]);
+});
+
+test('a pivot whose send-out was misread is one switch too', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了拋下狠話！'); b.say(22, '熾焰咆哮虎要回到小明的身邊了！');
+  b.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
+});
+
 test('a match keeps its team select when the result line before it was missed', () => {
   const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
   const b = opening();
@@ -314,7 +329,7 @@ test('a 0% plate misread for one sample is no change of HP', () => {
   const b = opening();
   b.say(20, '熾焰咆哮虎使出了閃焰衝鋒！');
   b.plate(22, 'opp_left', '風妖精', '100%', '40%', '0%', '0%', '0%');
-  b.plate(26, 'opp_left', '風妖精', '10%', '0%');
+  b.plate(26, 'opp_left', '風妖精', '10%', '0%', '0%');
   b.say(27.5, '對手的風妖精倒下了！');
   assert.deepEqual(hps(b.log(), 'Whimsicott'), [[100, 0, 'move']]);
 });
@@ -343,9 +358,12 @@ test('every match of a capture has its team select read, not only the first', ()
     assert.deepEqual(read(), ['preview_own'], name);
     read(true); // the battle's choose screen
     assert.deepEqual(read(), [], name);
-    s.sawMessage('對手的烈咬陸鯊倒下了！');
-    assert.deepEqual(read(), [], name);
-    for (const over of ['成功戰勝了訓練家！', '打敗了！', '輸給了小明！', '敗給了小明！', '有一方選擇了投降。']) {
+    // Battle lines, one with the button's last word in it, and what is no result line to the parser either.
+    for (const text of ['對手的烈咬陸鯊倒下了！', '大掃除完畢！', '皮可西打敗了對手的風妖精！', '打敗了']) {
+      s.sawMessage([text]);
+      assert.deepEqual(read(), [], `${name} ${text}`);
+    }
+    for (const over of [['成功戰勝了', '訓練家！'], ['打敗了！'], ['輸給了小明！'], ['敗給了小明！'], ['0', '有一方選擇了投降。']]) {
       s.sawMessage(over);
       assert.deepEqual(read(), ['preview_name'], `${name} ${over}`);
       read(true);
@@ -359,9 +377,9 @@ test('the team select button is enough to look for your team: the name can be co
   let t = 0;
   const read = (seen = false) => Array.from({ length: 4 }, () => s.next(f, t += 0.25, seen).jobs.map((j) => j[0])).flat().filter((r) => r.startsWith('preview'));
   read(true);
-  s.sawMessage('選摆完畢');
+  s.sawMessage(['4/4', '選摆完畢']);
   assert.deepEqual(read().sort(), ['preview_name', 'preview_own']);
-  s.sawMessage('選擇完畢'); // still up: nothing new to read
+  s.sawMessage(['選擇完畢']); // still up: nothing new to read
   assert.deepEqual(read(), []);
 });
 

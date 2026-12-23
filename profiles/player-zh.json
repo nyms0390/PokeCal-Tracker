@@ -15,7 +15,7 @@
   "field": null,
   "choose": { "kind": "strokes", "box": [1056, 202, 100, 30], "label": { "box": [1044, 190, 124, 54], "text": "COMMAND" }, "signature": "player-zh.choose.json", "labelRegex": "COMMAND" },
   "banners": [],
-  "preview": { "name": [120, 62, 210, 30], "own": [60, 98, 280, 510], "rows": { "box": [92, 113, 200, 27], "item": 30, "step": 84 }, "done": "完畢" },
+  "preview": { "name": [120, 62, 210, 30], "own": [60, 98, 280, 510], "rows": { "box": [92, 113, 200, 27], "item": 30, "step": 84 }, "done": "^選.完畢$" },
   "plates": {
     "opp_left": [790, 30, 162, 34], "opp_right": [1040, 30, 162, 34],
     "you_left": [84, 620, 180, 34], "you_right": [345, 620, 172, 34],

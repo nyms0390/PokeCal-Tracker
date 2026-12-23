@@ -363,7 +363,7 @@ try {
         jobs = jobs.filter((j) => j !== pn);
       } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
       const entry = { line, ready: false, jobs: jobs.length, platesOnly: !jobs.length && !line.sheet && !line.teamScreen };
-      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); if (j[0] === 'msg') sampler.sawMessage(ls.map((l) => l.text).join('')); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
+      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); if (j[0] === 'msg') sampler.sawMessage(ls.map((l) => l.text)); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
       pending.push(entry);
       if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
     } else if (s.choose) {

@@ -12,6 +12,7 @@
 // Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy, cw, ch).
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { endsGame } from '../templates.mjs';
 
 export const PLATE_NAMES = new Set(['opp_left', 'opp_right', 'you_left', 'you_right']);
 
@@ -173,8 +174,6 @@ class PlateGate {
   }
 }
 
-const GAME_OVER = /選擇了投降|[打輸敗][敗給]了|戰勝了/; // the zh-TW forfeit, lose and win lines of templates.mjs
-
 // The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score,
 // plates: [[slot, name rect, HP rect]] (HP plates up during a turn; read the name only where the HP box has a number) }.
 export class Sampler {
@@ -192,12 +191,13 @@ export class Sampler {
     this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
   }
 
-  // What the message box read, as one text. A capture runs over many games: a result line, or the team select screen's
-  // own button (`preview.done`, it stands in the message box), means the next team preview is to be looked for. The
-  // button also stands in for the player's name, which a video's overlay can cover.
-  sawMessage(text) {
-    const select = !!this.P.previewDone?.test(text);
-    if ((select && !this.selectSeen) || GAME_OVER.test(text)) { this.chooseSamples = 0; this.thumbs = {}; this.previewNameSeen = false; }
+  // The lines the message box read. A capture runs over many games: a result line, or the team select screen's own
+  // button (`preview.done`, it stands in the message box), means the next team preview is to be looked for. The button
+  // also stands in for the player's name, which a video's overlay can cover.
+  sawMessage(lines) {
+    if (!this.thumbBoxes.length) return;
+    const select = !!this.P.previewDone && lines.some((l) => this.P.previewDone.test(l.trim()));
+    if ((select && !this.selectSeen) || endsGame(lines)) { this.chooseSamples = 0; this.thumbs = {}; this.previewNameSeen = false; }
     this.selectSeen = select;
   }
 

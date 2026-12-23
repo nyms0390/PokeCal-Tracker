@@ -21,6 +21,7 @@ const allFrames = rows.filter((r) => r.regions);
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');
 const profile = JSON.parse(readFileSync(profileArg.endsWith('.json') ? profileArg : new URL(`./profiles/${profileArg}.json`, import.meta.url), 'utf8'));
 const EN = profile.language === 'en';
+const { END_KINDS } = zh;
 const { TEMPLATES, STAT_NAMES, STAT_AMOUNTS } = EN ? en : zh;
 const bannerRegions = (profile.banners ?? [{ name: 'ability' }]).map((b) => b.name);
 // Own HP as cur/max (iPad, own side) or % (broadcast: both sides).
@@ -718,7 +719,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const side = tp.kind === 'withdraw-opp' ? 'opp' : 'you';
           const sp = species(side, g.who);
           if (sp) pendingOut[side] = { species: sp.name, slot: slotOf(side, sp.name), conf: sp.conf };
-          const missed = sp && tp.kind !== 'return-you' && missedSendOut(side, s);
+          const missed = sp && missedSendOut(side, s);
           if (missed) {
             emit({ ...base, t: +(s.t + 0.01).toFixed(2), src: 'inferred', type: 'switch', conf: 'likely', side, slot: missed.slot, out: curName(side, sp.name), in: curName(side, missed.species) });
             board[side][missed.slot] = missed.species;
@@ -737,7 +738,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const sp = tp.kind === 'drag-out' ? species(side, nameSide(g.who).name) : sentOut(side, g.who);
           if (!sp) break;
           if (!known[side].includes(sp.name)) known[side].push(sp.name);
-          const out = pendingOut[side] ?? (lastFainted[side].length ? null : replaced(side, sp.name, s));
+          const out = pendingOut[side] ?? replaced(side, sp.name, s);
           let slot = out?.slot ?? lastFainted[side].shift() ?? null;
           if (!slot && !out) slot = inferFaint(side, sp.name, s);
           if (!slot && !Object.keys(board[side]).length) break; // leads, before the first choose screen
@@ -1182,24 +1183,25 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
 
   // A Pokémon was called back and the line that names the next one was not read: whoever stands in its place on the next
-  // choose screen came in for it. Not told apart from a second change of the same place after a faint, so not then.
+  // choose screen came in for it, unless the place changed hands again before that.
   function missedSendOut(side, s) {
     const slot = pendingOut[side].slot, next = turns.find((tu) => tu.t > s.t);
     if (!slot || !next) return null;
     next.snapshot ??= turnSnapshot(next);
     const newcomer = next.snapshot.active[side][slot]?.species;
     if (!newcomer || Object.values(board[side]).includes(newcomer)) return null;
-    let own = true; // until this side's next call-back, a send-out read is this one's
+    const other = slot === 'left' ? 'right' : 'left', partner = board[side][other], beside = next.snapshot.active[side][other]?.species;
     for (const x of sentences.slice(sentences.indexOf(s) + 1)) {
       if (x.t >= next.t) break;
       const tp = TEMPLATES.find((q) => q.re.test(x.text)), g = tp?.re.exec(x.text).groups;
-      if (tp?.kind === `withdraw-${side}`) own = false;
-      if (own && tp?.kind === `sendout-${side}` && sentOut(side, g.who)) return null;
+      // A send-out that was read is this one's, unless it names who came in beside it.
+      const came = tp?.kind === `sendout-${side}` && sentOut(side, g.who)?.name;
+      if (came && came !== beside) return null;
       // The place changed hands again: a faint, a pivot, a Pokémon dragged out, or a move by one that is not there later.
       if (tp?.kind === 'return-you' && side === 'you') return null;
       if (!['faint', 'drag-out', 'move'].includes(tp?.kind) || nameSide(g.who).side !== side) continue;
-      const by = tp.kind === 'move' && species(side, nameSide(g.who).name)?.name;
-      if (!by || ![newcomer, board[side].left, board[side].right].includes(by)) return null;
+      const by = tp.kind !== 'drag-out' && species(side, nameSide(g.who).name)?.name;
+      if (!by || !(by === partner || (tp.kind === 'move' && [newcomer, beside, board[side][slot]].includes(by)))) return null;
     }
     return { slot, species: newcomer };
   }
@@ -1656,13 +1658,13 @@ function splitGames(frames) {
   const leadSide = (x) => (x.tp.re.exec(x.text).groups?.player !== undefined ? 'opp' : 'you');
   const faintSide = (x) => (/^(?:[Tt]he opposing |對手的)/.test(x.tp.re.exec(x.text).groups?.who ?? '') ? 'opp' : 'you');
   const leads = sentences.filter((x) => is(x, 'leads'));
-  const isEnd = (x) => is(x, 'win', 'lose', 'lost', 'forfeit', 'result');
+  const isEnd = (x) => is(x, ...END_KINDS, 'result');
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
   const from = (prev, s) => {
-    // With no end line read, the game's team select, after the last choice of moves before it, is where it starts.
-    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
+    // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
+    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
     const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : Math.min(select?.t ?? Infinity, s.t - 5);
     return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
   };
