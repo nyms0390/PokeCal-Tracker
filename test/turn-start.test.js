@@ -1,0 +1,101 @@
+// What the choose screens give: the start of turns, and HP on the plates.
+// When a match's first turn begins: a menu can look like the choose screen, and a capture is usually started before
+// the battle, so parse.mjs must not count such a screen as turn 1.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const line = (text) => ({ text, conf: 0.95, x: 0.1, y: 0.4 });
+const choose = (t, regions = {}) => ({ t, choose: true, regions: Object.fromEntries(Object.entries(regions).map(([k, v]) => [k, v ? [line(v)] : []])) });
+const msg = (t, text) => ({ t, choose: false, regions: { msg: text ? [line(text)] : [] } });
+const PLATES = { opp_left: '烈咬陸鯊', opp_right: '仆刀將軍', opp_left_hp: '100%', opp_right_hp: '100%', you_left: '愛管侍', you_right: '雷吉鐸拉戈', you_left_hp: '177/177', you_right_hp: '275/275' };
+const EMPTY = Object.fromEntries(Object.keys(PLATES).map((k) => [k, '']));
+
+function parse(frames) {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-turn-start-'));
+  try {
+    const ocr = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
+    writeFileSync(ocr, `${[{ profile: 'ipad-zh' }, ...frames.map((f, i) => ({ frame: `s${String(i).padStart(5, '0')}`, i, ...f }))].map((f) => JSON.stringify(f)).join('\n')}\n`);
+    const r = spawnSync(process.execPath, [join(root, 'parse.mjs'), ocr, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(out, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const turns = (events) => events.filter((e) => e.type === 'turn').map((e) => e.t);
+
+test('a menu taken for the choose screen before any battle starts no turn', () => {
+  // As a capture of the iPad gave it: four samples of a menu, whose only text was the player's points.
+  const menu = [choose(5.94), choose(6.2, EMPTY), choose(6.43, EMPTY), choose(6.68, { ...EMPTY, opp_right: '49,400VP' }), msg(20, '想打幾場寶可夢對戰都沒問題呢。')];
+  assert.deepEqual(parse(menu).filter((e) => e.type !== 'match'), []);
+});
+
+test('a choose screen with its plates read starts a turn, also when no battle text came before it', () => {
+  assert.deepEqual(turns(parse([msg(0.5, ''), choose(3), choose(3.25, PLATES), choose(3.5, PLATES), msg(9, '愛管侍使出了看我嘛！')])), [3]);
+  assert.deepEqual(turns(parse([msg(0.5, ''), choose(3), choose(3.25, PLATES), choose(3.5, PLATES)])), [3]);
+});
+
+test('an HP read without its slash or percent sign still shows a battle, and a menu number does not', () => {
+  const plates = (hp) => ({ ...PLATES, opp_left_hp: '', opp_right_hp: '', you_left_hp: '', you_right_hp: '', ...hp });
+  const first = (hp) => turns(parse([msg(0.5, ''), choose(3), choose(3.25, plates(hp)), choose(3.5, plates(hp))]));
+  // The slash comes back as a digit, as a letter, or not at all; a hurt Pokémon has no equal halves to go by.
+  for (const own of ['1777177', '177n77', '177177', '1207177']) assert.deepEqual(first({ you_left_hp: own }), [3], own);
+  assert.deepEqual(first({ opp_left_hp: '100' }), [3]);
+  for (const other of ['49,400VP', '3', 'No.12']) assert.deepEqual(first({ opp_left_hp: other }), [], other);
+});
+
+test('your own Pokémon first seen damaged gets its HP, once two samples agree on its maximum', () => {
+  const hpOf = (...reads) => parse([msg(0.5, ''), choose(3), ...reads.map((hp, i) => choose(3.25 + i / 4, { ...PLATES, you_left_hp: hp }))]).find((e) => e.type === 'turn').active.you.left.hp;
+  assert.deepEqual(hpOf('133/177', '133/177'), { cur: 133, max: 177 });
+  assert.deepEqual(hpOf('133/177', '133/177', '1337177'), { cur: 133, max: 177 });
+  // One read alone, two that differ, or more HP than the maximum prove no maximum.
+  for (const reads of [['133/177'], ['133/177', '133/171'], ['177/133', '177/133']]) assert.equal(hpOf(...reads), undefined, reads.join());
+});
+
+test('a maximum learned from a hurt Pokémon invents no hit, and a later full read corrects it', () => {
+  const at = (t, plates) => [0, 0.25, 0.5].map((d) => choose(t + d, { ...PLATES, ...plates }));
+  // The capture starts mid-battle: Rillaboom was at 60 before it, comes in from the bench and is not hit.
+  const bench = parse([msg(0.5, ''), ...at(3, {}), msg(8, '愛管侍，回來！'), msg(11, '上吧！轟擂金剛猩！'), msg(15, '對手的烈咬陸鯊使出了守住！'), ...at(25, { you_left: '轟擂金剛猩', you_left_hp: '60/207' })]);
+  assert.deepEqual(bench.filter((e) => e.type === 'turn').at(-1).active.you.left, { species: 'Rillaboom', hp: { cur: 60, max: 207 } });
+  assert.deepEqual(bench.filter((e) => e.type === 'hp'), []);
+  // 177 misread as 171 on every sample of the first screen.
+  const battle = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/171' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: '177/177' }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '77/177' })]);
+  assert.deepEqual(battle.filter((e) => e.type === 'turn').map((e) => e.active.you.left.hp), [{ cur: 133, max: 171 }, { cur: 177, max: 177 }, { cur: 77, max: 177 }]);
+  // One read of 77/177 (77 is also the end of 177) is no full HP: it neither replaces the maximum nor gives one.
+  const tail = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), choose(20), choose(20.25, { ...PLATES, you_left_hp: '77/177' })]);
+  assert.deepEqual(tail.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 77, max: 177 });
+  for (const raw of ['77 7177', '7 7177']) {
+    const noisy = parse([msg(0.5, ''), ...at(3, { you_left_hp: '133/177' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: raw }), msg(29, '愛管侍使出了看我嘛！'), ...at(40, { you_left_hp: '60/177' })]);
+    assert.deepEqual(noisy.filter((e) => e.type === 'turn').at(-1).active.you.left.hp, { cur: 60, max: 177 }, raw);
+  }
+  // A maximum that lost its last digit is no full 13 either.
+  const cut = parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: '133/13' }), choose(3.5, { ...PLATES, you_left_hp: '133/137' }), msg(9, '愛管侍使出了看我嘛！'), ...at(20, { you_left_hp: '133/137' })]);
+  assert.deepEqual(cut.filter((e) => e.type === 'turn').map((e) => e.active.you.left.hp), [undefined, { cur: 133, max: 137 }]);
+  for (const full of ['177 7177', '1777 177']) assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: full })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 177, max: 177 }, full);
+  assert.equal(parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, undefined);
+  assert.deepEqual(parse([msg(0.5, ''), ...at(3, { you_left_hp: '77/177' })]).find((e) => e.type === 'turn').active.you.left.hp, { cur: 77, max: 177 });
+});
+
+test('live, a turn is there as soon as its choose screen is, not only after the next battle message', () => {
+  const at = (t) => [0, 0.25, 0.5].map((d) => choose(t + d, PLATES));
+  const start = [msg(0.5, ''), msg(2, 'H派出了烈咬陸鯊和仆刀將軍！'), msg(5, '上吧！愛管侍和雷吉鐸拉戈！'), msg(9, '對手的烈咬陸鯊使出了守住！'), ...at(17), msg(30, '對手的烈咬陸鯊使出了守住！')];
+  // The log as it stands just after the second choose screen, 10 s after the last message.
+  const now = parse([...start, ...at(40)]).filter((e) => e.type === 'turn');
+  assert.deepEqual(now.map((e) => [e.t, e.active.you.left.hp]), [[17, { cur: 177, max: 177 }], [40, { cur: 177, max: 177 }]]);
+  // Without HP on its plates it may be a menu after a battle whose result line was missed.
+  const menu = [0, 0.25, 0.5].map((d) => choose(40 + d, EMPTY));
+  assert.deepEqual(turns(parse([...start, ...menu])), [17]);
+  // Nicknames name no Pokémon: then the plate's icon does, or an own HP that reads as a full one.
+  const nicknamed = (more, frame = {}) => [0, 0.25, 0.5].map((d) => ({ ...choose(40 + d, { ...EMPTY, opp_left: '阿寶', you_left: '小花', opp_left_hp: '100', ...more }), ...frame }));
+  assert.deepEqual(turns(parse([...start, ...nicknamed({ you_left_hp: '1777177' })])), [17, 40]);
+  assert.deepEqual(turns(parse([...start, ...nicknamed({}, { icons: { opp_left: { species: 'Garchomp', score: 0.9, margin: 0.2 } } })])), [17, 40]);
+  // Nor is a menu whose numbers stand where the HP would.
+  const numbers = [0, 0.25, 0.5].map((d) => choose(40 + d, { ...EMPTY, opp_right_hp: '12', you_left_hp: '49,400' }));
+  assert.deepEqual(turns(parse([...start, ...numbers])), [17]);
+  // A screen a minute or more after the last sign of the battle isn't part of it.
+  assert.deepEqual(turns(parse([...start, ...at(95)])), [17]);
+});

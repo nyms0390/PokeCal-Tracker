@@ -2,12 +2,15 @@
 // ffmpeg samples at `fps` on a k / fps grid, scales to the requested size and writes packed RGB on a pipe.
 //
 //   for await (const { data, width, height, t } of frames({ input, fps, width, height })) …
-//   input: { file } | { device, format? } | { screen: true }; format defaults to the platform's (dshow / avfoundation / v4l2).
+//   input: { file } | { device, format? } | { screen: true } | { url }; format defaults to the platform's (dshow / avfoundation / v4l2).
 import { readdirSync } from 'node:fs';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 
 export const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE ?? 'ffprobe';
+
+// Pictures per second in the stream of a window shared from the browser (ui/frames.mjs), which carries no times.
+export const FEED_FPS = 4;
 
 export function probe(file) {
   const r = spawnSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_space,color_range:format=duration', '-of', 'json', file], { encoding: 'utf8' });
@@ -19,8 +22,9 @@ export function probe(file) {
 
 const deviceFormat = () => ({ win32: 'dshow', darwin: 'avfoundation', linux: 'v4l2' }[process.platform]);
 
-// ffmpeg input arguments for a source.
-export function inputArgs(input) {
+// ffmpeg input arguments for a source. `probe`: for ffprobe, which has no -r.
+export function inputArgs(input, { probe = false } = {}) {
+  if (input.url) return ['-f', 'mpjpeg', ...(probe ? [] : ['-r', String(FEED_FPS)]), '-i', input.url];
   if (input.file) return [...(input.re ? ['-re'] : []), ...(input.from ? ['-ss', String(input.from)] : []), '-i', input.file];
   const fmt = input.format ?? deviceFormat();
   if (input.screen) {

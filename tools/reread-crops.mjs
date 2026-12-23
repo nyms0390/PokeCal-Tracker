@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reader parity on the 2026-10-30 iPad trial frames, for when the video is gone: the full frames in
-// ladder-1/key-frames/fNNNN.png (2360×1640), cut with the ipad-zh profile's boxes, against Apple Vision's reading of
+// ladder-1/key-frames/fNNNN.png (2360×1640), cut with the boxes of that layout (ipad-zh-2026-10.json), against Apple Vision's reading of
 // the same boxes in ladder-1/ocr-crops2.txt ("== f0106_opp1name.png" then "  text  (conf)" lines).
 //   node tools/reread-crops.mjs <ladder-1 dir> [--model ppocrv6-small] [--report out.md]
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ const rec = await loadRecognizer({ ...files, threads: +opt('--threads', 2), wide
 const norm = (s) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 const stat = {}, rows = [];
 let lines = 0, ms = 0;
-const P = loadProfile(fileURLToPath(new URL('../profiles/ipad-zh.json', import.meta.url)));
+const P = loadProfile(fileURLToPath(new URL('./ipad-zh-2026-10.json', import.meta.url)));
 const REGION = { msg: ['msg', P.msg], field: ['field', P.field], ability: ['ability', P.banners[0][1]] };
 for (const [k, side] of [['opp', 'opp'], ['own', 'you']]) for (const [n, slot] of [['1', 'left'], ['2', 'right']]) {
   REGION[`${k}${n}name`] = [`${side}_${slot}`, P.plates.find(([x]) => x === `${side}_${slot}`)[1]];

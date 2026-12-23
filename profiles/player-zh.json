@@ -2,6 +2,8 @@
   "name": "player-zh",
   "about": "Pokémon Champions on Switch as the player sees it, zh-TW UI, 16:9 (1280×720 capture or a commentary video of one). Plates, COMMAND label, team select and icon places were measured on ten stills of one 720p video; the message boxes are the iPad boxes scaled to this screen, not measured on a frame, and read battle text on the two real videos the reviewer tried (M-20261221-03). A video overlay at the bottom (burnt-in subtitles) covers the own plates and the message area.",
   "aspect": 1.778,
+  "device": "Switch",
+  "view": "gameplay",
   "ref": [1280, 720],
   "feed": [0, 0, 1, 1],
   "language": "zh-TW",
@@ -11,7 +13,7 @@
   "msgText": [201, 538, 559, 77],
   "msgEmpty": 60,
   "field": null,
-  "choose": { "kind": "strokes", "box": [1056, 202, 100, 30], "signature": "player-zh.choose.json", "labelRegex": "COMMAND" },
+  "choose": { "kind": "strokes", "box": [1056, 202, 100, 30], "label": { "box": [1044, 190, 124, 54], "text": "COMMAND" }, "signature": "player-zh.choose.json", "labelRegex": "COMMAND" },
   "banners": [],
   "preview": { "name": [120, 62, 210, 30], "own": [60, 98, 280, 510] },
   "plates": {

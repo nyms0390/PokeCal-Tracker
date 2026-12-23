@@ -10,6 +10,7 @@ import { ytDlpArgs, ytDlpProgress, ytDlpTitle } from './youtube.mjs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors.mjs';
+import { createFeed } from './frames.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const STDERR_TAIL = 2000; // characters of a child's stderr kept for its error message
@@ -19,6 +20,8 @@ const STOP_GRACE_MS = 3000; // how long a child gets to end by itself before it 
 // A live capture reads what is queued and parses the whole session once more before it ends. That took about 0.3 s a
 // match when measured, so this is far more than an evening needs.
 const LIVE_STOP_GRACE_MS = 60000;
+const SHARE_PAUSED_MS = 5000; // a shared window with no new picture for this long counts as paused
+const SHARE_GONE_MS = 10 * 60_000; // and for this long as gone: the page was closed or crashed
 const OCR_TAIL_BYTES = 65536; // enough of ocr.jsonl's end to hold its last complete line
 const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
 
@@ -26,8 +29,16 @@ const gb = (bytes) => `${+(bytes / 1024 ** 3).toFixed(2)} GB`;
 // stack frames and the Node version that follow it.
 export function readerError(stderr) {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  const hit = lines.findLast((l) => /^((track|live)|(\w+)?Error):/.test(l));
-  return hit ? hit.replace(/^(\w+)?Error:\s*/, '').replace(/^(track|live):\s*/, '') : null;
+  const missing = lines.map((l) => l.match(/^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find package '([^']+)'/)).find(Boolean);
+  if (missing) return `The package ${missing[1]} is not installed. Run "npm install" in the tracker's folder, then start the app again.`;
+  const prefix = /^(track|live|\w*Error( \[\w+\])?):\s*/; // Node puts an error's code in brackets
+  return lines.findLast((l) => prefix.test(l))?.replace(prefix, '').replace(/^(track|live):\s*/, '') ?? null;
+}
+
+// A reader that ended without a reason the page can show: what it printed last goes to the app's terminal.
+function unexplained(job, message) {
+  console.error(`${message} Its last output:\n${job.tail.trim() || '(none)'}`);
+  return job.tail.trim() ? `${message} The terminal running the app shows its last output.` : message;
 }
 
 // Stops a child process together with everything it started, and resolves once it has ended. A process that
@@ -73,7 +84,7 @@ const removeClips = (dir) => {
   if (!clips(dir).length) rmSync(join(dir, PID_FILE), { force: true });
 };
 
-export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downloadStallMs = DOWNLOAD_STALL_MS }) {
+export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downloadStallMs = DOWNLOAD_STALL_MS, sharePausedMs = SHARE_PAUSED_MS, shareGoneMs = SHARE_GONE_MS }) {
   // No job of this app runs yet, so a YouTube session's clip was left by an app stopped without cleaning up (a crash,
   // a kill), unless another app on the same folder is still downloading it. Other sessions' files are the owner's.
   for (const id of sessions.ids()) {
@@ -124,7 +135,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     view(id) {
       const job = jobs.get(id);
       if (!job || job.state === 'cancelled') return null;
-      if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, ...liveStats(id) };
+      if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, ...(job.feed ? { paused: job.feed.idle() > sharePausedMs } : {}), ...liveStats(id) };
       if (job.state === 'downloading') return { state: job.state, percent: job.percent ?? null };
       return job.state === 'running' ? { state: job.state, read: lastOcrTime(sessions.file(id, 'ocr.jsonl')), duration: job.duration ?? null } : { state: job.state };
     },
@@ -157,24 +168,40 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
         if (error && job.state !== 'cancelled') sessions.setError(m, error);
       };
       job.child.on('error', (e) => finish(e.message));
-      job.child.on('close', (code) => finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The reader stopped with code ${code}.`));
+      job.child.on('close', (code) => finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The reader stopped with code ${code}.`)));
     },
 
     // Reads a live capture into session `m` with the live driver the command line uses (live.mjs), until it is
     // stopped or its source ends. Returns at once; the turn log grows while it runs.
-    capture(m, args, profile) {
+    // `key`: the page feeds it the pictures of a window (feed, below), and the reader opens their stream with this key.
+    capture(m, args, profile, { key = null } = {}) {
       const child = spawn(process.execPath, [join(root, 'live.mjs'), ...args, '--matches', '0', '--quiet', '--stop-on-stdin-end', ...(profile ? ['--profile', profile] : [])], { stdio: ['pipe', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
       child.stdin.on('error', () => {}); // it ended by itself just as it was asked to
       const job = start(m.id, 'live', child);
+      if (key) {
+        job.feed = createFeed({ key });
+        job.gone = setInterval(() => {
+          if (job.feed.idle() <= shareGoneMs || job.stopping) return;
+          job.reason = `no picture came from the shared window for ${Math.ceil(shareGoneMs / 60_000)} minutes`;
+          endLive(job);
+        }, Math.min(5000, shareGoneMs / 2));
+      }
       job.ended = new Promise((res) => {
-        const finish = (error) => { if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(m, error); } res(); };
+        const finish = (error) => {
+          clearInterval(job.gone); job.feed?.close();
+          if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(m, error); }
+          res();
+        };
         child.on('error', (e) => finish(e.message));
         child.on('close', (code) => {
-          if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
-          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? `The live reader stopped with code ${code}.`);
+          if (job.reason) finish(job.reason);
+          else if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
+          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The live reader stopped with code ${code}.`));
         });
       });
     },
+    // The feed of a running capture of a shared window, or null.
+    feed: (id) => { const job = jobs.get(id); return job?.state === 'live' && !job.stopping ? job.feed ?? null : null; },
     capturing: () => [...jobs.values()].some((j) => j.state === 'live'),
     // Stops a live capture and keeps what it read. False when none is running on this session.
     async endCapture(id) {

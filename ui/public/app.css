@@ -48,6 +48,7 @@ a.button.primary { border-color: var(--accent); background: var(--accent); color
 a.button.primary:hover { background: var(--accent-dark); }
 button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button.danger-text { color: var(--danger-dark); }
+button.primary:disabled { opacity: .45; }
 button.icon { width: 44px; padding: 0; }
 input[type="text"] { font: inherit; font-size: var(--text-md); color: var(--ink); width: 100%; min-height: var(--control-height); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
 label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-sm); font-weight: 500; }
@@ -115,6 +116,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .bench { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.field-view { display: flex; flex-direction: column; gap: 12px; }
 .steps { display: flex; flex-direction: column; gap: 2px; padding: 16px; }
 .steps-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 8px; }
 .steps ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -170,7 +172,9 @@ button.link:hover:not(:disabled) { background: none; color: var(--accent-dark); 
 label.field.quiet > span { font-size: var(--text-xs); color: var(--muted); }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); min-height: var(--control-height); }
 input[type="number"], select { font: inherit; font-size: var(--text-md); color: var(--ink); width: 100%; min-height: var(--control-height); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
-.time-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair.lead > :first-child { grid-column: 1 / -1; }
+.pair[hidden] { display: none; }
 .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .team-set { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-soft); }
 .team-set-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -178,3 +182,46 @@ input[type="number"], select { font: inherit; font-size: var(--text-md); color: 
 .team-set .moves { display: flex; gap: 4px; flex-wrap: wrap; }
 @media (max-width: 900px) { .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .team-grid { grid-template-columns: 1fr; } }
+
+/* Choosing the game area of a shared window (Import, and Battle while live). */
+.setup { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr); gap: 24px; }
+.area-shot { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; border-radius: 6px; }
+.area-shot video { display: block; max-width: 100%; max-height: 62vh; }
+.area-box { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #fff inset, 0 0 0 9999px rgb(255 255 255 / 65%); }
+button.area-corner { position: absolute; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; touch-action: none; }
+button.area-corner:hover:not(:disabled) { background: none; }
+button.area-corner::after { content: ""; width: 16px; height: 16px; background: #fff; border: 2px solid var(--accent); border-radius: 4px; }
+/* Inside the box, so a corner at the picture's edge stays whole and easy to grab. */
+.area-corner.nw { left: -8px; top: -8px; cursor: nwse-resize; } .area-corner.ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.area-corner.sw { left: -8px; bottom: -8px; cursor: nesw-resize; } .area-corner.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+
+/* A live capture on the Battle page. */
+.live-tools { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.live-tools button { min-height: 40px; }
+.live-tools .segmented button { min-height: 38px; }
+.stop-icon { width: 12px; height: 12px; margin-right: 8px; fill: var(--danger); }
+.live .stage { gap: 10px; min-height: 0; }
+.live .stage-head { min-height: 44px; }
+/* The video and the field take the same room, so nothing below them moves when one replaces the other. */
+.live-picture, .live .field-view { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
+.live .field-view { min-height: min-content; justify-content: space-between; }
+.live .field-view .divider { margin: 0; }
+.live-picture { display: flex; align-items: center; justify-content: center; background: #e7ece9; border-radius: var(--radius-control); overflow: hidden; }
+.live-picture { container-type: size; }
+.live-picture .area-shot video { max-height: 100cqh; }
+.area-view { position: relative; overflow: hidden; width: min(100%, calc(100% * var(--shape) / (16 / 9))); }
+.area-view video { position: absolute; max-width: none; object-fit: fill; }
+.no-picture { color: var(--muted); }
+.live .stage-foot { gap: 10px; }
+.live .message { flex: 1 0 100%; display: flex; gap: 12px; align-items: center; min-height: 52px; padding-block: 6px; }
+.message.warn { background: #fbf1d9; border-color: #e6cf94; }
+.message .supporting, .message-actions { margin-left: auto; }
+.message-actions { display: flex; gap: 8px; } .message-actions:empty { display: none; }
+.message-actions button { min-height: 38px; }
+.live .stage-foot .stage-head { min-height: 24px; }
+.live .bench { margin-left: auto; min-height: 24px; }
+/* The steps scroll inside a panel as high as the game beside it. */
+.live .steps { contain: size; overflow-y: auto; }
+.turn-head { font-weight: 700; padding: 10px 2px 4px; }
+.turn-head:first-child { padding-top: 0; }
+@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live .steps { contain: none; max-height: 320px; } .live-picture, .live .field-view { min-height: 0; } .live .field-view { aspect-ratio: auto; } }

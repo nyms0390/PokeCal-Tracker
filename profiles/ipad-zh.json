@@ -1,7 +1,9 @@
 {
   "name": "ipad-zh",
-  "about": "Pokémon Champions on iPad, zh-TW UI, screen recording (2360×1640). The values fasttrack.swift had built in.",
+  "about": "Pokémon Champions on iPad, zh-TW UI, screen recording (2360×1640). Plates, field and COMMAND label as measured on a recording of 2026-12-22; an update of the game after November 2026 moved them. The template (choose.signature) is the older layout's, used only without OCR.",
   "aspect": 1.439,
+  "device": "iPad",
+  "view": "gameplay",
   "ref": [2360, 1640],
   "feed": [0, 0, 1, 1],
   "language": "zh-TW",
@@ -10,20 +12,20 @@
   "msgTight": [340, 1190, 1080, 240],
   "msgText": [370, 1225, 1030, 175],
   "msgEmpty": 100,
-  "field": [390, 65, 640, 60],
-  "choose": { "kind": "gradient", "box": [1687, 891, 632, 600], "signature": "../choose-signature.json" },
+  "field": [390, 43, 640, 60],
+  "choose": { "label": { "box": [1930, 405, 220, 110], "text": "COMMAND", "minInk": 0 }, "kind": "gradient", "box": [1687, 891, 632, 600], "signature": "../choose-signature.json" },
   "banners": [{ "name": "ability", "box": [59, 614, 420, 120] }],
   "bannerEmpty": 300,
   "preview": { "name": [215, 245, 395, 60], "own": [106, 319, 637, 914] },
   "plates": {
-    "opp_left": [1333, 47, 490, 153], "opp_right": [1823, 47, 490, 153],
-    "you_left": [53, 1440, 490, 153], "you_right": [537, 1440, 490, 153],
-    "opp_left_hp": [1530, 125, 290, 80], "opp_right_hp": [2020, 125, 290, 80],
-    "you_left_hp": [263, 1515, 290, 80], "you_right_hp": [747, 1515, 290, 80]
+    "opp_left": [1377, 33, 490, 153], "opp_right": [1867, 33, 490, 153],
+    "you_left": [9, 1426, 490, 153], "you_right": [493, 1426, 490, 153],
+    "opp_left_hp": [1574, 111, 290, 80], "opp_right_hp": [2064, 111, 290, 80],
+    "you_left_hp": [219, 1501, 290, 80], "you_right_hp": [703, 1501, 290, 80]
   },
   "readBoxes": {
-    "opp_left": [1450, 52, 330, 75], "opp_right": [1940, 52, 330, 75],
-    "you_left": [170, 1445, 330, 75], "you_right": [654, 1445, 330, 75]
+    "opp_left": [1494, 38, 330, 75], "opp_right": [1984, 38, 330, 75],
+    "you_left": [126, 1431, 330, 75], "you_right": [610, 1431, 330, 75]
   },
   "singleLine": ["opp_left", "opp_right", "you_left", "you_right", "opp_left_hp", "opp_right_hp", "you_left_hp", "you_right_hp"],
   "ownHp": "hp"

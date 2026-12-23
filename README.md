@@ -16,13 +16,14 @@ PokéCal is pinned to one commit, so its weekly data updates don't change review
 
 Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR; a private repository on GitHub's free plan can't make a check required, so it doesn't block a merge.
 
-## App (Import and Replay)
+## App (Import and Battle)
 
 ```sh
+npm install   # once, and again after an update that adds a package
 npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 ```
 
-Two pages, on this machine only: **Import** takes a video, a live capture (pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop), a saved turn log or a saved OCR file and gives a turn log; **Replay** plays the battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
+Two pages, on this machine only: **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
 
 ## Portable reader (Windows, Linux, macOS)
 
@@ -114,7 +115,7 @@ Until 2026-12-16 the reader was `fasttrack.swift` (AVFoundation decode, Apple Vi
 
 - **Messages**: the text is drawn straight on the moving 3D scene, white or yellow (crits), so brightness doesn't work. The gate counts stroke pixels: bright pixels with a much darker one 4 px above or below, on a 64×8 grid. With too few strokes the box counts as empty and isn't read. Otherwise it is read once the grid holds for 2 samples (typing done) and differs from the grid last read, or after 1.5 s if the scene never lets it settle. The read is dated from when the grid first settled.
 - **Ability/item banner**: the same stroke gate (iPad banners have 400–700 stroke pixels; the gate skips anything under 300).
-- **Choose screen**: iPad: a vertical-gradient profile of the move panel (the button outlines sit at fixed rows whatever their colour), Pearson-correlated with `choose-signature.json` (all 65 choose frames of the iPad trial scored r ≥ 0.348 and all 918 others r ≤ 0.242; threshold 0.295). Broadcast: the stroke grid of the "Trainers are choosing actions" line (below). On choose screens the 4 plates, the 4 HP boxes and the field banner are read from the 2nd sample of each run, at most 3 times per run.
+- **Choose screen**: iPad and Switch player view: the word COMMAND is read in its box (`choose.label`; `reader/read.mjs`), allowing two wrong letters. With `--no-ocr` they fall back to a template. iPad template: a vertical-gradient profile of the move panel (the button outlines sit at fixed rows whatever their colour), Pearson-correlated with `choose-signature.json` (all 65 choose frames of the iPad trial scored r ≥ 0.348 and all 918 others r ≤ 0.242; threshold 0.295). Broadcast: the stroke grid of the "Trainers are choosing actions" line (below). On choose screens the 4 plates, the 4 HP boxes and the field banner are read from the 2nd sample of each run, at most 3 times per run.
 - **Team preview**: grayscale thumbnail gate, only before the first choose screen.
 - Sampling rate: on the Swift reader, 4 fps and 3 fps kept every event of the iPad trial and 2 fps lost one choose screen and one faint message, so **3 fps is the minimum**; the default stays at 4.
 - A new profile's choose template is learned from a video: `node track.mjs --learn-choose-video <video> --profile <name> [--from s] [--to s] > profiles/<name>.choose.json` labels each 1 fps sample by reading the profile's choose box and matching its `choose.labelRegex`.
@@ -172,7 +173,7 @@ Turns 4–5 and the end (`成功戰勝了DeeObaweea！` → `winner: you`) are a
 
 Every crop box and detector lives in `profiles/*.json`, not in the code. `track.mjs` and `parse.mjs` take `--profile auto|ipad-zh|broadcast-en`. The default is `auto`, which picks the profile with the closest aspect ratio (iPad 1.439, broadcast 1.778). The reader writes the profile it used as the first `ocr.jsonl` line, and parse.mjs reads it from there. Reader-only keys (`readBoxes`, `singleLine`, `reader`) are described under Portable reader.
 
-- `profiles/ipad-zh.json`: the values that used to be built into the code, plus `choose-signature.json`. The iPad output is unchanged: the 65-event log is identical to `out/` apart from t/raw/conf, and the score is still 37/37 with 34 exact.
+- `profiles/ipad-zh.json`: boxes measured on a recording of 2026-12-22, after an update of the game moved the plates and buttons; in recordings from October and November 2026 the plates sit up to 44 px away. The choose screen is told by reading the word COMMAND (`choose.label`), which stands in the same box in both layouts. `choose-signature.json` is the older layout's template, used only with `--no-ocr`. For a recording from then, pass `--profile tools/ipad-zh-2026-10.json`.
 - `profiles/broadcast-en.json`: the Play! Pokémon YouTube broadcast at 720p, in English. The game feed fills the 1280×720 frame under the overlays (`feed` = the whole frame; for an inset feed, set its rectangle as fractions). It is a spectator view from one player's side: `you` = that player, and "The opposing X" = the other one.
   - **There is no move list.** Turns come from the fixed "Trainers are choosing actions" line. Its detector is `"kind": "strokes"`: a 32×4 text-stroke grid, Pearson-correlated with `profiles/broadcast-en.choose.json`. That template was learned from this video (then with the Swift reader; now `node track.mjs --learn-choose-video <video> --profile broadcast-en`), which labels each 1 fps sample by OCRing the box and matching `labelRegex`. Result: 374 choose frames at r ≥ 0.637 and 1391 others at r ≤ 0.392, so the threshold is 0.514.
   - All 4 plates sit at fixed spots along the bottom on choose screens, and both sides show HP as %. There is no field banner. Ability and item banners appear on both sides: own at the left, opponent at the right.

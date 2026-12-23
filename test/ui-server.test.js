@@ -5,7 +5,8 @@ import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
 import { createApp, stopProcess } from '../ui/server.mjs';
 
 const fixture = (name, file) => readFileSync(new URL(`../fixtures/${name}/${file}`, import.meta.url), 'utf8');
@@ -156,7 +157,7 @@ test('a turn log with no events is listed without games', async () => {
 });
 
 test('both pages and the shared model are served', async () => {
-  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Replay'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api'], ['/replay-text.mjs', 'text/javascript', 'export function stepText'], ['/log-edit.mjs', 'text/javascript', 'export function applyEdit'], ['/edit.js', 'text/javascript', 'export function editor']]) {
+  for (const [path, type, has] of [['/', 'text/html', 'Import'], ['/replay.html', 'text/html', 'Battle'], ['/app.css', 'text/css', '--accent'], ['/replay-model.mjs', 'text/javascript', 'buildReplay'], ['/shared.js', 'text/javascript', 'export async function api'], ['/replay-text.mjs', 'text/javascript', 'export function stepText'], ['/log-edit.mjs', 'text/javascript', 'export function applyEdit'], ['/edit.js', 'text/javascript', 'export function editor'], ['/share.js', 'text/javascript', 'export function feed'], ['/game-area.js', 'text/javascript', 'export function areaEditor'], ['/battle.js', 'text/javascript', 'export async function battlePage']]) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
     assert.match(r.headers.get('content-type'), new RegExp(type));
@@ -340,11 +341,22 @@ test('a video that was read without finding a battle says which screen it was re
   writeFileSync(join(dir, 'turn-log.jsonl'), '{"type":"match","schema":1,"profile":"broadcast-en"}\n');
   const s = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
   assert.deepEqual([s.state, s.games], ['done', []]);
-  assert.match(s.hint, /read as broadcast-en.*picked from the shape of the picture/);
+  assert.match(s.hint, /read as 16:9 \(Switch\), Broadcast, English, picked from the shape of the picture\..*read it again as 1\.44:1 \(iPad\), Gameplay, 繁體中文 or 16:9 \(Switch\), Gameplay, 繁體中文\./);
   // Asked for by name: the hint says so instead.
   writeFileSync(join(dir, 'session.json'), JSON.stringify({ id: 'quiet', title: 'quiet', source: { kind: 'video', name: 'quiet.mp4', profile: 'broadcast-en' }, created: new Date().toISOString() }));
   const named = (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet');
-  assert.match(named.hint, /read as broadcast-en, as asked/);
+  assert.match(named.hint, /read as 16:9 \(Switch\), Broadcast, English, as asked/);
+  // With text read, "no text" would be wrong. The turn logs are what the parser makes of these readings.
+  const line = (t, regions, choose = false) => JSON.stringify({ t, frame: `s${t}`, i: t, choose, regions: Object.fromEntries(Object.entries(regions).map(([k, v]) => [k, [{ text: v, conf: 0.98, x: 0.1, y: 0.4 }]])) });
+  const hintFor = async (...rows) => {
+    writeFileSync(join(dir, 'ocr.jsonl'), `${['{"profile":"broadcast-en"}', ...rows].join('\n')}\n`);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../parse.mjs', import.meta.url)), join(dir, 'ocr.jsonl'), join(dir, 'turn-log.jsonl')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return (await (await fetch(`${base}/api/logs`)).json()).find((x) => x.id === 'quiet').hint;
+  };
+  const leads = [line(1, { msg: 'Alex sent out Garchomp and Whimsicott!' }), line(5, { msg: 'Sam sent out Incineroar and Rillaboom!' }), line(9, { msg: 'Garchomp used Protect!' })];
+  assert.match(await hintFor(...leads), /^Text was read, but no move-choice screen was found\. .*as asked\./);
+  assert.match(await hintFor(line(1, { msg: 'Password' }), line(3, {}, true), line(4, {}, true)), /^A move-choice screen was found, but no battle could be read from it\./);
   await fetch(`${base}/api/logs/quiet`, { method: 'DELETE' });
   // A log with a battle in it has no hint.
   const made = await (await post('/api/import/file?name=fine.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();

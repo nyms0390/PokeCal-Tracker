@@ -5,6 +5,7 @@
 //   node track.mjs <video> [--profile auto|ipad-zh|broadcast-en|<path.json>] [--fps 4] [--from s] [--to s]  > ocr.jsonl
 //   node track.mjs --live --device "<name>" [--format dshow|avfoundation|v4l2] [--profile …] [--duration s] [--content-png f]
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
+//   node track.mjs --live --url <http://127.0.0.1:…>   the app's stream of a window shared from the browser (ui/frames.mjs)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
 //       --stall s: give up when the source sends no picture for s seconds (default 30)
 //       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
@@ -22,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
 import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
-import { readRegion, DEFAULT_MIN_CONF } from './reader/read.mjs';
+import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { readTeamTab, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
@@ -51,6 +52,11 @@ if (live) {
   if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
   else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
   else if (opt('--device')) { input = { device: opt('--device'), format: opt('--format') }; liveWindow = opt('--device'); }
+  else if (opt('--url')) {
+    input = { url: opt('--url') }; liveWindow = 'the shared window';
+    // The stream is on this machine: ffmpeg must not ask a proxy from the environment for it.
+    process.env.no_proxy = [process.env.no_proxy, new URL(input.url).hostname].filter(Boolean).join(',');
+  }
   else { log('usage: track.mjs --live --device "<name>" | --screen [N]  (see --list-devices)'); process.exit(1); }
 } else {
   const v = opt('--learn-choose-video') ?? args[0];
@@ -78,7 +84,8 @@ for (const [s, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.on
 if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('error', () => stop()).resume(); process.stdin.unref?.(); }
 // A device can open and then send nothing: ffmpeg waits for it without a word, so that is watched here. It counts
 // its own ticks, not the clock, so a computer that slept does not find its capture given up on waking.
-const stallS = +opt('--stall', 30), TICK_MS = 500;
+// A shared window is waited for: the app says when one is gone for good and ends the reader (ui/jobs.mjs).
+const stallS = input.url ? Infinity : +opt('--stall', 30), TICK_MS = 500;
 if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
 const watched = (p) => { ffProc = p; silentMs = 0; };
 
@@ -99,7 +106,7 @@ function nonBlackBox(f) {
 }
 async function probeInput(inp) {
   if (inp.file) return probe(inp.file);
-  const open = () => { const a = inputArgs(inp); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
+  const open = () => { const a = inputArgs(inp, { probe: true }); return new Promise((res) => { ffProc = execFile(FFPROBE, ['-v', 'error', ...a.slice(0, -2), '-i', a.at(-1), '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0'], { encoding: 'utf8', timeout: inp.url ? 0 : 15000, killSignal: 'SIGKILL' }, (e, stdout, stderr) => { ffProc = null; res({ status: e ? 1 : 0, stdout, stderr: stderr || (e?.code === 'ENOENT' ? 'ffprobe is not installed' : e?.killed ? 'it did not answer in 15 s' : '') }); }); }); };
   let r = await open();
   // macOS: ffmpeg asks a device for 29.97 fps unless told otherwise, and one that offers other rates refuses.
   const rate = inp.device && r.status !== 0 ? offeredRate(r.stderr ?? '') : null;
@@ -270,7 +277,8 @@ try {
     }
     lastT = t;
     const g0 = performance.now();
-    const s = sampler.next(f, t);
+    // Reading the label costs about 10 ms, on a sample with something like text at its place.
+    const s = sampler.next(f, t, rec && P.chooseLabel ? await seesChooseLabel(rec, P, f) : undefined);
     stats.gateMs += performance.now() - g0;
     stats.samples++;
     if (s.choose) stats.choose++;

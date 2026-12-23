@@ -26,7 +26,7 @@ const here = fileURLToPath(new URL('..', import.meta.url));
 const rows = readFileSync(visionPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const header = rows[0].profile ? rows.shift() : null;
 const p = probe(video);
-const P = pickProfile(`${here}profiles`, header?.profile ?? opt('--profile', 'auto'), p.width / p.height);
+const P = pickProfile(`${here}profiles`, opt('--profile', header?.profile ?? 'auto'), p.width / p.height);
 const fps = +opt('--fps', 4);
 const width = P.refW, height = Math.round((P.refW * p.height) / p.width / 2) * 2;
 const boxOf = (name) => {

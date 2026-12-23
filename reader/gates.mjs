@@ -12,15 +12,19 @@ import { dirname, isAbsolute, join } from 'node:path';
 
 export const PLATE_NAMES = new Set(['opp_left', 'opp_right', 'you_left', 'you_right']);
 
+const refOf = (j) => j.ref ?? [2360, 1640];
+// A profile's shape, width by height, from its parsed file.
+export const aspectOf = (j) => j.aspect ?? refOf(j)[0] / refOf(j)[1];
+
 export function loadProfile(path) {
   const j = JSON.parse(readFileSync(path, 'utf8'));
-  const ref = j.ref ?? [2360, 1640], ch = j.choose ?? {};
+  const ref = refOf(j), ch = j.choose ?? {};
   const plates = Object.entries(j.plates ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, v, k.endsWith('_hp')]);
   const sig = ch.signature ? JSON.parse(readFileSync(isAbsolute(ch.signature) ? ch.signature : join(dirname(path), ch.signature), 'utf8')) : null;
   return {
-    name: j.name, path, dir: dirname(path), aspect: j.aspect ?? ref[0] / ref[1], refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
+    name: j.name, path, dir: dirname(path), aspect: aspectOf(j), refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
     language: j.language, msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
-    chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
+    chooseLabel: ch.label ?? null, chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
     icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {}, sheet: Boolean(j.sheet), teamScreen: Boolean(j.teamScreen),
@@ -153,12 +157,14 @@ export class Sampler {
     this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
   }
 
-  next(f, t) {
+  // `labelSeen`: for a profile whose choose screen has a label to read (chooseLabel in read.mjs), whether it was there.
+  // It decides instead of the score.
+  next(f, t, labelSeen) {
     const { P } = this;
     const jobs = [];
     const feat = chooseFeature(P, f);
     const score = sum(feat) >= this.minTotal ? pearson(feat, this.mean) : -1;
-    const choose = score > this.threshold;
+    const choose = labelSeen ?? score > this.threshold;
     if (choose) { this.chooseSamples++; this.chooseRun++; } else { this.chooseRun = 0; this.runReads = 0; }
     if (choose && this.chooseRun >= 2 && this.runReads < this.plateReads && t - this.lastPlateT >= this.plateGap) {
       this.runReads++; this.lastPlateT = t;
