@@ -7,6 +7,7 @@ import { editor } from './edit.js';
 import { $, el, say, api, clock } from './shared.js';
 import * as share from './share.js';
 import { areaEditor, showArea } from './game-area.js';
+import { screenText } from './screens.mjs';
 
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
 const STATUS = { slp: 'SLP', brn: 'BRN', par: 'PAR', frz: 'FRZ', psn: 'PSN', tox: 'TOX' };
@@ -327,6 +328,8 @@ let view = 'video'; // what the person wants to see at the newest step of a shar
 let fixing = null; // while the game area is being corrected: { area }, null until a corner was moved
 let asking = null; // while "Stop capture?" is asked: { leaveTo }
 let openedAt = Date.now();
+let switching = false, readAsNote = null; // the reader is being started as another screen; what to say about it: { text, until }
+const NOTE_MS = 12_000;
 const feedingThis = () => live() && share.feeding() === log.id;
 
 // A set of nodes built again only when what they show has changed, so that a button keeps its focus between updates.
@@ -407,6 +410,7 @@ function renderLive() {
   if (log.stopping) say('Stopping. The last text is being read.');
   else if (fixing) say('Is only the game in the box? Drag a corner to fix it.', { buttons: [['Done', endFixing, 'primary'], ['Cancel', () => { fixing = null; renderLive(); }]] });
   else if (lost) say('Sharing ended. Your turn log is kept.', { warn: true, buttons: [['Share again', shareAgain, 'primary'], ['Finish', () => endCapture()]] });
+  else if (readAsNote && Date.now() < readAsNote.until) say(readAsNote.text, { warn: !!readAsNote.warn });
   else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say('Nothing read yet. In a battle already? Check the box.', { warn: true, buttons: [['Check game area', startFixing]] });
   else if (!replay && !log.picture) say('Waiting for a picture');
   else if (!replay) say('Waiting for a battle. Queue up, and the steps start by themselves.');
@@ -419,7 +423,7 @@ function renderLive() {
 }
 
 let shareCount = 0; // which share the picture on the page is of
-share.onShareChange(() => { shareCount += 1; if (live()) renderLive(); });
+share.onShareChange(() => { shareCount += 1; if (live()) { renderLive(); followScreen(); } });
 function startFixing() { fixing = { area: null }; renderLive(); }
 // Done without moving a corner leaves the area what it was, a guess or not.
 function endFixing() {
@@ -430,6 +434,33 @@ function endFixing() {
 $('[data-area]').addEventListener('click', () => { if (fixing) { fixing = null; renderLive(); } else startFixing(); });
 for (const b of document.querySelectorAll('[data-view-as]')) {
   b.addEventListener('click', () => { view = b.dataset.viewAs; fixing = null; if (view === 'video' && replay && !atNewest()) actions.live(); else if (replay) render(); else renderLive(); });
+}
+
+// The app keeps looking at the shared picture (share.js). When it reads the game as another screen than the capture
+// was started as, on two looks in a row, the capture goes on as that one. A capture whose own screen was read in this
+// share has turns worth keeping: the app then says what to do instead, once for a screen. One whose screen never read
+// (`unread`) has at most turns made of noise, and those are set aside.
+let refused = null;
+async function followScreen() {
+  if (!feedingThis() || log.stopping) return;
+  share.wantScreen(log.source.profile);
+  const found = share.found();
+  if (!found?.sure || found.profile === log.source.profile) { refused = null; return; }
+  if (found.times < 2 || switching || refused === found.profile) return;
+  const to = profiles.find((p) => p.name === found.profile);
+  if (!to) return;
+  switching = true;
+  try {
+    await api(`/api/logs/${encodeURIComponent(log.id)}/screen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile: to.name, unread: !share.wasRead(log.source.profile) }) });
+    if (!feedingThis()) return;
+    log.source = { ...log.source, profile: to.name };
+    share.feed(log.id, to.aspect);
+    share.wantScreen(to.name);
+    share.remember(to.name);
+    openedAt = Date.now();
+    readAsNote = { text: `The picture reads as ${screenText(profiles, to.name)}. Reading goes on as that.`, until: Date.now() + NOTE_MS };
+    renderLive();
+  } catch (e) { refused = to.name; readAsNote = { text: e.message, until: Date.now() + NOTE_MS, warn: true }; renderLive(); } finally { switching = false; }
 }
 
 // The same capture goes on: its reader has been shown the last picture meanwhile.
@@ -470,6 +501,7 @@ function useLive(next) {
     $('[data-replay]').hidden = false;
     if (!games.length) document.title = `${log.title} · Battle · PokéCal Tracker`;
     renderLive();
+    followScreen();
     liveTimer = setTimeout(watch, LIVE_POLL_MS);
     return;
   }

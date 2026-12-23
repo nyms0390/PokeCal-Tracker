@@ -16,6 +16,7 @@ import { baseOf } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
+import { createLocator } from './locator.mjs';
 import { aspectOf } from '../reader/gates.mjs';
 import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
@@ -86,7 +87,8 @@ const body = async (req) => (await bytes(req, MAX_BODY)).toString('utf8');
 
 // captures: where live captures come from, as { list, args } (ui/captures.mjs).
 // ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures } = {}) {
+// locator: what finds the game in a shared picture, as { locate, close } (ui/locator.mjs).
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures, locator = createLocator() } = {}) {
   const sessions = createSessions(sessionsDir);
   const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs });
 
@@ -217,6 +219,29 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return { ok: true };
   }
 
+  // Where the game is in a picture of the shared window, and which screen it is. `also`: the area in use, as
+  // "x,y,w,h" in fractions of the picture, tried first; `first`: the screen in use.
+  async function find(url, req) {
+    const jpeg = await bytes(req, MAX_FRAME);
+    if (!(jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new HttpError(400, 'Expected a JPEG picture.');
+    const [x, y, w, h] = (url.searchParams.get('also') ?? '').split(',').map(Number);
+    const also = [x, y, w, h].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) && w > 0 && h > 0 ? [{ x, y, w, h }] : [];
+    return locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
+  }
+
+  // Reads a running capture of a shared window as another screen from here on.
+  async function readAs(id, data) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    const profile = askedProfile(data?.profile);
+    if (!profile) throw new HttpError(400, 'Expected JSON with a "profile".');
+    const all = profiles(), to = all.find((p) => p.name === profile), now = sessions.meta(id).source.profile;
+    // A new reader starts the log anew. With turns in it the capture goes on as the screen it has, unless the page
+    // says that screen was never read in the picture (`unread`): its turns are then noise read at another screen's places.
+    if (now !== profile && sessions.hasTurns(id) && data.unread !== true) throw new HttpError(409, `This capture has turns read as ${now ? screenText(all, now) : 'its first screen'}, so it goes on as that. To read ${screenText(all, profile)}, stop the capture and start a new one.`);
+    if (!await jobs.readAs(id, profile, to.aspect)) throw new HttpError(409, 'This live capture is not running any more.');
+    return status(id);
+  }
+
   async function stopLive(id) {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
     if (!await jobs.endCapture(id)) throw new HttpError(409, 'This live capture is not running any more.');
@@ -281,12 +306,14 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       if (url.searchParams.get('key') !== feed.key) throw new HttpError(403, 'Only the reader can open this.');
       return { feed };
     }
-    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop)$/);
+    if (req.method === 'POST' && p === '/api/locate') return { json: await find(url, req) };
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
       if (act[2] === 'stop') return { json: await stopLive(id) };
       if (act[2] === 'revert') return { json: await revert(id) };
       let data; try { data = JSON.parse(await body(req)); } catch { data = null; }
+      if (act[2] === 'screen') return { json: await readAs(id, data) };
       return { json: await edit(id, data) };
     }
     if (one && req.method === 'DELETE') { await remove(decodeId(one[1])); return { json: { ok: true } }; }
@@ -329,7 +356,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     }
   });
   server.stopJobs = () => jobs.stopAll();
-  server.on('close', () => { server.stopJobs(); });
+  server.on('close', () => { server.stopJobs(); locator.close(); });
   return server;
 }
 

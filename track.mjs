@@ -22,7 +22,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
-import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
+import { allProfiles, chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
+import { profileByReading, reads } from './reader/locate.mjs';
 import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
 import { readTeamTab, teamTab } from './reader/team-screen.mjs';
@@ -47,7 +48,7 @@ const duration = opt('--duration') ? +opt('--duration') : null;
 const programStart = Date.now();
 
 // ---------- source and profile ----------
-let input, P, width, height, liveWindow = '';
+let input, P, width, height, liveWindow = '', shape = null;
 if (live) {
   if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
   else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
@@ -65,6 +66,7 @@ if (live) {
   const p = probe(v);
   P = pickProfile(profilesDir, opt('--profile', 'auto'), p.width / p.height);
   // Sample at the profile's ref size (the stroke thresholds were learned there; the iPad and broadcast recordings are that size).
+  shape = p;
   width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
 }
 
@@ -88,6 +90,22 @@ if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('erro
 const stallS = input.url ? Infinity : +opt('--stall', 30), TICK_MS = 500;
 if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
 const watched = (p) => { ffProc = p; silentMs = 0; };
+
+// ---------- a video on Automatic: which of two screens of one shape ----------
+// Two screens can have one shape (a tournament broadcast and the player's own view are both 16:9). Then the video
+// says which it is: the one whose HP stand where that screen draws them, on two pictures of the first ten minutes.
+// Without a battle in them it stays the first by name.
+const alike = !live && opt('--profile', 'auto') === 'auto' && !has('--no-ocr') && !opt('--learn-choose-video') ? allProfiles(profilesDir).filter((q) => Math.abs(q.aspect / P.aspect - 1) < 0.01) : [];
+if (alike.length > 1) {
+  const PROBE_EVERY_S = 3, PROBE_FOR_S = 600, w = 1280, h = Math.round((w * shape.height) / shape.width / 2) * 2;
+  const probing = await loadRecognizer({ ...(await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') })), threads: +opt('--threads', 2) });
+  const pictures = (async function* () { for await (const f of frames({ input, fps: 1 / PROBE_EVERY_S, width: w, height: h, onProcess: watched })) { if (f.t - (input.from ?? 0) > PROBE_FOR_S) return; yield f; } })();
+  const read = await profileByReading(alike, pictures, (Q, f) => reads(probing, Q, f, [0, 0, f.width, f.height]));
+  ffProc = null;
+  await probing.release();
+  log(read ? `track: the video reads as ${read.name}` : `track: no battle was read in the first ${PROBE_FOR_S / 60} minutes to tell ${alike.map((q) => q.name).join(' from ')}; reading as ${P.name}`);
+  if (read) { P = read; width = P.refW; height = Math.round((P.refW * shape.height) / shape.width / 2) * 2; }
+}
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.

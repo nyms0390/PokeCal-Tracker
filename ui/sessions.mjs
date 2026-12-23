@@ -48,6 +48,8 @@ export function createSessions(sessionsDir) {
     file,
     exists: (id) => existsSync(file(id, 'session.json')),
     hasLog: (id) => existsSync(file(id, 'turn-log.jsonl')),
+    // Whether the turn log holds a turn yet.
+    hasTurns: (id) => { try { return readFileSync(file(id, 'turn-log.jsonl'), 'utf8').includes('"type":"turn"'); } catch { return false; } },
     meta: (id) => JSON.parse(readFileSync(file(id, 'session.json'), 'utf8')),
     readLog,
     ids: () => readdirSync(sessionsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(sessionsDir, d.name, 'session.json'))).map((d) => d.name),
@@ -64,6 +66,9 @@ export function createSessions(sessionsDir) {
 
     // A new title for a session (a YouTube video's own, once yt-dlp has said it). A folder already removed stays removed.
     rename(m, title) { if (existsSync(dir(m.id))) save({ ...this.meta(m.id), title }); },
+
+    // The screen a running capture is read as from now on.
+    setProfile(id, profile) { if (existsSync(dir(id))) { const m = this.meta(id); save({ ...m, source: { ...m.source, profile } }); } },
 
     // Keeps why a reading failed, so the list can say it after the app restarts. A folder already removed stays removed.
     setError(m, error) { if (existsSync(dir(m.id))) save({ ...m, error }); },

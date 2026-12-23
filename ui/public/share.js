@@ -9,6 +9,7 @@ const JPEG_QUALITY = 0.92;
 export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
 
 let stream = null, video = null, ratio = null, fitTo = null, area = null, canvas = null, screenAspect = null, sendingTo = null, ticker = null, sending = false, lostAt = 0;
+let located = null, wanted = null, looking = false, lookedAt = 0, lookTimer = null, lastGuess = null, failed = false;
 const listeners = new Set();
 const changed = () => { for (const f of listeners) f(); };
 
@@ -23,7 +24,7 @@ export const source = () => (video ? { width: video.videoWidth, height: video.vi
 export const gameArea = () => area;
 // `aspect`: the area is a guess for a game of this shape, made again when the window changes size. Without it the
 // area was set by hand and stays where it is.
-export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; ratio = video.videoWidth / video.videoHeight; changed(); }
+export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; ratio = video.videoWidth / video.videoHeight; lookedAt = 0; changed(); }
 // The game area of a window just picked, for a screen (`profile`) of shape `aspect`: the box last set by hand for that
 // screen when the picture has the same shape, else a guess. True when it is the box set by hand.
 export function chooseGameArea(profile, aspect) {
@@ -48,6 +49,79 @@ export function remember(profile, picked = false) {
   try { localStorage.setItem(REMEMBERED, JSON.stringify({ profile, shape: ratio, ...(picked ? { picked } : {}), ...(fitTo ? {} : { area }) })); } catch { /* storage is off: nothing is remembered */ }
 }
 
+// ---------- finding the game by reading ----------
+// The app looks at the whole shared picture (/api/locate): where the game is, and which screen it is, told by what can
+// be read at the places a screen draws its HP and names. Until a battle shows nothing can be read, and the answer is
+// the likeliest rectangle by the picture's lines. What was read replaces a box or a screen that does not read, however
+// it was set; a box that reads stays.
+const LOOK_MS = { setup: 1000, unsure: 2000, sure: 5000, failed: 15000 }; // how often: before the capture, while nothing was read, after; when the app could not look
+const LOOK_WIDTH = 2560; // the widest picture sent
+const SAME = 0.004; // areas this close are one: a line a pixel off is no reason to move the box
+let lookCanvas = null;
+
+// What the last look found: null before the first answer, else { sure, profile?, times?, ratio?, failed? }: `sure` with
+// the screen (`profile`) that was read, `times` looks in a row; or not sure with the shape of the likeliest rectangle
+// (`ratio`, null when there is none); `failed` when the app could not look at the picture at all.
+export const found = () => located;
+// Whether a look at this share has ever read the picture as this screen.
+const seen = new Set();
+export const wasRead = (profile) => seen.has(profile);
+// The screen in use, which a look prefers among equals.
+export function wantScreen(profile) { wanted = profile || null; }
+const sameArea = (a, b) => !!a && !!b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= SAME);
+
+async function look() {
+  const mine = stream, v = video;
+  if (!mine || looking || !v?.videoWidth) return;
+  looking = true; lookedAt = Date.now();
+  try {
+    const w = Math.min(LOOK_WIDTH, v.videoWidth), h = Math.round((w * v.videoHeight) / v.videoWidth);
+    lookCanvas ??= document.createElement('canvas');
+    if (lookCanvas.width !== w || lookCanvas.height !== h) { lookCanvas.width = w; lookCanvas.height = h; }
+    lookCanvas.getContext('2d').drawImage(v, 0, 0, w, h);
+    const jpeg = await new Promise((res) => lookCanvas.toBlob(res, 'image/jpeg', JPEG_QUALITY));
+    const was = area;
+    const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}) });
+    const res = await fetch(`/api/locate?${query}`, { method: 'POST', body: jpeg });
+    if (stream !== mine || area !== was) return; // the share or the box changed meanwhile: look again
+    if (!res.ok) { cannotLook(); return; }
+    const answer = await res.json();
+    if (answer.skipped) return;
+    failed = false;
+    if (answer.found) {
+      const moved = !sameArea(area, answer.found.area), other = !located?.sure || located.profile !== answer.found.profile;
+      located = { sure: true, profile: answer.found.profile, times: other ? 1 : located.times + 1 };
+      seen.add(answer.found.profile);
+      if (moved) {
+        area = answer.found.area; fitTo = null; ratio = v.videoWidth / v.videoHeight;
+        // The box of a running capture is the one the next capture of this window starts from.
+        if (sendingTo && wanted === answer.found.profile) remember(wanted);
+      }
+      if (moved || other) changed();
+    } else if (!located?.sure) {
+      // A guess is taken when two looks in a row give it, and never over a box set by hand (fitTo is null then).
+      const g = answer.guess, twice = !!g && sameArea(g.area, lastGuess?.area) && g.ratio === lastGuess?.ratio;
+      lastGuess = g;
+      const next = { sure: false, ratio: g?.ratio ?? null };
+      const moved = twice && fitTo != null && !sameArea(area, g.area);
+      if (moved) { area = g.area; fitTo = g.ratio; }
+      if (moved || !located || located.ratio !== next.ratio) { located = next; changed(); }
+    }
+  } catch { if (stream === mine) cannotLook(); } finally { looking = false; }
+}
+// The app could not look (no ffmpeg, no model, or it is gone): the box stays the guess from the picture's shape, the
+// page says so, and the next try comes later.
+function cannotLook() {
+  failed = true;
+  if (!located) { located = { sure: false, ratio: null, failed: true }; changed(); }
+}
+// Called often, from the page's timer before the capture and from the worker's during it (a hidden page's own timers
+// are slowed down): looks when it is time.
+function lookIfDue() {
+  if (!stream) return;
+  if (Date.now() - lookedAt >= (failed ? LOOK_MS.failed : located?.sure ? LOOK_MS.sure : sendingTo ? LOOK_MS.unsure : LOOK_MS.setup)) look();
+}
+
 function drop() {
   for (const t of stream?.getTracks() ?? []) t.stop();
   stream = null;
@@ -70,11 +144,15 @@ export async function pick() {
   v.muted = true; v.srcObject = next;
   v.addEventListener('resize', () => {
     if (video !== v || !area) return;
-    if (fitTo) setGameArea(guessArea(v, fitTo), fitTo); else changed();
+    // Another size: what was found is found again.
+    located = lastGuess = null; failed = false;
+    if (fitTo) setGameArea(guessArea(v, fitTo), fitTo); else { lookedAt = 0; changed(); }
   });
   await v.play();
   drop();
   stream = next; video = v;
+  located = lastGuess = null; failed = false; lookedAt = 0; seen.clear();
+  lookTimer ??= setInterval(lookIfDue, 250);
   const mine = next;
   next.getVideoTracks()[0].addEventListener('ended', () => { if (stream === mine) { stream = null; lostAt = Date.now(); changed(); } });
   changed();
@@ -111,7 +189,7 @@ export function feed(id, aspect) {
     const script = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${PICTURE_MS})`], { type: 'text/javascript' }));
     ticker = new Worker(script);
     ticker.addEventListener('message', () => URL.revokeObjectURL(script), { once: true });
-    ticker.onmessage = send;
+    ticker.onmessage = () => { send(); lookIfDue(); };
   }
   send();
 }
@@ -119,6 +197,7 @@ export function feed(id, aspect) {
 export function endShare() {
   sendingTo = null; canvas = null; area = fitTo = null;
   ticker?.terminate(); ticker = null;
+  clearInterval(lookTimer); lookTimer = null; located = lastGuess = null; seen.clear();
   drop(); video = null;
   changed();
 }

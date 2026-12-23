@@ -23,7 +23,7 @@ export function loadProfile(path) {
   const sig = ch.signature ? JSON.parse(readFileSync(isAbsolute(ch.signature) ? ch.signature : join(dirname(path), ch.signature), 'utf8')) : null;
   return {
     name: j.name, path, dir: dirname(path), aspect: aspectOf(j), refW: ref[0], refH: ref[1], feed: j.feed ?? [0, 0, 1, 1],
-    language: j.language, msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
+    language: j.language, ownHp: j.ownHp ?? 'hp', msg: j.msg, msgTight: j.msgTight ?? j.msg, msgText: j.msgText, msgEmpty: j.msgEmpty ?? 100, field: j.field ?? null,
     chooseLabel: ch.label ?? null, chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
