@@ -43,6 +43,12 @@ export function createLocator({ worker = WORKER, idleMs = IDLE_MS } = {}) {
         next();
       }).then((m) => { if (m.error) throw new HttpError(500, `The picture could not be looked at: ${m.error}.`); return m; });
     },
-    close() { clearTimeout(idle); child?.kill(); child = null; },
+    // Whoever still waits for an answer gets none: their pictures count as overtaken.
+    close() {
+      clearTimeout(idle);
+      const c = child; child = null; c?.kill();
+      for (const w of [busy, waiting]) w?.res({ skipped: true });
+      busy = waiting = null;
+    },
   };
 }

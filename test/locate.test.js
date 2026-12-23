@@ -169,6 +169,7 @@ test('a JPEG\'s size is read from its header, and areas turn into pixels and bac
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, 1080 >> 8, 1080 & 255, 1920 >> 8, 1920 & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
   assert.deepEqual(jpegSize(jpeg), { width: 1920, height: 1080 });
   assert.equal(jpegSize(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), null);
+  assert.deepEqual(jpegSize(Buffer.concat([jpeg.subarray(0, 8), Buffer.from([0xff, 0xff]), jpeg.subarray(8)])), { width: 1920, height: 1080 }, 'fill bytes before a marker');
   const frame = { width: 2938, height: 1734 }, box = [102, 90, 2701, 1520];
   assert.deepEqual(areaToBox(boxToArea(box, frame), frame), box);
   assert.deepEqual(areaToBox({ x: 0, y: 0.5, w: 1, h: 0.5 }, frame), [0, 867, 2938, 867]);
@@ -208,6 +209,11 @@ test('the app looks at one picture at a time, and a newer one takes the place of
     assert.deepEqual(b, { skipped: true });
     assert.equal(c.found.profile, 'three');
     await assert.rejects(locator.locate(Buffer.from('bad')), /could not be looked at: not a JPEG picture/);
+    // Closed while one picture is looked at and one waits: both get an answer, and nobody hangs.
+    const open = [locator.locate(Buffer.from('four')), locator.locate(Buffer.from('five'))];
+    await new Promise((r) => setTimeout(r, 50));
+    locator.close();
+    assert.deepEqual(await Promise.all(open), [{ skipped: true }, { skipped: true }]);
   } finally { locator.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 

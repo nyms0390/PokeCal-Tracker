@@ -94,16 +94,16 @@ const watched = (p) => { ffProc = p; silentMs = 0; };
 // ---------- a video on Automatic: which of two screens of one shape ----------
 // Two screens can have one shape (a tournament broadcast and the player's own view are both 16:9). Then the video
 // says which it is: the one whose HP stand where that screen draws them, on two pictures of the first ten minutes.
-// Without a battle in them it stays the first by name.
+// Without a battle in them it stays the first by name. Only the part asked for (--from, --to) is looked at.
 const alike = !live && opt('--profile', 'auto') === 'auto' && !has('--no-ocr') && !opt('--learn-choose-video') ? allProfiles(profilesDir).filter((q) => Math.abs(q.aspect / P.aspect - 1) < 0.01) : [];
 if (alike.length > 1) {
   const PROBE_EVERY_S = 3, PROBE_FOR_S = 600, w = 1280, h = Math.round((w * shape.height) / shape.width / 2) * 2;
   const probing = await loadRecognizer({ ...(await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') })), threads: +opt('--threads', 2) });
-  const pictures = (async function* () { for await (const f of frames({ input, fps: 1 / PROBE_EVERY_S, width: w, height: h, onProcess: watched })) { if (f.t - (input.from ?? 0) > PROBE_FOR_S) return; yield f; } })();
+  const pictures = (async function* () { for await (const f of frames({ input, fps: 1 / PROBE_EVERY_S, width: w, height: h, onProcess: watched })) { if (f.t - (input.from ?? 0) > PROBE_FOR_S || (opt('--to') && f.t > +opt('--to'))) return; yield f; } })();
   const read = await profileByReading(alike, pictures, (Q, f) => reads(probing, Q, f, [0, 0, f.width, f.height]));
   ffProc = null;
   await probing.release();
-  log(read ? `track: the video reads as ${read.name}` : `track: no battle was read in the first ${PROBE_FOR_S / 60} minutes to tell ${alike.map((q) => q.name).join(' from ')}; reading as ${P.name}`);
+  log(read ? `track: the video reads as ${read.name}` : `track: no battle was read in the first ${PROBE_FOR_S / 60} minutes of what was asked for to tell ${alike.map((q) => q.name).join(' from ')}; reading as ${P.name}`);
   if (read) { P = read; width = P.refW; height = Math.round((P.refW * shape.height) / shape.width / 2) * 2; }
 }
 

@@ -162,7 +162,7 @@ test('a capture with turns goes on as it is when its own screen was read in its 
     assert.ok(turns(id, 'before-ipad-zh'), 'what the first reader wrote is set aside');
     // Now it runs as the screen the looks read, and has turns again: those stay.
     await until('a turn as the broadcast', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
-    assert.equal((await look(id)).status, 200);
+    assert.equal((await look(id)).status, 200); // the second look that reads the broadcast: once is not enough
     const no = await screen(id, 'player-zh');
     assert.equal(no.status, 409);
     assert.match((await no.json()).error, /has turns read as .*Broadcast.*stop the capture and start a new one/);

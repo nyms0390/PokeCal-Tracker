@@ -229,6 +229,7 @@ function largest(frame, ratio) {
 // A JPEG's width and height, from its frame header; null when it has none.
 export function jpegSize(b) {
   for (let p = 2; p + 9 < b.length && b[p] === 0xff;) {
+    if (b[p + 1] === 0xff) { p++; continue; } // a fill byte before a marker
     const marker = b[p + 1];
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: b.readUInt16BE(p + 5), width: b.readUInt16BE(p + 7) };
     p += 2 + b.readUInt16BE(p + 2);
