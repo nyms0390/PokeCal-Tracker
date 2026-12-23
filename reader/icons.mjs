@@ -16,7 +16,8 @@ export const SOURCE = { repo: 'KevinToodlepoot/pokemon-champions-sprites', commi
 const RAW = `https://raw.githubusercontent.com/${SOURCE.repo}/${SOURCE.commit}/sprites`;
 
 // "Mr. Rime" -> "mr-rime": lowercase, spaces and underscores to hyphens, punctuation dropped.
-export const spriteId = (name) => name.toLowerCase().replace(/[ _]/g, '-').replace(/[^a-z0-9-]/g, '');
+// The catalog's "-F" forms (Basculegion-F, Indeedee-F, Meowstic-F), whose females look different, are "-female" there.
+export const spriteId = (name) => name.toLowerCase().replace(/[ _]/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-f$/, '-female');
 
 export function iconsDir() {
   return process.env.POKECAL_ICONS ?? join(cacheDir(), 'icons');
@@ -255,7 +256,8 @@ export function readIcons(library, layout, f, regions) {
 // Written when a download ran to its end: a folder without it (a first download that was cut off) is not a whole
 // library, and matching against part of one makes wrong matches look certain.
 const COMPLETE = '.complete';
-const stamp = (names) => `${SOURCE.commit} ${new Set(names.map(spriteId)).size}`;
+const NAMING = 2; // goes up when spriteId names a sprite differently, so that a folder from before is filled up
+const stamp = (names) => `${SOURCE.commit} ${new Set(names.map(spriteId)).size} ${NAMING}`;
 // names: the catalog names the folder should cover. A folder from another sprite commit or a smaller catalog is not whole.
 export function iconsComplete(names, dir = iconsDir()) {
   try { return readFileSync(join(dir, COMPLETE), 'utf8').trim() === stamp(names); } catch { return false; }

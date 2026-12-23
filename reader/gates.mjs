@@ -5,6 +5,9 @@
 //   - choose screen: the profile's feature (iPad move-panel gradient, broadcast "choosing actions" strokes),
 //     Pearson-correlated with the learned template; plates + HP boxes + field from the 2nd choose sample of a run,
 //     at most `plateReads` times per run.
+//   - HP during a turn (profiles with "hpDuringTurn"): a plate that shows up between choose screens is read while its
+//     number moves and twice more once it stands still, so parse.mjs can tell a settled value from a passing one.
+//   - win screen (profiles with "result"): the WIN! box, on samples with its red ground and white letters.
 //   - team preview: grayscale thumbnail gate, only before the first choose screen.
 // Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy, cw, ch).
 import { readdirSync, readFileSync } from 'node:fs';
@@ -27,7 +30,7 @@ export function loadProfile(path) {
     chooseLabel: ch.label ?? null, chooseKind: ch.kind ?? 'gradient', chooseBox: ch.box, signature: sig,
     banners: (j.banners ?? []).map((b) => [b.name ?? 'ability', b.box]), bannerEmpty: j.bannerEmpty ?? 300,
     previewName: j.preview?.name ?? null, previewOwn: j.preview?.own ?? null, plates,
-    icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {}, sheet: Boolean(j.sheet), teamScreen: j.teamScreen ?? null,
+    icons: j.icons ?? null, readBoxes: j.readBoxes ?? null, singleLine: j.singleLine ?? null, reader: j.reader ?? {}, sheet: Boolean(j.sheet), hpDuringTurn: Boolean(j.hpDuringTurn), result: j.result ?? null, teamScreen: j.teamScreen ?? null,
   };
 }
 
@@ -69,6 +72,20 @@ export function textGrid(P, f, b, gw, gh) {
     }
   }
   return acc;
+}
+
+// Shares of red-ground and white-letter pixels in a box (the broadcast's "GAME WIN!" screen), every 3rd pixel.
+export function redWhite(P, f, b) {
+  const [x0, y0, w, h] = rect(P, f, b);
+  const { data, width, height } = f;
+  let n = 0, red = 0, white = 0;
+  for (let y = y0; y < Math.min(height, y0 + h); y += 3) for (let x = x0; x < Math.min(width, x0 + w); x += 3) {
+    const p = (y * width + x) * 3, r = data[p], g = data[p + 1], bl = data[p + 2];
+    n++;
+    if (r > 60 && r > 2 * Math.max(g, bl)) red++;
+    else if (Math.min(r, g, bl) > 200) white++;
+  }
+  return { red: red / Math.max(1, n), white: white / Math.max(1, n) };
 }
 
 // Per-cell mean grey over a 32×8 grid, every 3rd pixel.
@@ -142,7 +159,21 @@ class TextGate {
   }
 }
 
-// The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score }.
+// A plate during a turn: its HP number and name both have strokes. The grid of a number that stands still changes by
+// under 0.04 between samples and one that moves by more (measured on two broadcasts), so it is read on the sample
+// that changed it and the next `STILL_READS`.
+const PLATE_HP_STROKES = 30, PLATE_NAME_STROKES = 50, HP_MOVED = 0.04, STILL_READS = 2;
+class PlateGate {
+  constructor() { this.last = null; this.still = 0; }
+  update(hp, nameTotal) {
+    if (sum(hp) < PLATE_HP_STROKES || nameTotal < PLATE_NAME_STROKES) { this.last = null; return false; }
+    if (!this.last || relDiff(hp, this.last) >= HP_MOVED) { this.last = hp; this.still = 0; return true; }
+    return ++this.still <= STILL_READS;
+  }
+}
+
+// The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score,
+// plates: [[slot, name rect, HP rect]] (HP plates up during a turn; read the name only where the HP box has a number) }.
 export class Sampler {
   constructor(P, { fps = 4, stable = 1, msgEmpty, msgForce = 1.5, plateReads = 3, plateGap = 0, tightMsg = false } = {}) {
     if (!P.signature) throw new Error(`profile ${P.name} has no choose signature`);
@@ -150,6 +181,7 @@ export class Sampler {
     this.msgBox = tightMsg ? P.msgTight : P.msg;
     this.msgGate = new TextGate(msgEmpty ?? P.msgEmpty, msgForce, stable);
     this.bannerGates = P.banners.map(() => new TextGate(P.bannerEmpty, msgForce, stable));
+    this.plateGates = P.hpDuringTurn ? P.plates.filter(([, , hp]) => !hp).map(([slot, b]) => ({ slot, name: b, hp: P.plates.find(([n]) => n === `${slot}_hp`)[1], gate: new PlateGate() })) : [];
     this.thumbs = {};
     this.thumbBoxes = P.previewName && P.previewOwn ? [['preview_name', P.previewName], ['preview_own', P.previewOwn]] : [];
     this.chooseRun = 0; this.runReads = 0; this.lastPlateT = -Infinity; this.chooseSamples = 0;
@@ -189,6 +221,15 @@ export class Sampler {
         this.thumbs[name] = s;
       }
     }
-    return { choose, score, t: +lineT.toFixed(2), jobs };
+    const plates = [];
+    for (const { slot, name, hp, gate } of this.plateGates) {
+      if (choose) { gate.last = null; continue; }
+      if (gate.update(textGrid(P, f, hp, 16, 4), sum(textGrid(P, f, name, 16, 4)))) plates.push([slot, rect(P, f, name), rect(P, f, hp)]);
+    }
+    if (P.result && !choose) {
+      const { red, white } = redWhite(P, f, P.result.box);
+      if (red >= P.result.red && white >= P.result.white) jobs.push(['result', rect(P, f, P.result.box), false]);
+    }
+    return { choose, score, t: +lineT.toFixed(2), jobs, plates };
   }
 }

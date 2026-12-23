@@ -46,7 +46,7 @@ export const STEP_TYPES = Object.keys(FIELDS);
 export const STEP_NAME = { turn: 'Choose screen', move: 'Move', hp: 'HP change', faint: 'Faint', switch: 'Switch', mega: 'Mega Evolution', reveal: 'Item or ability', stat: 'Stat change', end: 'Game end' };
 export { SIDES, SLOTS, REFS, STATS, STATUSES };
 
-const baseOf = (name) => String(name ?? '').trim().replace(/-Mega(-[XY])?$/, '');
+const baseOf = (name) => String(name ?? '').trim().replace(/-Mega(-[XYZ])?$/, '');
 const bad = (field, why) => new EditError(`${field.label}: ${why}`);
 const isEmpty = (v) => v == null || v === '' || (typeof v === 'string' && !v.trim());
 

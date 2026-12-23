@@ -22,8 +22,23 @@ export async function readRegion(rec, P, f, name, r, { minConf = DEFAULT_MIN_CON
   const ls = regionLines(P, f, name, r, opts);
   if (!ls.length) return { lines: [], n: 0 };
   const res = await rec.read(ls);
-  const lines = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y })).filter((o) => o.text && o.conf >= minConf);
+  const read = res.map((o, i) => ({ text: o.text, conf: o.conf, x: ls[i].x, y: ls[i].y, box: ls[i].box })).filter((o) => o.text && o.conf >= minConf);
+  const lines = (P.singleLine?.includes(name) ? read : oncePerLine(read)).map(({ box, ...l }) => l);
   return { lines, n: ls.length };
+}
+
+// splitLines can cut one line into an upper and a lower half whose crops, each with room around it, both read as the
+// whole line. Two crops are one line when they share most of their rows, or a quarter and half their glyphs, or any and
+// nearly all their glyphs; the surer reading stays. Two lines that stand close share a few rows too, the room around
+// them, and can be alike ("對手的耿鬼和" above "對手的快龍的").
+export function oncePerLine(read) {
+  const same = (a, b) => {
+    const [ax, ay, aw, ah] = a.box, [bx, by, bw, bh] = b.box;
+    const rows = Math.min(ay + ah, by + bh) - Math.max(ay, by), cols = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+    const h = Math.min(ah, bh);
+    return rows > 0 && cols > 0 && (rows > h / 2 || near(a.text, b.text, Math.floor(Math.max(a.text.length, b.text.length) * (rows > h / 4 ? 0.5 : 0.3))));
+  };
+  return read.filter((a, i) => !read.some((b, j) => j !== i && same(a, b) && (b.conf > a.conf || (b.conf === a.conf && j < i))));
 }
 
 // Whether two texts differ in at most `max` letters (put in, left out or changed).
@@ -50,3 +65,7 @@ export async function seesChooseLabel(rec, P, f) {
 }
 // Whether `read` is the label's word, give or take two letters.
 export const labelReads = (read, word) => near(read.toUpperCase().replace(/[^A-Z]/g, ''), word, 2);
+
+// Whether a text is HP as a plate shows it during a turn: "87%", or "46/159" on a plate that counts points. The "/" can
+// be lost or read as a digit ("191191"), so there the digits decide; parse.mjs checks them against the maximum.
+export const readsAsPlateHp = (text, pct) => (pct ? /\d\s*[%％]/.test(text) : /^\D{0,2}\d(?:[\s/.|]*\d){2,6}\D?$/.test(text));

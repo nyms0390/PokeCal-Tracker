@@ -200,7 +200,8 @@ test('a log read without the team says so when review is given the nickname, sin
 });
 
 test('a Mega the log could not tell apart (Raichu X or Y) is listed as such, not as an unknown name', () => {
-  const log = readLog(join(trackerDir, 'fixtures', 'live-2', 'turn-log.jsonl'));
+  // As logged when the line that names the Mega Stone was missed.
+  const log = JSON.parse(JSON.stringify(readLog(join(trackerDir, 'fixtures', 'live-2', 'turn-log.jsonl'))).replaceAll('Raichu-Mega-Y', 'Raichu-Mega'));
   const review = reviewLog(ctx, log.slice(log.findIndex((e) => e.type === 'match' && e.game === 2)));
   assert.deepEqual(review.unidentified, [{ side: 'opp', name: 'Raichu-Mega', readings: 1, reason: 'form' }]);
   assert.match(formatReview(review), /Raichu-Mega \(1 reading\): the log does not say which of its Mega forms/);

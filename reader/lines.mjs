@@ -51,6 +51,27 @@ export function splitLines(frame, [x0, y0, w, h], { off = 4, minH = 7, stretch =
     if (l && b[0] <= l[1] + 1) l[1] = Math.max(l[1], b[1]); else acc.push([...b]);
     return acc;
   }, []);
+  // A short line beside a long one ("順風！" under "對手的風妖精使出了") has few pixels on every row, so its own waist can
+  // fall under a threshold set by the long line: it then comes out as two halves, each read as a line of its own, or as
+  // one half. Lines of one box are one size, so a band much lower than the tallest is held against its own rows and
+  // grown until it is as high.
+  const tall = Math.max(0, ...bands.map(([a, b]) => b - a + 1));
+  const halves = bands.map(([a, b], i) => {
+    if (b - a + 1 >= tall * 0.8) return [a, b];
+    const own = Math.max(2, Math.max(...rows.subarray(a, b + 1)) * 0.12);
+    const [min, max] = [(bands[i - 1]?.[1] ?? -1) + 1, (bands[i + 1]?.[0] ?? h) - 1];
+    for (const step of [-1, 1]) {
+      for (let y = (step < 0 ? a : b) + step, miss = 0; y >= min && y <= max && b - a + 1 < tall && miss <= 3; y += step) {
+        if (rows[y] >= own) { if (step < 0) a = y; else b = y; miss = 0; } else miss++;
+      }
+    }
+    return [a, b];
+  });
+  bands = halves.reduce((acc, b) => {
+    const l = acc.at(-1);
+    if (l && b[0] - l[1] <= 4 && b[1] - l[0] + 1 <= tall * 1.25) l[1] = b[1]; else acc.push([...b]);
+    return acc;
+  }, []);
 
   const out = [];
   for (const [a, b] of bands) {

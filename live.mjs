@@ -136,7 +136,7 @@ async function readNew() {
     // a replay runs faster than the match did, so its timing says nothing about latency
     const lat = !replay && liveStart != null && e.type !== 'match' ? now - (liveStart + e.t) : null;
     if (lat != null) (latency[e.type] ??= []).push(+lat.toFixed(2));
-    // HP waits for the next choose screen by design, so it says nothing about how far behind the log is.
+    // HP waits for the plate to settle, or for the next choose screen, so it says nothing about how far behind the log is.
     if (lat != null && e.type !== 'hp') recent = [...recent, +lat.toFixed(2)].slice(-RECENT_EVENTS);
     console.log(`${line}${lat != null ? `   (+${lat.toFixed(1)} s)` : ''}`);
     if (e.type === 'end' && !ended && matchLimit > 0 && ++endsSeen >= matchLimit) {

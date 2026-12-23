@@ -293,3 +293,16 @@ test('a benched Pokémon keeps the HP it left with, and says when its last chang
   assert.equal(hpLabel({ hp: null, hpUnread: false }), 'HP not read');
   assert.equal(hpLabel({ hp: { cur: 57, max: null }, hpUnread: false }), '57 HP');
 });
+
+test('a Mega with a letter (Z, as X and Y) is the same Pokémon as before it Mega Evolved', () => {
+  for (const letter of ['X', 'Y', 'Z']) {
+    const events = [
+      { type: 'match', players: {} },
+      { type: 'turn', n: 1, active: { you: { left: { species: 'Lucario', hp: { cur: 148, max: 148 } } }, opp: {} } },
+      { type: 'mega', side: 'you', slot: 'left', species: 'Lucario', form: `Lucario-Mega-${letter}` },
+      { type: 'hp', side: 'you', slot: 'left', species: `Lucario-Mega-${letter}`, from: 148, to: 91, unit: 'hp', cause: 'move' },
+    ];
+    const last = buildReplay(events).steps.at(-1).state;
+    assert.deepEqual([last.active.you.left.species, last.active.you.left.hp.cur, last.bench.you.length], [`Lucario-Mega-${letter}`, 91, 0]);
+  }
+});
