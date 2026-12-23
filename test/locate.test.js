@@ -229,3 +229,19 @@ test('the page asks where the game is with the box and screen in use; what is no
     assert.equal((await fetch(`${base}/api/locate`, { method: 'POST', body: jpeg, headers: { origin: 'https://example.com' } })).status, 403);
   } finally { await server.stopJobs(); server.closeAllConnections(); await new Promise((res) => server.close(res)); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
+
+test('a video in a page is the guess also when the picture itself has a game\'s shape; a thin dark bar is left out by reading', async () => {
+  // A whole 16:9 screen with a page: the game with a line on every side, two thirds of the width.
+  const f = picture(1920, 1080, 250), box = [100, 150, 1280, 720];
+  game(f, box);
+  const { found, guess } = await locate({ rec, profiles, frame: f });
+  assert.equal(found, null);
+  assert.ok(off(guess.box, box) < 0.005, `${guess.box}`);
+  // A dark game under a bar as dark as it: no line between them, so only reading tells where the game starts.
+  const P = profile('player-zh'), g = picture(1280, 790), under = [0, 70, 1280, 720];
+  game(g, under, P);
+  paint(g, [0, 0, 1280, 110], [20, 20, 20]);
+  const read = await locate({ rec, profiles, frame: g });
+  assert.equal(read.found?.profile, 'player-zh');
+  assert.ok(off(read.found.box, under) < 0.005, `${read.found.box}`);
+});

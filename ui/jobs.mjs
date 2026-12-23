@@ -206,8 +206,9 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
             if (job.next && !job.stopping && !job.reason && jobs.get(m.id) === job) {
               const was = job.profile ?? 'first';
               job.profile = job.next.profile; job.feed.only(job.next.aspect); job.next = null;
-              const aside = sessions.file(m.id, `before-${was}`);
-              rmSync(aside, { recursive: true, force: true }); mkdirSync(aside, { recursive: true });
+              let aside = sessions.file(m.id, `before-${was}`);
+              for (let n = 2; existsSync(aside); n++) aside = sessions.file(m.id, `before-${was}-${n}`);
+              mkdirSync(aside, { recursive: true });
               for (const f of ['ocr.jsonl', 'turn-log.jsonl', 'turn-log.sentences.txt', 'live-stats.json']) { try { renameSync(sessions.file(m.id, f), join(aside, f)); } catch { /* not written yet */ } }
               sessions.setProfile(m.id, job.profile);
               job.child = run(job.profile); job.tail = '';

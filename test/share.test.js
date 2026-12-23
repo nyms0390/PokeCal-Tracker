@@ -143,25 +143,49 @@ test('a capture started as the wrong screen goes on as another one: a new reader
   } finally { await a.close(); }
 });
 
-test('a capture that has read turns is not started again as another screen, unless its own screen never read', async () => {
-  const a = await app(null);
+test('a capture with turns goes on as it is when its own screen was read in its pictures; else it is switched and the old log set aside', async () => {
+  // The app's finder, standing in: every picture reads as the broadcast.
+  const locator = { locate: async () => ({ found: { area: { x: 0, y: 0, w: 1, h: 1 }, profile: 'broadcast-en' }, guess: null }), close() {} };
+  const a = await app(null, { locator });
+  const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
+  const look = (id) => fetch(`${a.base}/api/locate?log=${id}`, { method: 'POST', body: picture('x') });
+  const turns = (id, folder = '') => { try { return /"type":"turn"/.test(readFileSync(join(a.dir, id, folder, 'turn-log.jsonl'), 'utf8')); } catch { return false; } };
   try {
-    const { id } = await a.start('broadcast-en');
+    // Started as the iPad by mistake: turns of noise, and no look ever read the picture as the iPad.
+    const { id } = await a.start('ipad-zh');
     const share = setInterval(() => a.frame(id, picture('x')), 50);
     await until('the first turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
-    const res = await fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile: 'player-zh' }) });
-    assert.equal(res.status, 409);
-    assert.match((await res.json()).error, /has turns read as .*Broadcast.*stop the capture and start a new one/);
+    assert.equal((await look(id)).status, 200);
+    const res = await screen(id, 'broadcast-en');
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).source.profile, 'broadcast-en');
+    assert.ok(turns(id, 'before-ipad-zh'), 'what the first reader wrote is set aside');
+    // Now it runs as the screen the looks read, and has turns again: those stay.
+    await until('a turn as the broadcast', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    assert.equal((await look(id)).status, 200);
+    const no = await screen(id, 'player-zh');
+    assert.equal(no.status, 409);
+    assert.match((await no.json()).error, /has turns read as .*Broadcast.*stop the capture and start a new one/);
     const s = await a.get(id);
     assert.equal(s.state, 'live');
     assert.equal(s.source.profile, 'broadcast-en');
     assert.ok(s.events.some((e) => e.type === 'turn'), 'the turns are still there');
-    // The page saw that the capture's own screen never read in the picture: its turns are noise. The capture goes on
-    // as the other screen, and what was written is set aside, not removed.
-    const forced = await fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile: 'player-zh', unread: true }) });
-    assert.equal(forced.status, 200);
-    assert.equal((await forced.json()).source.profile, 'player-zh');
-    assert.match(readFileSync(join(a.dir, id, 'before-broadcast-en', 'turn-log.jsonl'), 'utf8'), /"type":"turn"/);
+    clearInterval(share);
+    await a.stop(id);
+  } finally { await a.close(); }
+});
+
+test('a second change away from one screen keeps the first log that was set aside', async () => {
+  const a = await app(null);
+  const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
+  try {
+    const { id } = await a.start('ipad-zh');
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    for (const to of ['player-zh', 'ipad-zh', 'player-zh']) {
+      await until('a turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+      assert.equal((await screen(id, to)).status, 200);
+    }
+    assert.deepEqual(readdirSync(join(a.dir, id)).filter((f) => f.startsWith('before-')).sort(), ['before-ipad-zh', 'before-ipad-zh-2', 'before-player-zh']);
     clearInterval(share);
     await a.stop(id);
   } finally { await a.close(); }

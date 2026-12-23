@@ -437,9 +437,9 @@ for (const b of document.querySelectorAll('[data-view-as]')) {
 }
 
 // The app keeps looking at the shared picture (share.js). When it reads the game as another screen than the capture
-// was started as, on two looks in a row, the capture goes on as that one. A capture whose own screen was read in this
-// share has turns worth keeping: the app then says what to do instead, once for a screen. One whose screen never read
-// (`unread`) has at most turns made of noise, and those are set aside.
+// was started as, on two looks in a row, the capture goes on as that one. The app refuses when the capture's own
+// screen was read in its pictures and its log has turns: those are worth keeping, and the page then says what to do
+// instead, once for a screen. Otherwise what was written is noise, and the app sets it aside.
 let refused = null;
 async function followScreen() {
   if (!feedingThis() || log.stopping) return;
@@ -451,9 +451,10 @@ async function followScreen() {
   if (!to) return;
   switching = true;
   try {
-    await api(`/api/logs/${encodeURIComponent(log.id)}/screen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile: to.name, unread: !share.wasRead(log.source.profile) }) });
+    await api(`/api/logs/${encodeURIComponent(log.id)}/screen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile: to.name }) });
     if (!feedingThis()) return;
     log.source = { ...log.source, profile: to.name };
+    replay = null; games = []; // the steps shown were the old reader's
     share.feed(log.id, to.aspect);
     share.wantScreen(to.name);
     share.remember(to.name);

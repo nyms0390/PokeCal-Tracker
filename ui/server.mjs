@@ -226,8 +226,13 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (!(jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new HttpError(400, 'Expected a JPEG picture.');
     const [x, y, w, h] = (url.searchParams.get('also') ?? '').split(',').map(Number);
     const also = [x, y, w, h].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) && w > 0 && h > 0 ? [{ x, y, w, h }] : [];
-    return locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
+    const answer = await locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
+    // Which screens the pictures of a running capture were read as (readAs, below).
+    const log = url.searchParams.get('log');
+    if (log && answer.found && jobs.feed(log)) readIn.set(log, (readIn.get(log) ?? new Set()).add(answer.found.profile));
+    return answer;
   }
+  const readIn = new Map(); // capture -> the screens its shared picture was read as
 
   // Reads a running capture of a shared window as another screen from here on.
   async function readAs(id, data) {
@@ -235,9 +240,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const profile = askedProfile(data?.profile);
     if (!profile) throw new HttpError(400, 'Expected JSON with a "profile".');
     const all = profiles(), to = all.find((p) => p.name === profile), now = sessions.meta(id).source.profile;
-    // A new reader starts the log anew. With turns in it the capture goes on as the screen it has, unless the page
-    // says that screen was never read in the picture (`unread`): its turns are then noise read at another screen's places.
-    if (now !== profile && sessions.hasTurns(id) && data.unread !== true) throw new HttpError(409, `This capture has turns read as ${now ? screenText(all, now) : 'its first screen'}, so it goes on as that. To read ${screenText(all, profile)}, stop the capture and start a new one.`);
+    // A new reader starts the log anew. With turns in it the capture goes on as the screen it has, unless that screen
+    // was never read in its pictures: its turns are then noise, read at another screen's places.
+    if (!jobs.feed(id)) { readIn.delete(id); throw new HttpError(409, 'This live capture is not running any more.'); }
+    if (now !== profile && sessions.hasTurns(id) && readIn.get(id)?.has(now)) throw new HttpError(409, `This capture has turns read as ${now ? screenText(all, now) : 'its first screen'}, so it goes on as that. To read ${screenText(all, profile)}, stop the capture and start a new one.`);
     if (!await jobs.readAs(id, profile, to.aspect)) throw new HttpError(409, 'This live capture is not running any more.');
     return status(id);
   }

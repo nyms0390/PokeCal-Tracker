@@ -14,6 +14,8 @@ const LINE = 0.6; // a side is a line when this much of it changes
 const LONG = 0.25; // a line worth trying runs this much of the picture without a break
 const SMALLEST = 0.4; // of the picture's width: a game smaller than this is not looked for
 const SHAPE = 0.01; // how close a picture's shape must be to a game's to be the game itself
+const PAGE = 0.6; // of the picture's width: a rectangle with a line on every side and this wide is a video in a page
+const CUT = 0.1; // a picture this near to a game's shape may be the game with a thin bar on one side
 const NEAR = 0.03; // a picture this close to a game's shape is tried, and guessed, as the game itself: the reader reads it so
 
 // The picture `width` wide, as brightness (the largest of red, green, blue).
@@ -178,11 +180,13 @@ export async function reads(rec, P, frame, box) {
 export async function locate({ rec, profiles, frame, also = [], first = null, limit = 6 }) {
   const ratios = [...new Set(profiles.map((p) => p.aspect))];
   const found = byLikelihood(candidates(frame, ratios));
-  const whole = wholePicture(frame, ratios), fits = ratios.map((ratio) => ({ box: largest(frame, ratio), ratio }));
+  const whole = wholePicture(frame, ratios), fits = ratios.flatMap((ratio) => largest(frame, ratio).map((box) => ({ box, ratio })));
   // A picture of a game's shape is the game until something reads elsewhere: its lines are then the game's own panels.
-  // Unless the likeliest rectangle is the picture less a bar (three of its sides are the picture's own edges).
+  // Unless the likeliest rectangle is the picture less a bar (three of its sides are the picture's own edges), or a
+  // video in a page: a line on every side and most of the picture's width, which a broadcast's panels do not have.
   const pick = (c) => c && { box: c.box, ratio: c.ratio };
-  const guess = pick(whole && !(found[0]?.edges >= 3) ? whole : found[0] ?? [...fits].sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0]) ?? null;
+  const outer = found[0] && (found[0].edges >= 3 || (found[0].lines === 4 && found[0].box[2] >= PAGE * frame.width));
+  const guess = pick(whole && !outer ? whole : found[0] ?? fits[0]) ?? null;
   const tries = [];
   for (const box of also) for (const ratio of ratios) if (Math.abs(box[2] / box[3] / ratio - 1) < 0.05) tries.push({ box, ratio });
   const same = (a, b) => a.ratio === b.ratio && a.box.every((v, i) => Math.abs(v - b.box[i]) <= 2);
@@ -211,10 +215,14 @@ function wholePicture(frame, ratios) {
   const shape = frame.width / frame.height, ratio = [...ratios].sort((a, b) => Math.abs(shape / a - 1) - Math.abs(shape / b - 1))[0];
   return ratio && Math.abs(shape / ratio - 1) <= NEAR ? { box: [0, 0, frame.width, frame.height], ratio } : null;
 }
-// The largest area of a shape in the picture, in its middle.
+// The largest area of a shape in the picture: in its middle, and, for a picture near that shape (the game with a thin
+// bar on one side that shows no line), against each end. A game with a strip cut off is not tried: its box would
+// reach outside the picture, which the page's areas cannot say.
 function largest(frame, ratio) {
-  const w = Math.min(frame.width, Math.round(frame.height * ratio)), h = Math.min(frame.height, Math.round(w / ratio));
-  return [Math.round((frame.width - w) / 2), Math.round((frame.height - h) / 2), w, h];
+  const { width: W, height: H } = frame, w = Math.min(W, Math.round(H * ratio)), h = Math.min(H, Math.round(w / ratio));
+  const out = [[Math.round((W - w) / 2), Math.round((H - h) / 2), w, h]];
+  if (Math.abs(W / H / ratio - 1) <= CUT && (W - w > 2 || H - h > 2)) out.push([0, 0, w, h], [W - w, H - h, w, h]);
+  return out;
 }
 
 // ---------- pictures and areas as the page sends them ----------

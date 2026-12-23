@@ -63,9 +63,6 @@ let lookCanvas = null;
 // the screen (`profile`) that was read, `times` looks in a row; or not sure with the shape of the likeliest rectangle
 // (`ratio`, null when there is none); `failed` when the app could not look at the picture at all.
 export const found = () => located;
-// Whether a look at this share has ever read the picture as this screen.
-const seen = new Set();
-export const wasRead = (profile) => seen.has(profile);
 // The screen in use, which a look prefers among equals.
 export function wantScreen(profile) { wanted = profile || null; }
 const sameArea = (a, b) => !!a && !!b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= SAME);
@@ -81,7 +78,7 @@ async function look() {
     lookCanvas.getContext('2d').drawImage(v, 0, 0, w, h);
     const jpeg = await new Promise((res) => lookCanvas.toBlob(res, 'image/jpeg', JPEG_QUALITY));
     const was = area;
-    const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}) });
+    const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}), ...(sendingTo ? { log: sendingTo } : {}) });
     const res = await fetch(`/api/locate?${query}`, { method: 'POST', body: jpeg });
     if (stream !== mine || area !== was) return; // the share or the box changed meanwhile: look again
     if (!res.ok) { cannotLook(); return; }
@@ -91,7 +88,6 @@ async function look() {
     if (answer.found) {
       const moved = !sameArea(area, answer.found.area), other = !located?.sure || located.profile !== answer.found.profile;
       located = { sure: true, profile: answer.found.profile, times: other ? 1 : located.times + 1 };
-      seen.add(answer.found.profile);
       if (moved) {
         area = answer.found.area; fitTo = null; ratio = v.videoWidth / v.videoHeight;
         // The box of a running capture is the one the next capture of this window starts from.
@@ -105,15 +101,15 @@ async function look() {
       const next = { sure: false, ratio: g?.ratio ?? null };
       const moved = twice && fitTo != null && !sameArea(area, g.area);
       if (moved) { area = g.area; fitTo = g.ratio; }
-      if (moved || !located || located.ratio !== next.ratio) { located = next; changed(); }
-    }
+      if (moved || !located || located.failed || located.ratio !== next.ratio) { located = next; changed(); }
+    } else located.times = 0; // read before, not now: "twice in a row" starts again
   } catch { if (stream === mine) cannotLook(); } finally { looking = false; }
 }
 // The app could not look (no ffmpeg, no model, or it is gone): the box stays the guess from the picture's shape, the
 // page says so, and the next try comes later.
 function cannotLook() {
   failed = true;
-  if (!located) { located = { sure: false, ratio: null, failed: true }; changed(); }
+  if (!located?.sure && !located?.failed) { located = { sure: false, ratio: located?.ratio ?? null, failed: true }; changed(); }
 }
 // Called often, from the page's timer before the capture and from the worker's during it (a hidden page's own timers
 // are slowed down): looks when it is time.
@@ -151,7 +147,7 @@ export async function pick() {
   await v.play();
   drop();
   stream = next; video = v;
-  located = lastGuess = null; failed = false; lookedAt = 0; seen.clear();
+  located = lastGuess = null; failed = false; lookedAt = 0;
   lookTimer ??= setInterval(lookIfDue, 250);
   const mine = next;
   next.getVideoTracks()[0].addEventListener('ended', () => { if (stream === mine) { stream = null; lostAt = Date.now(); changed(); } });
@@ -197,7 +193,7 @@ export function feed(id, aspect) {
 export function endShare() {
   sendingTo = null; canvas = null; area = fitTo = null;
   ticker?.terminate(); ticker = null;
-  clearInterval(lookTimer); lookTimer = null; located = lastGuess = null; seen.clear();
+  clearInterval(lookTimer); lookTimer = null; located = lastGuess = null;
   drop(); video = null;
   changed();
 }
