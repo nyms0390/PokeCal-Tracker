@@ -4,7 +4,7 @@ import { battlePage } from './battle.js';
 import * as share from './share.js';
 import { areaEditor, guessArea } from './game-area.js';
 import { screenPicker } from './screen-picker.js';
-import { nearestRatio } from './screens.mjs';
+import { nearestRatio, screenText } from './screens.mjs';
 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : 'end'}` : '');
@@ -167,7 +167,7 @@ function showSetup(on) {
   $('[data-intro]').textContent = on ? 'Live capture' : 'Any source in, a turn log out.';
 }
 const shape = () => { const { width, height } = share.source(); return width / height; };
-const showStart = () => { $('[data-setup-start]').disabled = !setupScreen.value(); };
+const showStart = () => { $('[data-setup-start]').disabled = !setupScreen.value(); share.wantScreen(setupScreen.value()); };
 function fitToScreen() {
   corrected = false;
   fitted = setupScreen.ratio();
@@ -177,8 +177,29 @@ function fitToScreen() {
 // A box set by hand stays when the view or language changes, not the shape.
 let fitted = null;
 function screenPicked() { if (corrected && setupScreen.ratio() === fitted) showStart(); else fitToScreen(); }
-// The picture gives the shape; view and language are last time's, or the only ones that shape is read in, or left open.
-const offerScreen = () => setupScreen.setRatio(shape(), like ?? profiles.find((p) => p.name === share.remembered().profile));
+// Until the game is read: the shape of the likeliest rectangle in the picture (`ratio`), else of the picture itself;
+// view and language are last time's, else the player's own view, which is what a shared window mostly shows.
+const FIRST_TIME = { view: 'gameplay' };
+const offerScreen = (ratio = null) => setupScreen.setRatio(ratio ?? shape(), like ?? profiles.find((p) => p.name === share.remembered().profile) ?? FIRST_TIME);
+// Says what the app found in the picture, and takes it over: what was read settles the box and the lists; before a
+// battle shows, the likeliest rectangle is a guess the person can correct.
+function showFound() {
+  const found = share.found(), title = $('[data-setup-title]'), note = $('[data-setup-found]');
+  if (found?.sure) {
+    if (setupScreen.value() !== found.profile) setupScreen.set(found.profile);
+    chosen = corrected = false; fitted = setupScreen.ratio();
+    title.textContent = 'The game was found';
+    note.textContent = `Read as ${screenText(profiles, found.profile)}. Nothing to set.`;
+  } else {
+    if (found?.ratio && !chosen && !corrected && setupScreen.ratio() !== found.ratio) { offerScreen(found.ratio); fitted = setupScreen.ratio(); }
+    title.textContent = found ? 'Is only the game in the box?' : 'Looking for the game…';
+    note.textContent = !found ? ''
+      : found.failed ? 'The app could not look at the picture, so the box is a guess from its shape, and the lists are as you left them. Drag a corner to fix the box.'
+        : 'No battle is showing yet, so this is a guess. It is checked by itself once a battle shows, here and while live. Drag a corner to fix it now.';
+  }
+  showStart();
+  box?.set(share.gameArea());
+}
 async function chooseWindow() {
   say('');
   try {
@@ -193,10 +214,10 @@ async function chooseWindow() {
     box = null;
     fitted = setupScreen.ratio();
     corrected = share.chooseGameArea(setupScreen.value(), fitted);
-    showStart();
     box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
+    showFound();
     showSetup(true);
-    (setupScreen.value() ? $('[data-setup-start]') : $('[data-setup-profile] [data-list=view]')).focus();
+    $('[data-setup-start]').focus();
   } catch (e) { say(e.message); }
 }
 $('[data-setup-again]').addEventListener('click', chooseWindow);
@@ -205,8 +226,8 @@ share.onShareChange(() => {
   if (left || $('[data-setup]').hidden) return;
   if (!share.sharing()) { showSetup(false); say('Sharing ended before the capture started.'); return; }
   // A window can change size while it is looked at, most often right after it was picked.
-  if (!chosen && !corrected && setupScreen.ratio() !== nearestRatio(profiles, shape())) { offerScreen(); fitToScreen(); return; }
-  if (!corrected) box?.set(share.gameArea());
+  if (!share.found() && !chosen && !corrected && setupScreen.ratio() !== nearestRatio(profiles, shape())) { offerScreen(); fitToScreen(); }
+  showFound();
 });
 
 $('[data-setup-form]').addEventListener('submit', async (e) => {

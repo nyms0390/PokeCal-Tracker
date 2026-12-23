@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,6 +111,108 @@ test('a share that breaks off shows as paused and goes on in the same capture', 
     assert.equal(s.paused, false);
     assert.equal(s.state, 'live');
   } finally { await a.close(); }
+});
+
+// A JPEG's first bytes with a size in them, which is all the app reads of a picture.
+const sized = (width, height, text = '') => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), Buffer.from(text)]);
+
+test('a capture started as the wrong screen goes on as another one: a new reader started as that screen, in the same log', async () => {
+  const a = await app('silent');
+  const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
+  const startedAs = (id) => { try { return readFileSync(join(a.dir, id, 'started-as.txt'), 'utf8').trim().split('\n'); } catch { return []; } };
+  try {
+    const { id } = await a.start('broadcast-en');
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    await until('the first reader', () => startedAs(id).length === 1);
+    assert.equal((await screen(id, 'nope')).status, 400);
+    const res = await screen(id, 'player-zh');
+    assert.equal(res.status, 200);
+    const now = await res.json();
+    assert.equal(now.state, 'live');
+    assert.equal(now.source.profile, 'player-zh');
+    await until('the second reader', () => startedAs(id).length === 2);
+    assert.deepEqual(startedAs(id), ['broadcast-en', 'player-zh']);
+    assert.equal((await screen(id, 'player-zh')).status, 200); // already that screen: nothing to do
+    await sleep(300);
+    assert.equal(startedAs(id).length, 2, 'asking for the screen in use restarts nothing');
+    clearInterval(share);
+    await a.stop(id);
+    assert.equal((await a.get(id)).source.profile, 'player-zh');
+    assert.equal((await screen(id, 'ipad-zh')).status, 409);
+    assert.equal((await screen('nope', 'ipad-zh')).status, 404);
+  } finally { await a.close(); }
+});
+
+test('a capture with turns goes on as it is when its own screen was read in its pictures; else it is switched and the old log set aside', async () => {
+  // The app's finder, standing in: a picture shows the iPad's team menu at first, then every one reads as the broadcast.
+  const area = { x: 0, y: 0, w: 1, h: 1 };
+  let found = { area, profile: 'ipad-zh', menu: true };
+  const locator = { locate: async () => ({ found, guess: null }), close() {} };
+  const a = await app(null, { locator });
+  const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
+  const look = (id) => fetch(`${a.base}/api/locate?log=${id}`, { method: 'POST', body: picture('x') });
+  const turns = (id, folder = '') => { try { return /"type":"turn"/.test(readFileSync(join(a.dir, id, folder, 'turn-log.jsonl'), 'utf8')); } catch { return false; } };
+  try {
+    // Started as the iPad by mistake: turns of noise, and no look ever read a battle as the iPad: its team menu alone is no
+    // reason to keep them.
+    const { id } = await a.start('ipad-zh');
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    await until('the first turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    for (let n = 0; n < 2; n++) assert.equal((await look(id)).status, 200);
+    found = { area, profile: 'broadcast-en' };
+    assert.equal((await look(id)).status, 200);
+    const res = await screen(id, 'broadcast-en');
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).source.profile, 'broadcast-en');
+    assert.ok(turns(id, 'before-ipad-zh'), 'what the first reader wrote is set aside');
+    // Now it runs as the screen the looks read, and has turns again: those stay.
+    await until('a turn as the broadcast', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+    assert.equal((await look(id)).status, 200); // the second look that reads the broadcast: once is not enough
+    const no = await screen(id, 'player-zh');
+    assert.equal(no.status, 409);
+    assert.match((await no.json()).error, /has turns read as .*Broadcast.*stop the capture and start a new one/);
+    const s = await a.get(id);
+    assert.equal(s.state, 'live');
+    assert.equal(s.source.profile, 'broadcast-en');
+    assert.ok(s.events.some((e) => e.type === 'turn'), 'the turns are still there');
+    clearInterval(share);
+    await a.stop(id);
+  } finally { await a.close(); }
+});
+
+test('a second change away from one screen keeps the first log that was set aside', async () => {
+  const a = await app(null);
+  const screen = (id, profile) => fetch(`${a.base}/api/logs/${id}/screen`, { method: 'POST', body: JSON.stringify({ profile }) });
+  try {
+    const { id } = await a.start('ipad-zh');
+    const share = setInterval(() => a.frame(id, picture('x')), 50);
+    for (const to of ['player-zh', 'ipad-zh', 'player-zh']) {
+      await until('a turn', async () => (await a.get(id)).events?.some((e) => e.type === 'turn'));
+      assert.equal((await screen(id, to)).status, 200);
+    }
+    assert.deepEqual(readdirSync(join(a.dir, id)).filter((f) => f.startsWith('before-')).sort(), ['before-ipad-zh', 'before-ipad-zh-2', 'before-player-zh']);
+    clearInterval(share);
+    await a.stop(id);
+  } finally { await a.close(); }
+});
+
+test('after a change of screen the reader gets no picture of the old shape: neither the last one nor a late one', async () => {
+  const feed = createFeed({ fps: 50 });
+  const got = [];
+  const res = { writableNeedDrain: false, writeHead() {}, flushHeaders() {}, on() { return res; }, write(b) { got.push(b); }, end() {} };
+  try {
+    assert.ok(feed.push(sized(2360, 1640, 'ipad')));
+    feed.only(16 / 9);
+    feed.attach(res);
+    await sleep(100);
+    assert.equal(got.length, 0, 'the last picture was of the old shape');
+    assert.ok(feed.push(sized(2360, 1640, 'late')), 'a late picture is taken without a complaint');
+    await sleep(100);
+    assert.equal(got.length, 0);
+    assert.ok(feed.push(sized(1920, 1080, 'switch')));
+    await until('the first picture of the new shape', () => got.length > 0, 2000);
+    assert.ok(got.every((b) => b.includes('switch')));
+  } finally { feed.close(); }
 });
 
 test('a share that never comes back ends the capture and keeps its log', async () => {

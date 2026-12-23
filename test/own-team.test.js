@@ -8,7 +8,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readTeamTab, TEAM_SCREEN, teamTab } from '../reader/team-screen.mjs';
+import { loadProfile } from '../reader/gates.mjs';
+import { readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon, speciesName } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
@@ -58,6 +59,53 @@ test('the nature is read from the arrows\' colours: pink after the raised stat, 
   const rec = { read: async (imgs) => imgs.map(() => ({ text: '' })) };
   const { mons } = await readTeamTab(rec, f, 'status');
   assert.deepEqual(mons.map((m) => [m.up, m.down]), [['spe', 'atk'], [null, null], [null, null], [null, null], ['spa', 'spe'], [null, null]]);
+});
+
+// The same menu as the iPad recording shows it: 16:9 in the middle of 2360×1640, in that recording's paler colours.
+const IPAD = loadProfile(join(trackerDir, 'profiles', 'ipad-zh.json'));
+function ipadFrame(tab) {
+  const width = 2360, height = 1640, k = width / 1280, top = 156, data = new Uint8Array(width * height * 3).fill(240);
+  const paint = ([x, y, w, h], rgb) => {
+    for (let j = Math.floor(top + y * k); j < Math.ceil(top + (y + h) * k); j++) for (let i = Math.floor(x * k); i < Math.ceil((x + w) * k); i++) data.set(rgb, (j * width + i) * 3);
+  };
+  paint(TEAM_SCREEN.tabs.ability, tab === 'ability' ? [193, 235, 30] : [154, 163, 221]);
+  paint(TEAM_SCREEN.tabs.status, tab === 'status' ? [193, 235, 30] : [154, 163, 221]);
+  for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) paint([x, y, 520, 130], tab === 'status' ? [148, 137, 197] : [131, 119, 188]);
+  return { f: { data, width, height }, paint };
+}
+
+test('on the iPad the menu is found in the middle of the taller screen, on either tab', () => {
+  for (const tab of ['ability', 'status']) {
+    const { f } = ipadFrame(tab);
+    assert.equal(teamTab(teamArea(IPAD, f)), tab);
+    assert.equal(teamTab(f), null); // not where a 16:9 screen has it
+  }
+});
+
+test('pale text, as on the iPad, is cut to its line: a short name in a wide box loses a glyph otherwise', async () => {
+  const { f, paint } = ipadFrame('ability');
+  // Two glyphs of strokes at the left of the first card's ability box, too pale to count as ink as they are.
+  const [x, y] = [TEAM_SCREEN.cols[0] + TEAM_SCREEN.ability.ability[0], TEAM_SCREEN.rows[0] + TEAM_SCREEN.ability.ability[1]];
+  for (const gx of [8, 24]) for (const gy of [6, 11, 16]) paint([x + gx, y + gy, 13, 1.5], [215, 205, 245]);
+  const seen = [];
+  await readTeamTab({ read: async (imgs) => { seen.push(...imgs); return imgs.map(() => ({ text: '' })); } }, teamArea(IPAD, f), 'ability');
+  const box = TEAM_SCREEN.ability.ability[2] * (2360 / 1280), line = seen[1];
+  assert.ok(line.w < box * 0.4, `${line.w} of ${box}`);
+  // It is read as it stands in the picture, not stretched.
+  assert.equal(Math.max(...line.rgb), 245);
+  assert.ok(Math.min(...line.rgb) >= 119);
+});
+
+test('a card has one of each arrow: a tint in another stat\'s box does not outweigh the arrow, nor count as one', async () => {
+  const f = frameWith({ tab: 'status', arrows: [{ card: 5, stat: 'def', dir: 'up' }, { card: 5, stat: 'spe', dir: 'down' }] });
+  // 25 reddish pixels in the Sp. Atk box of a card with a nature and of one without, as the iPad's background gave.
+  for (const card of [4, 5]) {
+    const x = TEAM_SCREEN.cols[card % 2] + TEAM_SCREEN.arrow[1][0] + 2, y = TEAM_SCREEN.rows[2] + TEAM_SCREEN.statRows[0] + 2;
+    for (let i = 0; i < 25; i++) f.data.set([190, 150, 190], ((y + Math.floor(i / 5)) * f.width + x + (i % 5)) * 3);
+  }
+  const { mons } = await readTeamTab({ read: async (imgs) => imgs.map(() => ({ text: '' })) }, f, 'status');
+  assert.deepEqual([mons[5].up, mons[5].down], ['def', 'spe']);
+  assert.deepEqual([mons[4].up, mons[4].down], [null, null]);
 });
 
 test('while a tab stays open it is read again every 20 s, so a long look keeps the menu visit going', () => {

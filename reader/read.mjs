@@ -46,5 +46,7 @@ export async function seesChooseLabel(rec, P, f) {
   const { box, text, minInk = LABEL_MIN_INK } = P.chooseLabel;
   if (textGrid(P, f, box, 1, 1)[0] < minInk) return false;
   const { lines } = await readRegion(rec, P, f, 'choose_label', rect(P, f, box), { minConf: 0 });
-  return lines.some((l) => near(l.text.toUpperCase().replace(/[^A-Z]/g, ''), text, 2));
+  return lines.some((l) => labelReads(l.text, text));
 }
+// Whether `read` is the label's word, give or take two letters.
+export const labelReads = (read, word) => near(read.toUpperCase().replace(/[^A-Z]/g, ''), word, 2);

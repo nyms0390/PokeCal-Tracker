@@ -5,7 +5,7 @@
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { createWriteStream, existsSync, statSync, openSync, readSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, renameSync, statSync, openSync, readSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { ytDlpArgs, ytDlpProgress, ytDlpTitle } from './youtube.mjs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,9 +175,13 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     // stopped or its source ends. Returns at once; the turn log grows while it runs.
     // `key`: the page feeds it the pictures of a window (feed, below), and the reader opens their stream with this key.
     capture(m, args, profile, { key = null } = {}) {
-      const child = spawn(process.execPath, [join(root, 'live.mjs'), ...args, '--matches', '0', '--quiet', '--stop-on-stdin-end', ...(profile ? ['--profile', profile] : [])], { stdio: ['pipe', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
-      child.stdin.on('error', () => {}); // it ended by itself just as it was asked to
-      const job = start(m.id, 'live', child);
+      const run = (as) => {
+        const child = spawn(process.execPath, [join(root, 'live.mjs'), ...args, '--matches', '0', '--quiet', '--stop-on-stdin-end', ...(as ? ['--profile', as] : [])], { stdio: ['pipe', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+        child.stdin.on('error', () => {}); // it ended by itself just as it was asked to
+        return child;
+      };
+      const job = start(m.id, 'live', run(profile));
+      job.profile = profile;
       if (key) {
         job.feed = createFeed({ key });
         job.gone = setInterval(() => {
@@ -189,16 +193,51 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
       job.ended = new Promise((res) => {
         const finish = (error) => {
           clearInterval(job.gone); job.feed?.close();
-          if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(m, error); }
+          job.switched?.(false);
+          if (jobs.get(m.id) === job) { jobs.delete(m.id); if (error) sessions.setError(sessions.exists(m.id) ? sessions.meta(m.id) : m, error); }
           res();
         };
-        child.on('error', (e) => finish(e.message));
-        child.on('close', (code) => {
-          if (job.reason) finish(job.reason);
-          else if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
-          else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The live reader stopped with code ${code}.`));
-        });
+        const watch = (child) => {
+          child.on('error', (e) => finish(e.message));
+          child.on('close', (code) => {
+            // Asked to read as another screen (readAs, below): the same capture goes on with a new reader. What
+            // the old one wrote was read at the wrong places (ui/server.mjs says when that is asked for). It is set
+            // aside in the capture's folder, not removed: `before-<screen>/`.
+            if (job.next && !job.stopping && !job.reason && jobs.get(m.id) === job) {
+              const was = job.profile ?? 'first';
+              job.profile = job.next.profile; job.feed.only(job.next.aspect); job.next = null;
+              let aside = sessions.file(m.id, `before-${was}`);
+              for (let n = 2; existsSync(aside); n++) aside = sessions.file(m.id, `before-${was}-${n}`);
+              mkdirSync(aside, { recursive: true });
+              for (const f of ['ocr.jsonl', 'turn-log.jsonl', 'turn-log.sentences.txt', 'live-stats.json']) { try { renameSync(sessions.file(m.id, f), join(aside, f)); } catch { /* not written yet */ } }
+              sessions.setProfile(m.id, job.profile);
+              job.child = run(job.profile); job.tail = '';
+              job.child.stderr.on('data', (d) => { job.tail = (job.tail + d).slice(-STDERR_TAIL); });
+              watch(job.child);
+              job.switched?.(true); job.switched = null;
+              return;
+            }
+            if (job.reason) finish(job.reason);
+            else if (job.stopping) finish(sessions.hasLog(m.id) ? null : sessions.readAs(m.id) ? 'Stopped before any battle text was read.' : 'Stopped before the capture showed a picture.');
+            else finish(code === 0 && sessions.hasLog(m.id) ? null : readerError(job.tail) ?? unexplained(job, `The live reader stopped with code ${code}.`));
+          });
+        };
+        watch(job.child);
       });
+    },
+    // Reads a running capture of a shared window as another screen (`profile`, of shape `aspect`) from here on: its
+    // reader ends and a new one takes the pictures the page sends in that shape. False when no such capture runs, or
+    // it ended meanwhile.
+    readAs(id, profile, aspect) {
+      const job = jobs.get(id);
+      if (job?.state !== 'live' || !job.feed || job.stopping) return false;
+      if (job.profile === profile && !job.next) return true;
+      const again = job.next != null; // a change is under way: it ends as this one
+      job.next = { profile, aspect };
+      if (again) return new Promise((res) => { const was = job.switched; job.switched = (ok) => { was?.(ok); res(ok); }; });
+      job.child.stdin.end();
+      const kill = setTimeout(() => stopProcess(job.child), LIVE_STOP_GRACE_MS);
+      return new Promise((res) => { job.switched = (ok) => { clearTimeout(kill); res(ok); }; });
     },
     // The feed of a running capture of a shared window, or null.
     feed: (id) => { const job = jobs.get(id); return job?.state === 'live' && !job.stopping ? job.feed ?? null : null; },

@@ -16,16 +16,17 @@
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
 // (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // A profile with "sheet": true also reads open team sheets (reader/sheet.mjs) into a line's `sheet` field, and one
-// with "teamScreen": true the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
+// with a "teamScreen" box the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writePNG } from './reader/png.mjs';
 import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './reader/source.mjs';
-import { chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
+import { allProfiles, chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
+import { profileByReading, reads } from './reader/locate.mjs';
 import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF } from './reader/read.mjs';
 import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
-import { readTeamTab, teamTab } from './reader/team-screen.mjs';
+import { readTeamTab, teamArea, teamTab } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
@@ -47,7 +48,7 @@ const duration = opt('--duration') ? +opt('--duration') : null;
 const programStart = Date.now();
 
 // ---------- source and profile ----------
-let input, P, width, height, liveWindow = '';
+let input, P, width, height, liveWindow = '', shape = null;
 if (live) {
   if (opt('--file')) { input = { file: opt('--file'), re: true, from: opt('--from') ? +opt('--from') : undefined }; liveWindow = `file ${opt('--file')} (played in real time)`; }
   else if (has('--screen')) { const n = opt('--screen'); input = { screen: n && !n.startsWith('--') ? n : true }; liveWindow = 'screen'; }
@@ -65,6 +66,7 @@ if (live) {
   const p = probe(v);
   P = pickProfile(profilesDir, opt('--profile', 'auto'), p.width / p.height);
   // Sample at the profile's ref size (the stroke thresholds were learned there; the iPad and broadcast recordings are that size).
+  shape = p;
   width = P.refW; height = Math.round((P.refW * p.height) / p.width / 2) * 2;
 }
 
@@ -88,6 +90,22 @@ if (has('--stop-on-stdin-end')) { process.stdin.on('end', () => stop()).on('erro
 const stallS = input.url ? Infinity : +opt('--stall', 30), TICK_MS = 500;
 if (live) setInterval(() => { if (ffProc && !stopping && (silentMs += TICK_MS) > stallS * 1000) { stalled = true; endProcess(); } }, TICK_MS).unref();
 const watched = (p) => { ffProc = p; silentMs = 0; };
+
+// ---------- a video on Automatic: which of two screens of one shape ----------
+// Two screens can have one shape (a tournament broadcast and the player's own view are both 16:9). Then the video
+// says which it is: the one whose HP stand where that screen draws them, on two pictures of the first ten minutes.
+// Without a battle in them it stays the first by name. Only the part asked for (--from, --to) is looked at.
+const alike = !live && opt('--profile', 'auto') === 'auto' && !has('--no-ocr') && !opt('--learn-choose-video') ? allProfiles(profilesDir).filter((q) => Math.abs(q.aspect / P.aspect - 1) < 0.01) : [];
+if (alike.length > 1) {
+  const PROBE_EVERY_S = 3, PROBE_FOR_S = 600, w = 1280, h = Math.round((w * shape.height) / shape.width / 2) * 2;
+  const probing = await loadRecognizer({ ...(await modelFiles(opt('--model', 'ppocrv6-small'), { dict: opt('--dict') })), threads: +opt('--threads', 2) });
+  const pictures = (async function* () { for await (const f of frames({ input, fps: 1 / PROBE_EVERY_S, width: w, height: h, onProcess: watched })) { if (f.t - (input.from ?? 0) > PROBE_FOR_S || (opt('--to') && f.t > +opt('--to'))) return; yield f; } })();
+  const read = await profileByReading(alike, pictures, (Q, f) => reads(probing, Q, f, [0, 0, f.width, f.height]));
+  ffProc = null;
+  await probing.release();
+  log(read ? `track: the video reads as ${read.name}` : `track: no battle was read in the first ${PROBE_FOR_S / 60} minutes of what was asked for to tell ${alike.map((q) => q.name).join(' from ')}; reading as ${P.name}`);
+  if (read) { P = read; width = P.refW; height = Math.round((P.refW * shape.height) / shape.width / 2) * 2; }
+}
 
 // ---------- live: find the game picture in the capture ----------
 // Non-black bounding box as fractions (x0, y0, x1, y1): rows/columns with at least 1% bright pixels.
@@ -200,7 +218,7 @@ if (opt('--learn-choose-video')) {
 
 // Open team sheets (profiles with "sheet": true): read as text, a few times per showing (reader/sheet.mjs).
 const sheetGate = P.sheet ? new SheetGate() : null;
-// Your own team sheet ("teamScreen": true): each of its two tabs read the same way, a few times while it is open.
+// Your own team sheet ("teamScreen": where the menu stands): each of its two tabs read the same way, a few times while it is open.
 // While a tab stays open it is read again every 20 s, so the parser sees one visit to the menu (own-team.mjs).
 const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
 
@@ -305,12 +323,12 @@ try {
       }
     }
     if (teamGate && rec) {
-      const tab = teamTab(f);
+      const menu = teamArea(P, f), tab = teamTab(menu);
       // The team menu is neither battle nor team select (its list looks like a team preview): nothing else on it is read.
       if (tab) jobs = [];
       if (teamGate.next(tab, t)) {
         const t0 = performance.now();
-        line.teamScreen = await readTeamTab(rec, f, tab);
+        line.teamScreen = await readTeamTab(rec, menu, tab);
         stats.ocrMs += performance.now() - t0;
         stats.teamScreens = (stats.teamScreens ?? 0) + 1;
         if (!jobs.length && !s.choose && !line.sheet) { pending.push({ line, ready: true, done: Promise.resolve(), jobs: 0 }); }

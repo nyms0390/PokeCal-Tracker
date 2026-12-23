@@ -21,7 +21,7 @@ export async function loadRecognizer({ model, dict, threads = 1, batch = 8, wide
   const table = ['', ...chars, ' '];
   const input = session.inputNames[0], output = session.outputNames[0];
 
-  async function run(items) {
+  async function run(items, widen) {
     // widen > 1 stretches lines horizontally: more CTC steps per glyph, so thin letters (i, o) in small, soft text survive.
     const ws = items.map((it) => Math.max(8, Math.min(3200, Math.round(((it.w * H) / it.h) * widen))));
     const W = Math.max(...ws, 48);
@@ -37,12 +37,13 @@ export async function loadRecognizer({ model, dict, threads = 1, batch = 8, wide
   return {
     chars: table.length,
     // Batches images of similar width together, like PaddleOCR (sorted by aspect ratio), and keeps input order.
-    async read(items) {
+    // `widen` overrides the recogniser's own for this call.
+    async read(items, { widen: w = widen } = {}) {
       const order = items.map((it, i) => [it.w / it.h, i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
       const out = new Array(items.length);
       for (let s = 0; s < order.length; s += batch) {
         const idx = order.slice(s, s + batch);
-        const r = await run(idx.map((i) => items[i]));
+        const r = await run(idx.map((i) => items[i]), w);
         idx.forEach((i, k) => { out[i] = r[k]; });
       }
       return out;

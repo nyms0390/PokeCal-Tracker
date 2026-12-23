@@ -311,7 +311,7 @@ test('the screens a video can be read as are listed, and one can be asked for by
   assert.deepEqual(profiles.map((p) => [p.name, p.language]).sort(), [['broadcast-en', 'en'], ['ipad-zh', 'zh-TW'], ['player-zh', 'zh-TW']]);
   for (const p of profiles) assert.ok(p.aspect > 1, p.name);
   // Which screens show your own team sheet, so Replay can name a paste from it even without stat points.
-  assert.deepEqual(profiles.filter((p) => p.teamScreen).map((p) => p.name), ['player-zh']);
+  assert.deepEqual(profiles.filter((p) => p.teamScreen).map((p) => p.name).sort(), ['ipad-zh', 'player-zh']);
 
   const clip = join(sessionsDir, '..', `pokecal-clip-${process.pid}.mp4`);
   writeFileSync(clip, 'not a video');

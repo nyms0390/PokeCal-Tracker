@@ -1,4 +1,4 @@
-// The game's own team sheet (team menu, zh-TW, Switch 16:9): six cards in 2 × 3 under two tabs. 能力 shows each
+// The game's own team sheet (team menu, zh-TW): six cards in 2 × 3 under two tabs. 能力 shows each
 // Pokémon's species, ability, item and four moves; 狀態 shows its six stats, the stat points after each, and the
 // nature as a pink ▲ / blue ▼ after the raised and lowered stat. Open both tabs for a few seconds at the start of
 // a recording or a live run and the reader reads them; parse.mjs makes your team paste from them (own-team.mjs).
@@ -6,9 +6,12 @@
 //   const read = await readTeamTab(rec, f, tab);
 //     ability: { tab, mons: [{ species, ability, item, moves: [4] }] }   (text as read)
 //     status:  { tab, mons: [{ stats: { hp: { value, sp }, … }, up, down }] }   (value, sp as read; up/down: stat keys or null)
-// Measured on 1280×720 frames of one commentary video; frames are { data: packed RGB, width, height } plus an
-// optional content rect (cx, cy, cw, ch), as in gates.mjs.
-import { cropRGB, splitLines } from './lines.mjs';
+// Measured on 1280×720 frames of one commentary video (Switch) and on one iPad recording (2360×1640). The game draws
+// this menu as a 16:9 picture on both; on the iPad it stands in the middle of the taller screen, and the profile's
+// `teamScreen` box says where. Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy,
+// cw, ch), as in gates.mjs: here the rect is that 16:9 picture (teamArea).
+import { rect } from './gates.mjs';
+import { cropRGB, splitLines, stretchContrast } from './lines.mjs';
 
 export const TEAM_SCREEN = {
   ref: [1280, 720],
@@ -25,13 +28,18 @@ export const TEAM_SCREEN = {
   value: [[136, 44], [372, 44]], sp: [[206, 40], [436, 44]], arrow: [[88, 26], [324, 26]],
   // A plain patch of each card's body, left of the item icon.
   body: [8, 100, 16, 16],
+  // Straight parts of a card's border, from its origin: [x, y, length, 'v' or 'h', 1 when the card is right of or below
+  // it, -1 when left of or above it].
+  border: [[0, 60, 50, 'v', 1], [497, 20, 60, 'v', -1], [330, 0, 140, 'h', 1], [30, 126, 400, 'h', -1]],
 };
-const LIME = [174, 231, 0], LAVENDER = [146, 160, 230];
-// Colour distance (sum over R, G, B) the tabs may be from theirs: measured 0–3 on the stills.
-const TAB_MAX = 45;
+// Between the two captures' colours: lime 174,231,0 and lavender 146,160,230 on the Switch stills, 193,235,30 and
+// 154,163,221 in the iPad recording, which is paler throughout.
+const LIME = [184, 233, 15], LAVENDER = [150, 161, 225];
+// Colour distance (sum over R, G, B) the tabs may be from theirs: measured at most 30 on either capture.
+const TAB_MAX = 75;
 // The arrows: how many pixels in the box are clearly red over green (▲, pink) or green over red (▼, blue). Measured
-// on the stills and on a video made of them: arrows 36–124 pixels, card background at most 8.
-const UP_RG = 25, DOWN_GR = 20, ARROW_MIN = 20;
+// at 1280×720: arrows 36–128 pixels; no arrow at most 8 on the Switch stills and a video made of them, 25 on the iPad.
+const UP_RG = 25, DOWN_GR = 20, ARROW_MIN = 30;
 
 function toFrame(f, [x, y, w, h]) {
   const cw = f.cw || f.width, ch = f.ch || f.height;
@@ -51,27 +59,65 @@ const dist = (a, b) => a.reduce((s, v, k) => s + Math.abs(v - b[k]), 0);
 const cards = () => TEAM_SCREEN.rows.flatMap((y) => TEAM_SCREEN.cols.map((x) => [x, y]));
 const at = ([ox, oy], [x, y, w, h]) => [ox + x, oy + y, w, h];
 
+// The frame with its content rect set to the menu's 16:9 picture: the profile's teamScreen box.
+export function teamArea(P, f) {
+  const [cx, cy, cw, ch] = rect(P, f, P.teamScreen);
+  return { ...f, cx, cy, cw, ch };
+}
+
 // Which tab of the team sheet the frame shows, with all six cards drawn: 'ability', 'status' or null.
 export function teamTab(f) {
   const a = meanColour(f, TEAM_SCREEN.tabs.ability), s = meanColour(f, TEAM_SCREEN.tabs.status);
   const tab = dist(a, LIME) <= TAB_MAX && dist(s, LAVENDER) <= TAB_MAX ? 'ability'
     : dist(s, LIME) <= TAB_MAX && dist(a, LAVENDER) <= TAB_MAX ? 'status' : null;
   if (!tab) return null;
-  // The card bodies are blue-violet: blue well above red and green.
-  const shown = cards().every((o) => { const [r, g, b] = meanColour(f, at(o, TEAM_SCREEN.body)); return b > 150 && b - r > 50 && b - g > 50; });
+  // The card bodies are blue-violet: blue well above red and green (by 49 and 60 at least in the iPad recording).
+  const shown = cards().every((o) => { const [r, g, b] = meanColour(f, at(o, TEAM_SCREEN.body)); return b > 150 && b - r > 35 && b - g > 35; });
   return shown ? tab : null;
 }
 
-// One line of text in a box: the widest band of ink in it (a two-glyph name read in a wide box loses a glyph).
-function lineIn(f, box) {
-  const b = toFrame(f, box);
-  const ls = splitLines(f, b);
-  return ls.length ? ls.sort((p, q) => q.w - p.w)[0] : cropRGB(f, ...b);
+// How well the six cards' borders stand where they should. teamTab's patches still match a few percent off, where the
+// text no longer reads; this has one peak, falling away on both sides. A border counts by how much bluer the card is
+// than what is outside it: a step of any kind would also count the next row's cards, one gap further down.
+export function menuFit(f) {
+  let sum = 0, n = 0;
+  for (const o of cards()) for (const [x, y, len, dir, into] of TEAM_SCREEN.border) {
+    // Two strips 3 wide, 1 off the border on either side: the border itself glows.
+    const strip = (d) => blueness(f, at(o, dir === 'v' ? [x + d, y, 3, len] : [x, y + d, len, 3]));
+    sum += into * (strip(1) - strip(-4)); n++;
+  }
+  return sum / n;
+}
+// How far blue stands above red and green in a box, on average. Pixels on its edge count by the part inside: a strip is
+// one or two pixels wide in a small picture, and whole pixels alone would make the fit jump.
+function blueness(f, [x, y, w, h]) {
+  const cw = f.cw || f.width, ch = f.ch || f.height, sx = cw / TEAM_SCREEN.ref[0], sy = ch / TEAM_SCREEN.ref[1];
+  const x0 = Math.max(0, (f.cx || 0) + x * sx), x1 = Math.min(f.width, (f.cx || 0) + (x + w) * sx);
+  const y0 = Math.max(0, (f.cy || 0) + y * sy), y1 = Math.min(f.height, (f.cy || 0) + (y + h) * sy);
+  let sum = 0, n = 0;
+  for (let j = Math.floor(y0); j < y1; j++) for (let i = Math.floor(x0); i < x1; i++) {
+    const part = (Math.min(i + 1, x1) - Math.max(i, x0)) * (Math.min(j + 1, y1) - Math.max(j, y0)), p = (j * f.width + i) * 3;
+    sum += part * (f.data[p + 2] - (f.data[p] + f.data[p + 1]) / 2); n += part;
+  }
+  return n ? sum / n : 0;
 }
 
-function arrowIn(f, box) {
+// One line of text in a box: the widest band of ink in it (a two-glyph name read in a wide box loses a glyph). The
+// line is looked for in the box stretched to full contrast, as the iPad's pale text stands too little out of its card
+// to count as ink, and read from the box as it is.
+function lineIn(f, box) {
+  const [x, y, w, h] = toFrame(f, box), crop = cropRGB(f, x, y, w, h);
+  const clear = { rgb: crop.rgb.slice(), w, h };
+  stretchContrast(clear);
+  // splitLines looks 4 px above and below for a stroke's edge, at 1280×720.
+  const off = Math.max(4, Math.round((4 * (f.cw || f.width)) / TEAM_SCREEN.ref[0]));
+  const line = splitLines({ data: clear.rgb, width: w, height: h }, [0, 0, w, h], { off }).sort((p, q) => q.w - p.w)[0];
+  return line ? cropRGB({ data: crop.rgb, width: w }, ...line.box) : crop;
+}
+
+// The ▲ and ▼ pixels in a box, as counts at 1280×720 (they scale with the picture's area).
+function arrowInk(f, box) {
   const [x, y, w, h] = toFrame(f, box);
-  // Pixel counts scale with the frame's area; ARROW_MIN is for 1280×720.
   const k = ((f.cw || f.width) * (f.ch || f.height)) / (TEAM_SCREEN.ref[0] * TEAM_SCREEN.ref[1]);
   let up = 0, down = 0;
   for (let j = Math.max(0, y); j < Math.min(f.height, y + h); j++) for (let i = Math.max(0, x); i < Math.min(f.width, x + w); i++) {
@@ -79,8 +125,7 @@ function arrowIn(f, box) {
     if (d > UP_RG) up++;
     if (-d > DOWN_GR) down++;
   }
-  const min = ARROW_MIN * k;
-  return up >= min && up >= down ? 'up' : down >= min ? 'down' : null;
+  return { up: up / k, down: down / k };
 }
 
 // Reads one tab. Text is kept as read; the arrows are read from their colour here.
@@ -105,13 +150,11 @@ export async function readTeamTab(rec, f, tab) {
     return { tab, mons };
   }
   const mons = cards().map((o) => {
-    const m = { stats: {}, up: null, down: null };
-    for (const [stat, [col, row]] of Object.entries(T.stats)) {
-      if (stat === 'hp') continue;
-      const a = arrowIn(f, at(o, [T.arrow[col][0], T.statRows[row], T.arrow[col][1], 24]));
-      if (a) m[a] = stat;
-    }
-    return m;
+    // A card has at most one of each arrow: the clearest one counts.
+    const ink = Object.entries(T.stats).filter(([stat]) => stat !== 'hp')
+      .map(([stat, [col, row]]) => ({ stat, ...arrowInk(f, at(o, [T.arrow[col][0], T.statRows[row], T.arrow[col][1], 24])) }));
+    const clearest = (dir) => { const a = ink.reduce((p, q) => (q[dir] > p[dir] ? q : p)); return a[dir] >= ARROW_MIN ? a.stat : null; };
+    return { stats: {}, up: clearest('up'), down: clearest('down') };
   });
   jobs.forEach(({ mon, key }, i) => {
     const [kind, stat] = key.split('.');
