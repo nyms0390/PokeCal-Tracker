@@ -136,13 +136,37 @@ test('a Pokémon called back is not the one replaced after the next choose scree
   assert.notEqual(last.out, 'Whimsicott');
 });
 
-test('scenery read before a call-out does not hide the send-out, and leads on two lines are both named', () => {
-  const b = battle('XM上吧！皮可西！熾焰咆哮虎！');
-  b.choose(10, START);
+test('scenery read before a call-out does not hide the send-out', () => {
+  const b = opening();
   b.say(18, '皮可西，回來！');
   b.say(20, '一上吧！巨沼怪！');
   const log = b.log();
   assert.deepEqual(of(log, 'switch').map((e) => [e.out, e.in]), [['Clefable', 'Swampert']]);
+});
+
+test('leads on two lines are both named: a nickname on the second line is known from the start', () => {
+  const b = battle('XM上吧！皮可西！丹丹漢堡！');
+  b.choose(10, { ...START, you_right: ['丹丹漢堡', '195/195'] });
+  assert.equal(of(b.log(), 'turn')[0].active.you.right?.species, '丹丹漢堡');
+});
+
+test('text after a send-out in the middle of a battle does not make it a line of leads', () => {
+  for (const extra of ['巨沼怪！', '加油吧！']) {
+    const b = opening();
+    b.say(18, '皮可西，回來！');
+    b.say(20, '上吧！巨沼怪！'); b.say(20.25, `上吧！巨沼怪！${extra}`); b.say(20.5, '上吧！巨沼怪！');
+    b.choose(40, { ...START, you_left: ['巨沼怪', '207/207'] });
+    assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['left', 'Clefable', 'Swampert']], extra);
+  }
+});
+
+test('a nickname that ends in the name of a species is not taken for a title and that species', () => {
+  const b = opening();
+  b.say(18, '訓練家換下了風妖精！');
+  b.say(20, '訓練家派出了我愛噴火龍！');
+  b.choose(40, { ...START, opp_left: ['我愛噴火龍', '100%'] });
+  b.say(50, '對手的我愛噴火龍使出了逆鱗！');
+  assert.ok(!JSON.stringify(b.log()).includes('Charizard'));
 });
 
 // ---------- reader ----------
@@ -180,6 +204,8 @@ test('two crops of one line are read once, the surer; two lines are both kept', 
   const crop = (text, conf, y, h) => ({ text, conf, box: [0, y, 300, h] });
   const texts = (...crops) => oncePerLine(crops).map((l) => l.text);
   assert.deepEqual(texts(crop('對手的風妖精使出了', 0.9, 0, 60), crop('順風！', 0.8, 50, 60)), ['對手的風妖精使出了', '順風！']);
-  assert.deepEqual(texts(crop('順国！', 0.6, 50, 40), crop('順風！', 0.9, 70, 40)), ['順風！']);
+  assert.deepEqual(texts(crop('對手的耿鬼和', 0.9, 0, 70), crop('對手的快龍的', 0.8, 55, 70)), ['對手的耿鬼和', '對手的快龍的']);
+  assert.deepEqual(texts(crop('順国！', 0.6, 50, 40), crop('順風！', 0.9, 76, 40)), ['順風！']);
+  assert.deepEqual(texts(crop('體力回復了！', 0.9, 0, 70), crop('體力回复了！', 0.8, 60, 70)), ['體力回復了！']);
   assert.deepEqual(texts(crop('順風！', 0.9, 50, 40), crop('ー', 0.6, 60, 20)), ['順風！']);
 });

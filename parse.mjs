@@ -252,13 +252,19 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const joinLines = (ls) => (EN ? ls.join(' ').replace(/\bSp\.\s*(Atk|Def)/g, 'Sp.$1') : ls.join('').replace(/^(?:一|[^㐀-鿿！。])+(?=上吧|去吧|對手的)/, ''));
   const END = EN ? /[!.…]$/ : /[！。!…]$/;
   // "上吧！X！" / "去吧！X！" / "Go! X!" are one message: glue the call-out to the name after it.
-  const splitSentences = (s) => (s.match(EN ? /(?:[^!.]|\.(?=[A-Za-z]))+[!.]/g : /[^！。!…]+[！。!…]+/g) ?? []).map((p) => p.trim()).reduce((acc, part) => {
+  const splitSentences = (s, t) => (s.match(EN ? /(?:[^!.]|\.(?=[A-Za-z]))+[!.]/g : /[^！。!…]+[！。!…]+/g) ?? []).map((p) => p.trim()).reduce((acc, part) => {
     if (acc.length && /^(?:上吧|去吧|就決定是你了|Go)[！!]$/.test(acc.at(-1))) acc[acc.length - 1] += (EN ? ' ' : '') + part;
-    // "上吧！X！" with "Y！" on the box's second line: your two leads.
-    else if (acc.length && /^(?:上吧|去吧)[！!][^！!]+[！!]$/.test(acc.at(-1)) && !TEMPLATES.some((tp) => tp.re.test(part))) acc[acc.length - 1] += part;
+    // "上吧！X！" with "Y！" on the box's second line: your two leads. Later in the game it is one send-out and a text not read.
+    else if (t < firstChoose && acc.length && /^(?:上吧|去吧)[！!][^！!]+[！!]$/.test(acc.at(-1)) && !TEMPLATES.some((tp) => tp.re.test(part))) acc[acc.length - 1] += part;
     else acc.push(part);
     return acc;
   }, []);
+  const isChoose = (f) => {
+    if (typeof f.choose === 'boolean') return f.choose; // fasttrack.swift: detected from pixels, move list not OCRed
+    const moveHits = lines(f, 'moves').filter((l) => cjkCount(l.text) >= 2 && match(lex.moves, l.text.replace(/^[^㐀-鿿]+/, ''))?.dist <= 1).length;
+    return moveHits >= 3;
+  };
+  const firstChoose = frames.find(isChoose)?.t ?? Infinity;
   const norm = (s) => s.replace(/[！。!，,\s]/g, '');
   const near = (a, b) => {
     const A = norm(a), B = norm(b);
@@ -281,7 +287,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       && levenshtein(ls[0], prev.ls.at(-1)) <= Math.floor(ls[0].length * 0.2)) ls = [...prev.ls.slice(0, -1), ...ls];
     prev = { ls: own, t: f.t };
     const msg = joinLines(ls);
-    const parts = splitSentences(msg);
+    const parts = splitSentences(msg, f.t);
     const rest = msg.match(EN ? /(?:[^!.…]|\.(?=[A-Za-z]))+$/ : /[^！。!…]+$/)?.[0].trim();
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
     for (const s of parts) {
@@ -322,11 +328,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   if (sentencesOnly) return { sentences };
 
   // ---------- 3. choose screens -> turns ----------
-  const isChoose = (f) => {
-    if (typeof f.choose === 'boolean') return f.choose; // fasttrack.swift: detected from pixels, move list not OCRed
-    const moveHits = lines(f, 'moves').filter((l) => cjkCount(l.text) >= 2 && match(lex.moves, l.text.replace(/^[^㐀-鿿]+/, ''))?.dist <= 1).length;
-    return moveHits >= 3;
-  };
   const chooseFrames = frames.filter(isChoose);
   // A new turn starts at the first choose frame after at least one battle message since the last choose frame.
   const turns = [];
@@ -533,10 +534,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const species = (side, raw) => resolve(side, EN ? stripTitle(raw) : raw);
   // A zh-TW send-out can put the Pokémon's title before its name, with 的 or without: "不怕人的黃金玄魚排", "帕底亞冠軍
   // 烈咬陸鯊". The name is then the longest end of the text that is a known nickname or a species' name as written, or
-  // what stands after the last 的.
+  // what stands after the last 的. Not so where a plate of that side shows the whole text: it is a nickname then ("我愛噴火龍").
+  const plateTexts = { you: new Set(), opp: new Set() };
+  for (const f of frames) for (const side of ['you', 'opp']) for (const slot of ['left', 'right']) for (const l of lines(f, `${side}_${slot}`)) plateTexts[side].add(nickKey(l.text));
+  const onPlate = (side, raw) => {
+    const k = nickKey(raw);
+    return [...plateTexts[side]].some((p) => levenshtein(p, k) <= Math.floor(k.length / 4));
+  };
   const sentOut = (side, raw) => {
     const whole = species(side, raw);
-    if (EN || whole?.dist === 0) return whole;
+    if (EN || whole?.dist === 0 || onPlate(side, raw)) return whole;
     const glyphs = [...raw];
     const ends = glyphs.map((_, i) => glyphs.slice(i).join('')).slice(1).filter((x) => [...x].length >= 2);
     for (const end of ends) {

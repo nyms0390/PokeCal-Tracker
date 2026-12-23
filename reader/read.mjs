@@ -28,12 +28,15 @@ export async function readRegion(rec, P, f, name, r, { minConf = DEFAULT_MIN_CON
 }
 
 // splitLines can cut one line into an upper and a lower half whose crops, each with room around it, both read as the
-// whole line. Two crops that share most of their rows, or some and say nearly the same, are one line: the surer reading stays.
+// whole line. Two crops are one line when they share most of their rows, or a quarter and half their glyphs, or any and
+// nearly all their glyphs; the surer reading stays. Two lines that stand close share a few rows too, the room around
+// them, and can be alike ("對手的耿鬼和" above "對手的快龍的").
 export function oncePerLine(read) {
   const same = (a, b) => {
     const [ax, ay, aw, ah] = a.box, [bx, by, bw, bh] = b.box;
     const rows = Math.min(ay + ah, by + bh) - Math.max(ay, by), cols = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
-    return rows > 0 && cols > 0 && (rows > Math.min(ah, bh) / 2 || near(a.text, b.text, Math.floor(Math.max(a.text.length, b.text.length) / 2)));
+    const h = Math.min(ah, bh);
+    return rows > 0 && cols > 0 && (rows > h / 2 || near(a.text, b.text, Math.floor(Math.max(a.text.length, b.text.length) * (rows > h / 4 ? 0.5 : 0.3))));
   };
   return read.filter((a, i) => !read.some((b, j) => j !== i && same(a, b) && (b.conf > a.conf || (b.conf === a.conf && j < i))));
 }
