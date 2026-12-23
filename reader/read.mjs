@@ -14,6 +14,12 @@ export function regionLines(P, f, name, r, { stretch = false, pad } = {}) {
     if (PLATE_NAMES.has(name)) ls.push(...wholeLine(f, box, { stretch: !stretch }));
     return ls;
   }
+  // Your six on the team select screen stand on cards whose edges are stronger than the text: each name and item is cut
+  // at its place instead (preview.rows: the first name's box, how far below it the item is, and the next card).
+  if (name === 'preview_own' && P.previewRows) {
+    const { box: [x, y, w, h], item, step } = P.previewRows;
+    return Array.from({ length: 12 }, (_, i) => wholeLine(f, rect(P, f, [x, y + Math.floor(i / 2) * step + (i % 2) * item, w, h]), { stretch }).map((l) => ({ ...l, y: +((i + 0.5) / 12).toFixed(2) }))).flat();
+  }
   return splitLines(f, box, { stretch, ...(pad != null ? { pad } : {}) });
 }
 
