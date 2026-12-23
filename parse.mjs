@@ -1186,16 +1186,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   function missedSendOut(side, s) {
     const slot = pendingOut[side].slot, next = turns.find((tu) => tu.t > s.t);
     if (!slot || !next) return null;
-    for (const x of sentences) {
-      if (x.t <= s.t || x.t >= next.t) continue;
-      const tp = TEMPLATES.find((q) => q.re.test(x.text)), g = tp?.re.exec(x.text).groups;
-      if (tp?.kind === `withdraw-${side}`) break;
-      if (tp?.kind === `sendout-${side}` && sentOut(side, g.who)) return null;
-      if (tp?.kind === 'faint' && nameSide(g.who).side === side) return null;
-    }
     next.snapshot ??= turnSnapshot(next);
-    const species = next.snapshot.active[side][slot]?.species;
-    return species && !Object.values(board[side]).includes(species) ? { slot, species } : null;
+    const newcomer = next.snapshot.active[side][slot]?.species;
+    if (!newcomer || Object.values(board[side]).includes(newcomer)) return null;
+    let own = true; // until this side's next call-back, a send-out read is this one's
+    for (const x of sentences.slice(sentences.indexOf(s) + 1)) {
+      if (x.t >= next.t) break;
+      const tp = TEMPLATES.find((q) => q.re.test(x.text)), g = tp?.re.exec(x.text).groups;
+      if (tp?.kind === `withdraw-${side}`) own = false;
+      if (own && tp?.kind === `sendout-${side}` && sentOut(side, g.who)) return null;
+      // The place changed hands again: a faint, a pivot, a Pokémon dragged out, or a move by one that is not there later.
+      if (tp?.kind === 'return-you' && side === 'you') return null;
+      if (!['faint', 'drag-out', 'move'].includes(tp?.kind) || nameSide(g.who).side !== side) continue;
+      const by = tp.kind === 'move' && species(side, nameSide(g.who).name)?.name;
+      if (!by || ![newcomer, board[side].left, board[side].right].includes(by)) return null;
+    }
+    return { slot, species: newcomer };
   }
 
   // A send-out into a full side with no line before it, in a turn that no choose screen follows (the game ends): the one
@@ -1204,8 +1210,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const { left, right } = board[side];
     if (!left || !right || [left, right].includes(newcomer) || turns.some((tu) => tu.t > s.t)) return null;
     const moved = new Set();
-    for (const x of sentences) {
-      const who = x.t > s.t && TEMPLATES.find((q) => q.kind === 'move' && q.re.test(x.text))?.re.exec(x.text).groups.who;
+    for (const x of sentences.slice(sentences.indexOf(s) + 1)) {
+      const who = TEMPLATES.find((q) => q.kind === 'move' && q.re.test(x.text))?.re.exec(x.text).groups.who;
       const m = who && nameSide(who);
       if (m && m.side === side) moved.add(species(side, m.name)?.name);
     }
@@ -1655,7 +1661,9 @@ function splitGames(frames) {
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
   const from = (prev, s) => {
-    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : s.t - 5;
+    // With no end line read, the game's team select, after the last choice of moves before it, is where it starts.
+    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
+    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : Math.min(select?.t ?? Infinity, s.t - 5);
     return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
   };
 

@@ -173,7 +173,7 @@ class PlateGate {
   }
 }
 
-const GAME_OVER = /選擇了投降|打敗了|戰勝了/;
+const GAME_OVER = /選擇了投降|[打輸敗][敗給]了|戰勝了/; // the zh-TW forfeit, lose and win lines of templates.mjs
 
 // The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score,
 // plates: [[slot, name rect, HP rect]] (HP plates up during a turn; read the name only where the HP box has a number) }.

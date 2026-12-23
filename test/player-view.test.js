@@ -268,6 +268,40 @@ test('a Pokémon called back is not replaced twice, nor by one that came in afte
   assert.equal(of(fainted.log(), 'switch').some((e) => e.src === 'inferred'), false);
 });
 
+test('a call-back and its send-out read in one frame are one switch', () => {
+  const b = opening();
+  b.raw(18, { msg: [{ text: '皮可西，回來！', conf: 1, x: 0, y: 0.3 }, { text: '上吧！巨沼怪！', conf: 1, x: 0, y: 0.7 }] });
+  b.say(30, '對手的烈咬陸鯊使出了地震！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['left', 'Clefable', 'Swampert', 'ocr']]);
+});
+
+test('no switch is made up where the place changed hands again before the next choose screen', () => {
+  const inferred = (...msgs) => {
+    const b = opening();
+    b.say(18, '皮可西，回來！');
+    msgs.forEach((m, i) => b.say(24 + 3 * i, m));
+    b.choose(40, { ...START, you_left: ['賽富豪', '164/164'] });
+    return of(b.log(), 'switch').filter((e) => e.src === 'inferred').length;
+  };
+  assert.equal(inferred('賽富豪使出了力量寶石！'), 1);
+  assert.equal(inferred('對手的烈咬陸鯊使出了龍尾！', '賽富豪被拖出來戰鬥了！'), 0);
+  assert.equal(inferred('巨沼怪使出了快速折返！', '巨沼怪要回到小明的身邊了！'), 0);
+});
+
+test('a match keeps its team select when the result line before it was missed', () => {
+  const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
+  const b = opening();
+  b.say(20, '皮可西使出了月亮之力！');
+  b.raw(110, { preview_name: line('躺豆人'), preview_own: team.map((text, i) => ({ text, conf: 1, x: 0, y: i / 12 })) });
+  b.say(150, '小明派出了風妖精和烈咬陸鯊！'); b.say(153, '上吧！賽富豪和路卡利歐！');
+  b.choose(160, { ...START, you_left: ['賽富豪', '164/164'], you_right: ['路卡利歐', '148/148'] });
+  const games = of(b.log(), 'match');
+  assert.equal(games.length, 2);
+  assert.match(games[1].yourTeam, /Gholdengo @ Choice Scarf/);
+  assert.equal(games[1].players.you, '躺豆人');
+});
+
 test('a send-out in the last turn replaces the one of the two that does not move after it', () => {
   const b = opening();
   b.say(20, '上吧！巨沼怪！');
@@ -311,8 +345,11 @@ test('every match of a capture has its team select read, not only the first', ()
     assert.deepEqual(read(), [], name);
     s.sawMessage('對手的烈咬陸鯊倒下了！');
     assert.deepEqual(read(), [], name);
-    s.sawMessage('成功戰勝了訓練家！');
-    assert.deepEqual(read(), ['preview_name'], name);
+    for (const over of ['成功戰勝了訓練家！', '打敗了！', '輸給了小明！', '敗給了小明！', '有一方選擇了投降。']) {
+      s.sawMessage(over);
+      assert.deepEqual(read(), ['preview_name'], `${name} ${over}`);
+      read(true);
+    }
   }
 });
 
