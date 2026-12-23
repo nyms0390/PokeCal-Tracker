@@ -42,6 +42,7 @@ export const TEMPLATES = [
   // Eject Button / Eject Pack: "X用逃脫按鍵回去了！"
   r('item-switch', `^${W}用(?<item>逃脫按鍵|逃脫按鈕|避難背包)回去了`),
   r('ally-switch', `^${W}和${W2}互換了位置`),
+  r('item-swap', `^${W}互換了各自的道具`),
 
   // "對於對手的仆斬將軍，好像沒有效果…" (ends in …, not ！)
   r('effect', `^對於${W}[，,]?(?:好像|完全)?沒有效果`, { effect: 'immune' }),
