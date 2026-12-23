@@ -133,7 +133,7 @@ test('your own team menu, open before any battle, tells the box and the screen',
     const [ax, ay, aw] = P.teamScreen, s = box[2] / P.refW, k = (aw * s) / 1280;
     const menu = ([x, y, w, h], colour) => paint(f, [box[0] + ax * s + x * k, box[1] + ay * s + y * k, w * k, h * k], colour);
     menu(TEAM_SCREEN.tabs.ability, [184, 233, 15]); menu(TEAM_SCREEN.tabs.status, [150, 161, 225]);
-    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x - 2, y - 2, 497, 126], [131, 119, 188]);
+    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x, y, 497, 126], [131, 119, 188]);
     // Started as a broadcast, the menu shows it is the player's own screen. The box in use, 1% off, still shows the
     // menu's colours, and the middle of the iPad's screen is the Switch's menu: the right box wins over both.
     const low = [box[0], box[1] - Math.round(box[3] * 0.008), box[2], box[3]], middle = [box[0], Math.round(box[1] + ay * s), box[2], Math.round((box[2] * 9) / 16)];
@@ -142,6 +142,29 @@ test('your own team menu, open before any battle, tells the box and the screen',
       assert.equal(found?.profile, name);
       assert.ok(found.menu);
       assert.ok(off(found.box, box) < 0.004, `${name}, ${also}: ${found.box} for ${box}`);
+    }
+  }
+});
+
+// Review M-20261223-06: on a real menu a card's own lines and the next row's cards made steps as strong as the borders,
+// so each screen's box settled at a different place and the iPad went for the Switch.
+test('an iPad menu with lines inside its cards is the iPad, whichever of its boxes is in use', async () => {
+  const P = profile('ipad-zh');
+  for (const width of [800, 1200]) {
+    const { f, box } = browserWindow(width, 80, 1.439), s = box[2] / P.refW, k = box[2] / 1280, top = box[1] + P.teamScreen[1] * s;
+    const menu = ([x, y, w, h], colour) => paint(f, [box[0] + x * k, top + y * k, w * k, h * k], colour);
+    paint(f, box, [255, 235, 205]);
+    menu(TEAM_SCREEN.tabs.ability, [184, 233, 15]); menu(TEAM_SCREEN.tabs.status, [150, 161, 225]);
+    for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) {
+      menu([x, y, 497, 126], [131, 119, 188]);
+      menu([x + 300, y + 5, 190, 4], [250, 250, 255]); // a light line under the card's upper edge
+      menu([x + 30, y + 114, 400, 4], [60, 40, 150]); // and a dark one above its lower edge
+    }
+    const middle = [box[0], Math.round(top), box[2], Math.round((box[2] * 9) / 16)];
+    for (const [also, first] of [[[], null], [[box], 'ipad-zh'], [[middle], 'player-zh']]) {
+      const { found } = await locate({ rec, profiles, frame: f, also, first });
+      assert.equal(found?.profile, 'ipad-zh', `${width}, ${also}`);
+      assert.ok(off(found.box, box) < 0.005, `${width}, ${also}: ${found.box} for ${box}`);
     }
   }
 });

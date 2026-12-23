@@ -220,28 +220,36 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
 }
 
 // The team menu says which screen it is, but its box only roughly: its colours still match in a box a few percent off,
-// where its text no longer reads. So the likeliest box of each shape is moved until the cards' borders fit, which also
-// finds a box no line gives (a window whose own border is a few pixels wide). And the iPad's menu is the Switch's in
-// the middle of a taller screen, where both fit alike: then the taller box is the game.
-const FITS_ALIKE = 0.9;
+// where its text no longer reads. So the menu's own place is settled first, once for every screen that showed it: the
+// likeliest is moved until the cards' borders fit. The game's box follows from where a screen has its menu, which also
+// finds a box no line gives (a window whose own border is a few pixels wide).
+// The iPad's menu is the Switch's in the middle of a taller screen, so there both screens show it, at one place: then
+// the taller is the game. How well each one's box fitted does not count, since the menu they show is the same.
+const STRAY = 0.03; // a screen whose box was this far (of its width) from the one that follows did not show this menu
 function menuBox(menus, frame) {
   if (!menus.length) return null;
-  const fit = (m, box) => menuFit(teamArea(m.P, inBox(frame, box)));
-  const settled = [...new Set(menus.map((m) => m.P))].map((P) => {
-    const m = menus.filter((c) => c.P === P).map((c) => ({ ...c, fit: fit(c, c.box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
-    return { ...m, ...snap(m, (box) => fit(m, box), frame) };
-  });
-  const best = Math.max(...settled.map((m) => m.fit));
-  const { box, P, points } = settled.filter((m) => m.fit >= best * FITS_ALIKE).sort((a, b) => a.ratio - b.ratio)[0];
+  const place = ({ P, box }) => { const { cx, cy, cw, ch } = teamArea(P, inBox(frame, box)); return [cx, cy, cw, ch]; };
+  const [x, y, w] = snap(menus.map(place), (box) => menuFit(inBox(frame, box)), frame);
+  const games = [];
+  for (const m of menus) {
+    const [mx, my, mw] = m.P.teamScreen, k = w / mw, gw = Math.min(frame.width, Math.round(m.P.refW * k)), gh = Math.min(frame.height, Math.round(gw / m.ratio));
+    // A pixel or two over the picture's edge is rounding.
+    const box = [Math.max(0, Math.min(frame.width - gw, Math.round(x - mx * k))), Math.max(0, Math.min(frame.height - gh, Math.round(y - my * k))), gw, gh];
+    if (box.every((v, i) => Math.abs(v - m.box[i]) <= STRAY * gw)) games.push({ ...m, box });
+  }
+  const { box, P, points } = games.sort((a, b) => a.ratio - b.ratio)[0] ?? menus[0];
   return { box, profile: P.name, points, menu: true };
 }
-// The box near `start` that fits best: moved up and down, then sideways, then made wider or narrower about its middle,
-// each within 2% of its width, twice over. It stays in the picture and keeps its shape.
-function snap(start, fit, { width, height }) {
-  let best = { box: start.box, fit: start.fit };
-  const reach = Math.round(start.box[2] * 0.02);
-  const moves = [(b, d) => [b[0], b[1] + d, b[2], b[3]], (b, d) => [b[0] + d, b[1], b[2], b[3]],
-    ([x, y, w, h], d) => { const nw = w + d, nh = Math.round(nw / start.ratio); return [x - Math.round(d / 2), y - Math.round((nh - h) / 2), nw, nh]; }];
+// The best fitting of `boxes`, moved until it fits best: up and down, sideways, then wider or narrower from its middle
+// or either side, each within 2% of its width, twice over. It stays in the picture and keeps its shape. A box that fits
+// nearly as well as the moved one stays as it is: it came from the picture's lines, which are exact.
+const FITS = 0.88;
+function snap(boxes, fit, { width, height }) {
+  const start = boxes.map((box) => ({ box, fit: fit(box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
+  let best = start;
+  const reach = Math.round(best.box[2] * 0.02), shape = best.box[2] / best.box[3];
+  const wider = (side) => ([x, y, w, h], d) => { const nh = Math.round((w + d) / shape); return [x - Math.round(d * side), y - Math.round((nh - h) / 2), w + d, nh]; };
+  const moves = [(b, d) => [b[0], b[1] + d, b[2], b[3]], (b, d) => [b[0] + d, b[1], b[2], b[3]], wider(0.5), wider(0), wider(1)];
   for (let round = 0; round < 2; round++) for (const move of moves) {
     const from = best.box;
     for (let d = -reach; d <= reach; d++) {
@@ -251,7 +259,7 @@ function snap(start, fit, { width, height }) {
       if (f > best.fit) best = { box, fit: f };
     }
   }
-  return best;
+  return start.fit >= best.fit * FITS ? start.box : best.box;
 }
 
 // The whole picture as the game, when it has nearly one of the shapes.

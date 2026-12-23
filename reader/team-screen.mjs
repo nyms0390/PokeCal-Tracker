@@ -28,8 +28,9 @@ export const TEAM_SCREEN = {
   value: [[136, 44], [372, 44]], sp: [[206, 40], [436, 44]], arrow: [[88, 26], [324, 26]],
   // A plain patch of each card's body, left of the item icon.
   body: [8, 100, 16, 16],
-  // Straight parts of a card's border, from its origin: [x, y, length, 'v' or 'h'].
-  border: [[-2, 60, 50, 'v'], [495, 20, 60, 'v'], [330, -2, 140, 'h'], [30, 124, 400, 'h']],
+  // Straight parts of a card's border, from its origin: [x, y, length, 'v' or 'h', 1 when the card is right of or below
+  // it, -1 when left of or above it].
+  border: [[0, 60, 50, 'v', 1], [497, 20, 60, 'v', -1], [330, 0, 140, 'h', 1], [30, 126, 400, 'h', -1]],
 };
 // Between the two captures' colours: lime 174,231,0 and lavender 146,160,230 on the Switch stills, 193,235,30 and
 // 154,163,221 in the iPad recording, which is paler throughout.
@@ -75,15 +76,30 @@ export function teamTab(f) {
   return shown ? tab : null;
 }
 
-// How well the six cards' borders stand where they should: the mean colour step across them. teamTab's patches still
-// match a few percent off, where the text no longer reads; this drops to less than half within 4 px of 1280.
+// How well the six cards' borders stand where they should. teamTab's patches still match a few percent off, where the
+// text no longer reads; this has one peak, falling away on both sides. A border counts by how much bluer the card is
+// than what is outside it: a step of any kind would also count the next row's cards, one gap further down.
 export function menuFit(f) {
   let sum = 0, n = 0;
-  for (const o of cards()) for (const [x, y, len, dir] of TEAM_SCREEN.border) for (const e of [-1, 0, 1]) {
-    const side = (d) => meanColour(f, at(o, dir === 'v' ? [x + e + d, y, 2, len] : [x, y + e + d, len, 2]));
-    sum += dist(side(-2), side(0)); n++;
+  for (const o of cards()) for (const [x, y, len, dir, into] of TEAM_SCREEN.border) {
+    // Two strips 3 wide, 1 off the border on either side: the border itself glows.
+    const strip = (d) => blueness(f, at(o, dir === 'v' ? [x + d, y, 3, len] : [x, y + d, len, 3]));
+    sum += into * (strip(1) - strip(-4)); n++;
   }
   return sum / n;
+}
+// How far blue stands above red and green in a box, on average. Pixels on its edge count by the part inside: a strip is
+// one or two pixels wide in a small picture, and whole pixels alone would make the fit jump.
+function blueness(f, [x, y, w, h]) {
+  const cw = f.cw || f.width, ch = f.ch || f.height, sx = cw / TEAM_SCREEN.ref[0], sy = ch / TEAM_SCREEN.ref[1];
+  const x0 = Math.max(0, (f.cx || 0) + x * sx), x1 = Math.min(f.width, (f.cx || 0) + (x + w) * sx);
+  const y0 = Math.max(0, (f.cy || 0) + y * sy), y1 = Math.min(f.height, (f.cy || 0) + (y + h) * sy);
+  let sum = 0, n = 0;
+  for (let j = Math.floor(y0); j < y1; j++) for (let i = Math.floor(x0); i < x1; i++) {
+    const part = (Math.min(i + 1, x1) - Math.max(i, x0)) * (Math.min(j + 1, y1) - Math.max(j, y0)), p = (j * f.width + i) * 3;
+    sum += part * (f.data[p + 2] - (f.data[p] + f.data[p + 1]) / 2); n += part;
+  }
+  return n ? sum / n : 0;
 }
 
 // One line of text in a box: the widest band of ink in it (a two-glyph name read in a wide box loses a glyph). The
