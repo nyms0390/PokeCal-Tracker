@@ -7,7 +7,9 @@ import { battleEffect, effectStateForCalc, setEffect, typeEffectIds } from 'poke
 import { moveCondition } from 'pokecal/src/engine/move-effects.js';
 
 // The effects a move leaves, by the move's id: on its user, or on whoever it is used on.
-const ON_USER = { charge: 'charged', glaiverush: 'glaiveRush', burnup: 'burnup', doubleshock: 'doubleshock', roost: 'roost', minimize: 'minimized' };
+const ON_USER = { charge: 'charged', roost: 'roost', minimize: 'minimized' };
+// The same, but only once the move has landed: blocked or missed, it leaves nothing.
+const ON_USER_BY_A_HIT = { glaiverush: 'glaiveRush', burnup: 'burnup', doubleshock: 'doubleshock' };
 const ON_TARGET = { soak: 'soak', magicpowder: 'magicpowder', forestscurse: 'forestscurse', trickortreat: 'trickortreat', electrify: 'electrified' };
 const ON_HIT = { smackdown: 'smackedDown' };
 const ONE_TURN = ['roost', 'electrified', 'switchedIn'];
@@ -15,7 +17,7 @@ const TYPE_CHANGERS = new Set(['protean', 'libero']);
 // After these its types are another Pokémon's, or it is another Pokémon: its hits say nothing until it leaves.
 const UNKNOWN_AFTER = new Set(['reflecttype', 'transform']);
 
-export const FOLLOWED = new Set([...Object.values(ON_USER), ...Object.values(ON_TARGET), ...Object.values(ON_HIT), 'switchedIn', 'flashFireActive', 'typeChangeUsed', 'faintedAllyCount', 'itemConsumed']);
+export const FOLLOWED = new Set([...Object.values(ON_USER), ...Object.values(ON_USER_BY_A_HIT), ...Object.values(ON_TARGET), ...Object.values(ON_HIT), 'switchedIn', 'flashFireActive', 'typeChangeUsed', 'faintedAllyCount', 'itemConsumed']);
 export const LEFT_OUT = {
   boosterEnergy: 'no Protosynthesis or Quark Drive in Pokémon Champions',
   iceFaceBroken: 'no Ice Face in Pokémon Champions',
@@ -36,8 +38,9 @@ const CONDITIONS = {
   round: (h) => h.turnMoves.includes('round'),
   ...Object.fromEntries(['bodyslam', 'dragonrush', 'flyingpress', 'supercellslam', 'heatcrash', 'heavyslam'].map((id) => [id, (h, user, target) => Boolean(h.left.get(target)?.effects.includes('minimized'))])),
 };
-// These go by whether the user's last move failed. The log shows that one landed, or that there was none; an attack with
-// no hit read is open, and what follows it is not counted.
+// These go by whether the user's last move failed. The log shows that an attack landed, or that there was no move before;
+// after an attack with no hit read, or a status move (the log does not say whether one worked), it is open and what
+// follows is not counted.
 export const AFTER_A_FAILURE = new Set(['stompingtantrum', 'temperflare']);
 // Conditions the engine reads from the two states it is given (a status, a held item): nothing to follow here.
 export const FROM_THE_STATE = new Set(['acrobatics', 'hex', 'venoshock', 'barbbarrage', 'infernalparade', 'smellingsalts', 'wakeupslap', 'facade']);
@@ -48,6 +51,7 @@ export const CONDITION_LEFT_OUT = {
   whirlpool: 'a target under water (Dive): as for Dig',
 };
 export const followsCondition = (id) => Object.hasOwn(CONDITIONS, id);
+export const FOLLOWED_CONDITIONS = Object.keys(CONDITIONS);
 
 export class History {
   constructor() { this.clear(); }
@@ -56,9 +60,9 @@ export class History {
     this.hurt = new Set(); this.hurtBy = new Set(); this.lowered = new Set(); this.turnMoves = []; this.moved = new Set();
     for (const [id, x] of this.left) this.left.set(id, { ...x, effects: x.effects.filter((e) => !ONE_TURN.includes(e)) });
   }
-  // Who stands on the field when a turn begins; one that came in with no line read counts as come in now.
+  // Who stands on the field when a turn begins; one that came in with no line read counts as come in now. One that a
+  // lineup lacks has not left: only a line that brings it in again ends what it carries, as with its stat stages.
   onField(ids, faintedOn) {
-    for (const id of [...this.left.keys()]) if (!ids.includes(id)) this.left.delete(id);
     for (const id of ids) if (!this.left.has(id)) this.left.set(id, { effects: [], fallen: faintedOn(id) });
   }
   comesIn(id, fallen) { this.left.set(id, { effects: ['switchedIn'], fallen }); }
@@ -75,7 +79,7 @@ export class History {
     if (ON_USER[move.id]) this.add(id, ON_USER[move.id]);
     if (UNKNOWN_AFTER.has(move.id)) this.add(id, 'unknown');
     if (ON_TARGET[move.id]) for (const x of targets) if (!shielded(x)) this.add(x, ON_TARGET[move.id]);
-    this.left.set(id, { ...this.get(id), missed: move.category !== 'Status' });
+    this.left.set(id, { ...this.get(id), missed: true }); // until a hit of it is read
     // Protean and Libero change its type once while it stays in, by its first move.
     if (!this.get(id).type && move.id !== 'struggle') this.left.set(id, { ...this.get(id), type: move.type });
   }
@@ -88,6 +92,7 @@ export class History {
     this.hurtBy.add(`${id}<${by}`);
     this.add(id, 'struck');
     if (this.left.has(by)) this.left.set(by, { ...this.left.get(by), missed: false });
+    if (ON_USER_BY_A_HIT[move?.id]) this.add(by, ON_USER_BY_A_HIT[move.id]);
     if (ON_HIT[move?.id]) this.add(id, ON_HIT[move.id]);
   }
   hurtOtherwise(id, e) { if (e.from != null && e.to != null && e.to < e.from) this.hurt.add(id); }

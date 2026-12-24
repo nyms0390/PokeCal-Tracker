@@ -20,7 +20,7 @@ import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
-import { CRIT, MISS, jointListed, jointSearch } from './joint-sets.mjs';
+import { CRIT, jointListed, jointSearch } from './joint-sets.mjs';
 import { AFTER_A_FAILURE, History, historyOptions, mayHaveFailed, unknownTypes, withHistory } from './review-history.mjs';
 import { isBroadcast } from './broadcast.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
@@ -910,9 +910,12 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const size = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: false, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}` : ''; };
     const [x0, y0] = [nowA(a.candidates[0].state), nowB(b.candidates[0].state)];
     const at = (state, sp) => ({ ...state, sp: { ...Object.fromEntries(STAT_KEYS.map((k) => [k, 0])), ...sp } });
-    const base = size(at(x0), at(y0));
-    const moves = (test) => STAT_KEYS.filter((k) => test({ [k]: SP_MAX }) !== base || (k === 'spe' && POWER_BY_SPEED.has(m.moveEntry.id)));
-    const deals = moves((sp) => size(at(x0, sp), at(y0))), takes = ['hp', ...moves((sp) => size(at(x0), at(y0, sp))).filter((k) => k !== 'hp')];
+    // One set of each form either Pokémon can be: forms differ in types and stats, so each is looked at by itself.
+    const ofEachForm = (t, now) => t.forms.map((f) => now((t.candidates.find((c) => c.form === f.name) ?? t.candidates[0]).state));
+    const [xs, ys] = [ofEachForm(a, nowA), ofEachForm(b, nowB)];
+    const oneForm = xs.length === 1 && ys.length === 1;
+    const moves = (test) => STAT_KEYS.filter((k) => (k === 'spe' && POWER_BY_SPEED.has(m.moveEntry.id)) || xs.some((x) => ys.some((y) => test(x, y, { [k]: SP_MAX }) !== size(at(x), at(y)))));
+    const deals = moves((x, y, sp) => size(at(x, sp), at(y))), takes = ['hp', ...moves((x, y, sp) => size(at(x), at(y, sp))).filter((k) => k !== 'hp')];
     // An item that does nothing to the hardest hit there can be, from the most to the least trained, does nothing to any:
     // items multiply a hit. Those count as no item. The ones that work only at some sizes or Speeds are kept apart.
     const hard = { ...at(x0, Object.fromEntries(deals.map((k) => [k, SP_MAX]))), nature: deals.includes('spa') ? 'Modest' : deals.includes('def') ? 'Impish' : 'Adamant' };
@@ -921,12 +924,13 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const idle = new Map();
     const itemId = (s, end) => {
       const own = s.item?.id ?? '', id = `${end},${own}`;
-      if (NEVER_IDLE.has(own)) return own;
+      // What an item does can go by the types of either side (a berry, an Expert Belt): with forms open it is kept.
+      if (NEVER_IDLE.has(own) || !oneForm) return own;
       if (!idle.has(id)) idle.set(id, end ? does(hard, { ...soft, item: s.item }) === does(hard, { ...soft, item: null }) : does({ ...hard, item: s.item }, soft) === does({ ...hard, item: null }, soft));
       return idle.get(id) ? '' : own;
     };
     given.cache = new Map();
-    given.keyOf = (x, y) => [[x, deals], [y, takes]].map(([s, stats], end) => `${itemId(s, end)},${s.ability?.id ?? ''},${stats.map((k) => calculateStat({ base: s.pokemon.baseStats[k], stat: k, sp: s.sp[k] ?? 0, nature: s.nature })).join(',')}`).join('|');
+    given.keyOf = (x, y) => [[x, deals], [y, takes]].map(([s, stats], end) => `${s.pokemon.id},${itemId(s, end)},${s.ability?.id ?? ''},${stats.map((k) => calculateStat({ base: s.pokemon.baseStats[k], stat: k, sp: s.sp[k] ?? 0, nature: s.nature })).join(',')}`).join('|');
     addLink(a, b, {
       deals, takes, listedOnly: POWER_BY_SPEED.has(m.moveEntry.id), itemA: (state) => itemId(nowA(state), 0), itemB: (state) => itemId(nowB(state), 1), kind: 'hit', unsure: Boolean(unsure),
       forA: (state) => { const defender = nowB(state); return hitReading({ ...given, as: nowA, sides: (s) => ({ attacker: nowA(s), defender }) }); },
@@ -1045,8 +1049,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       for (const c of mine) if (!items.has(c.item)) items.set(c.item, { name: c.item, state: c.state });
       // An item one reading rules out for every spread (two different moves with a Choice item) is out here too.
       const ruledOut = new Set(counted.filter((c) => c.kind === 'item').flatMap((c) => t.candidates.filter((x, i) => !c.fits[i].ok).map((x) => x.item)));
-      // Items alone, with one of them left: nothing to solve.
-      if (!tests.length && (!counted.length || ruledOut.size < items.size)) return null;
+      // Items alone, with one of them left: nothing to solve. With none left it holds an item nobody lists, and what
+      // that does to a hit or to its Speed is not known: nothing can be said of its stat points.
+      if (![...items.keys()].some((name) => !ruledOut.has(name)) || !tests.length) return null;
       const found = { ...searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures: naturesOf(t, form), fixed: Boolean(t.nature), readings: tests }), form: form.name };
       if (found.natures.length) return found;
       first ??= found;
@@ -1056,9 +1061,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
   // No legal spread explains every sure reading: the fewest of them to leave out so that one does. One reading whose
   // absence alone mends it is the odd one out; when leaving out either of several does, nothing says which is wrong.
+  // What a Pokémon's own play says of its item is no reading that can be misread this way, and is never left out.
   // Answers { odd: Set of checks, state: 'aside' | 'disputed', search } or null when no one or two of them do it.
   function oddOnesOut(t) {
-    const sure = t.checks.filter((c) => !c.assumed && !c.unsure && (readings.has(c) || c.kind === 'item'));
+    const sure = t.checks.filter((c) => !c.assumed && !c.unsure && readings.has(c));
     const mends = (...left) => { const found = searchAll(t, new Set(left)); return !found || found.natures.length > 0; };
     let sets = sure.filter((c) => mends(c)).map((c) => [c]);
     if (!sets.length && sure.length <= MAX_PAIRED) for (const [i, a] of sure.entries()) for (const b of sure.slice(i + 1)) if (mends(a, b)) sets.push([a, b]);
@@ -1068,43 +1074,50 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   }
 
   // One opposing Pokémon whose readings stand by themselves (your sets are known). In this order:
-  // 1. A listed set that explains everything: those fit.
-  // 2. None explains every sure reading, but a legal spread does: its set is not a listed one (`unlisted`).
+  // 1. A listed set that explains every sure reading: the listed sets are weighed (below).
+  // 2. None does, but a legal spread explains them: its set is not a listed one (`unlisted`), and the readings are
+  //    believed. Only readings the search could work with count here: one it cannot use (Gyro Ball) proves nothing.
   // 3. No legal spread does either: a reading is wrong, or something happened that the log does not have. The fewest
-  //    readings whose absence mends it are named (oddOnesOut) and left out.
-  // What is left is weighed as a broadcast is (joint-sets.mjs): the sets that miss least fit, an unsure reading costing
-  // half; a reading none of those explains is set aside, one only some explain is disputed. chance: ladder use times how
-  // often each reading comes out as it did under the set.
+  //    readings whose absence mends it are named (oddOnesOut) and left out. When that finds none (three wrong ones, or
+  //    two among many), the listed sets are weighed all the same, so that what they miss is named.
+  // Weighing: the sets that miss the fewest sure readings fit, and among those the ones that miss the fewest unsure
+  // ones, so an unsure reading never rules against a sure one. A reading none of the sets that fit explains is set
+  // aside, one only some explain is disputed. chance: ladder use times how often each reading comes out as it did.
   function soloVerdict(t) {
     const counted = t.checks.filter((c) => !c.assumed);
     const misses = (c, i) => c.fits[i]?.ok === false;
     const least = (checks) => Math.min(...t.candidates.map((_, i) => checks.filter((c) => misses(c, i)).length));
     const state = new Map(counted.map((c) => [c, 'used']));
-    const sureLeft = () => counted.filter((c) => !c.unsure && state.get(c) === 'used');
     let search = searchAll(t);
-    if (least(sureLeft()) > 0 && search && !search.natures.length) {
+    const contradicts = () => Boolean(search && !search.natures.length);
+    if (contradicts()) {
       const found = oddOnesOut(t);
       if (found) { search = found.search; for (const c of found.odd) state.set(c, found.state); }
     }
-    const unlisted = least(sureLeft()) > 0;
+    // The sure readings that stand, and of those the ones a legal spread was shown to explain (or an item rule, which
+    // no spread changes).
+    const sureLeft = () => counted.filter((c) => !c.unsure && state.get(c) === 'used');
+    const shown = () => sureLeft().filter((c) => !readings.has(c) || (search && !search.unused.includes(readings.get(c))));
+    const unlisted = !contradicts() && least(shown()) > 0;
     const left = () => counted.filter((c) => state.get(c) === 'used');
-    const cost = (i, checks = left()) => checks.reduce((n, c) => n + (misses(c, i) ? (c.unsure ? MISS / 2 : MISS) : 0), 0);
+    const missed = (i, checks) => checks.filter((c) => misses(c, i)).length;
     let fits = t.candidates.map(() => false);
     if (!unlisted) {
-      const costs = t.candidates.map((_, i) => cost(i)), best = Math.min(...costs);
-      fits = costs.map((x) => x === best);
+      const costs = t.candidates.map((_, i) => [missed(i, left().filter((c) => !c.unsure)), missed(i, left().filter((c) => c.unsure))]);
+      const fewest = Math.min(...costs.map((c) => c[0])), best = [fewest, Math.min(...costs.filter((c) => c[0] === fewest).map((c) => c[1]))];
+      fits = costs.map((c) => c[0] === best[0] && c[1] === best[1]);
       // What the best explanations leave unexplained.
-      if (best > 0) for (const c of left()) {
+      if (best[0] + best[1] > 0) for (const c of left()) {
         const held = t.candidates.filter((_, i) => fits[i] && !misses(c, i)).length;
         if (!held) state.set(c, 'aside'); else if (held < fits.filter(Boolean).length) state.set(c, 'disputed');
       }
       // A sure reading set aside here limits no stat either.
       const aside = new Set(counted.filter((c) => !c.unsure && state.get(c) !== 'used'));
-      if (best > 0 && aside.size) search = searchAll(t, aside);
+      if (best[0] > 0 && aside.size) search = searchAll(t, aside);
     }
     const used = left();
     const weigh = (c, i) => c.weight * used.reduce((p, check) => p * (misses(check, i) ? 1 : check.fits[i]?.p ?? 1), 1);
-    const scored = t.candidates.map((c, i) => ({ ...c, prior: c.share, weight: weigh(c, i), misses: cost(i, counted), crits: used.filter((check) => check.fits[i]?.crit).length }));
+    const scored = t.candidates.map((c, i) => ({ ...c, prior: c.share, weight: weigh(c, i), misses: missed(i, counted), crits: used.filter((check) => check.fits[i]?.crit).length }));
     const total = scored.reduce((n, c, i) => n + (fits[i] ? c.weight : 0), 0) || 1;
     for (const [i, c] of scored.entries()) c.share = fits[i] ? c.weight / total : 0;
     const fitting = scored.filter((c, i) => fits[i]).sort((a, b) => b.share - a.share);
@@ -1306,7 +1319,7 @@ export function formatReview(review) {
       for (const c of v.fitting.slice(0, 5)) lines.push(`- ${v.forms.length > 1 ? `${c.form}, ` : ''}${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%${c.ncp ? `, NCP "${c.ncp}"` : ''}${c.crits ? ', needs a crit' : ''})`);
       if (v.forms.length > 1) lines.push('', `The log does not say which form it is: ${v.forms.map((f) => `${f.name} ${Math.round(f.share * 100)}%`).join(', ')}.`);
     } else {
-      lines.push(`No listed set fits every reading${v.search?.natures.length ? ', but a legal spread does: its set is not a listed one' : ''}. Closest:`, '');
+      lines.push(`No listed set fits every reading${v.unlisted && v.search?.natures.length ? ', but a legal spread does: its set is not a listed one' : ''}. Closest:`, '');
       for (const c of v.best.slice(0, 3)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (misses ${c.misses})`);
     }
     const any = anySpread(v.search);

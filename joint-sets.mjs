@@ -11,7 +11,7 @@ import { NATURES } from 'pokecal/src/engine/natures.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { STAT_KEYS, SP_MAX, searchSpreads } from './spread-search.mjs';
 
-export const MISS = 2; // what a reading nobody explains costs; an unsure one costs half
+const MISS = 2; // what a reading nobody explains costs; an unsure one costs half
 export const CRIT = 1 / 24; // a crit nobody read is as rare as a crit
 const MAX_TABLE = 400_000; // entries of one table; beyond it the reading that says least is left out
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BATTLE_EFFECTS } from 'pokecal/src/ui/battle-effects.js';
 import { MOVE_EFFECTS } from 'pokecal/src/engine/move-effects.js';
 import { AFTER_A_FAILURE, CONDITION_LEFT_OUT, FOLLOWED, FROM_THE_STATE, LEFT_OUT, followsCondition } from '../review-history.mjs';
+import * as historyModule from '../review-history.mjs';
 import { loadContext, reviewLog } from '../review.mjs';
 
 const ctx = loadContext();
@@ -113,4 +114,144 @@ test('Supreme Overlord counts the allies that had fainted when Kingambit came in
   };
   const [none, two] = [high(0), high(2)];
   assert.ok(two > none * 1.15 && two < none * 1.25, `${none} then ${two}`);
+});
+
+// ---------- every effect that is followed, one by one ----------
+// Politoed and Weavile against one Pokémon and a Milotic. `reckoned` gives the largest plain hit the review works out
+// for the last use of a move: of yours on the opponent's most used listed set (in %), or of theirs on you (in HP).
+const TEAM = (ability = 'Pressure') => `Weavile @ Black Glasses\nAbility: ${ability}\nSPs: 32 Atk / 32 Spe\nJolly Nature\n- Night Slash\n\nPolitoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 22 SpA\nModest Nature\n- Water Gun\n`;
+const field = (n, foe) => event({ type: 'turn', n, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } }, right: { species: 'Weavile', hp: { cur: 145, max: 145 } } }, opp: { left: { species: foe, hp: { pct: 100 } }, right: { species: 'Milotic', hp: { pct: 100 } } } } });
+const SLOT = { Politoed: 'left', Weavile: 'right' };
+const yours = (species, move, target = 'opp.left') => event({ type: 'move', side: 'you', slot: SLOT[species], species, move, targets: target ? [target] : [] });
+const foes = (species, move, target = 'you.left') => event({ type: 'move', side: 'opp', slot: 'left', species, move, targets: target ? [target] : [] });
+// A hit so small that nothing explains it, so that the range given is the plain one, not a critical hit's.
+const onFoe = (species, more = {}) => event({ type: 'hp', side: 'opp', slot: 'left', species, from: 100, to: 99, unit: 'pct', cause: 'move', ...more });
+const onYou = (species, more = {}) => event({ type: 'hp', side: 'you', slot: SLOT[species], species, from: species === 'Politoed' ? 197 : 145, to: species === 'Politoed' ? 196 : 144, unit: 'hp', cause: 'move', ...more });
+function reckoned(foe, events, { ability, kind = 'defense', move } = {}) {
+  const v = reviewLog(ctx, [event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }), field(1, foe), ...events], { teamPaste: TEAM(ability) }).verdicts.find((x) => x.species === foe);
+  const check = v?.checks.findLast((c) => c.kind === kind && (!move || c.said.move === move));
+  assert.ok(check, `no ${kind} reading of ${foe}`);
+  return kind === 'speed' ? check.fits[0].speed : check.fits[0].range[1];
+}
+
+// id -> [what is compared, how many times larger the hit is with the effect than without, and without it again].
+const EFFECTS = {
+  charged: () => {
+    const onMilotic = (before) => reviewLog(ctx, [event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }), field(1, 'Garchomp'), ...before, yours('Politoed', 'Thunderbolt', 'opp.right'), event({ type: 'hp', side: 'opp', slot: 'right', species: 'Milotic', from: 100, to: 99, unit: 'pct', cause: 'move' })], { teamPaste: TEAM() }).verdicts.find((v) => v.species === 'Milotic').checks.at(-1).fits[0].range[1];
+    return [onMilotic([yours('Politoed', 'Charge', null)]) / onMilotic([]), 2, onMilotic([yours('Politoed', 'Charge', null), yours('Politoed', 'Thunder Wave', 'opp.right')]) / onMilotic([])];
+  },
+  glaiveRush: () => {
+    const after = (before) => reckoned('Baxcalibur', [...before, yours('Politoed', 'Water Gun'), onFoe('Baxcalibur')]);
+    return [after([foes('Baxcalibur', 'Glaive Rush'), onYou('Politoed')]) / after([]), 2, after([foes('Baxcalibur', 'Glaive Rush')]) / after([])]; // blocked or missed: no hit read
+  },
+  burnup: () => {
+    const after = (before) => reckoned('Typhlosion', [...before, yours('Politoed', 'Water Gun'), onFoe('Typhlosion')]);
+    return [after([foes('Typhlosion', 'Burn Up'), onYou('Politoed')]) / after([]), 0.5, after([foes('Typhlosion', 'Burn Up')]) / after([])];
+  },
+  doubleshock: () => {
+    const after = (before) => reckoned('Raichu', [...before, yours('Politoed', 'Mud Shot'), onFoe('Raichu')]);
+    return [after([foes('Raichu', 'Double Shock'), onYou('Politoed')]) / after([]), 0.5, after([foes('Raichu', 'Double Shock')]) / after([])];
+  },
+  roost: () => {
+    const after = (before) => reckoned('Staraptor', [...before, yours('Politoed', 'Ice Beam'), onFoe('Staraptor')]);
+    return [after([foes('Staraptor', 'Roost', null)]) / after([]), 0.5, after([foes('Staraptor', 'Roost', null), field(2, 'Staraptor')]) / after([])]; // the turn after
+  },
+  minimized: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Politoed', 'Body Slam'), onFoe('Garchomp')]);
+    return [after([foes('Garchomp', 'Minimize', null)]) / after([]), 2, after([foes('Garchomp', 'Protect', null)]) / after([])];
+  },
+  soak: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Ice Punch'), onFoe('Garchomp')]);
+    // Ice on Dragon and Ground is four times as strong, on Water half. Behind Protect the Soak does nothing.
+    return [after([yours('Politoed', 'Soak')]) / after([]), 1 / 8, after([foes('Garchomp', 'Protect', null), yours('Politoed', 'Soak')]) / after([])];
+  },
+  magicpowder: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Night Slash'), onFoe('Garchomp')]);
+    return [after([yours('Politoed', 'Magic Powder')]) / after([]), 2, 1];
+  },
+  forestscurse: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Ice Punch'), onFoe('Garchomp')]);
+    return [after([yours('Politoed', "Forest's Curse")]) / after([]), 2, 1];
+  },
+  trickortreat: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Night Slash'), onFoe('Garchomp')]);
+    return [after([yours('Politoed', 'Trick-or-Treat')]) / after([]), 2, 1];
+  },
+  electrified: () => {
+    // Its Earthquake becomes an Electric move for the turn: twice as strong on a Water type, and no longer its own type.
+    const after = (before) => reckoned('Garchomp', [...before, foes('Garchomp', 'Earthquake'), onYou('Politoed')], { kind: 'attack' });
+    return [after([yours('Politoed', 'Electrify')]) / after([]), 2 / 1.5, after([yours('Politoed', 'Electrify'), field(2, 'Garchomp')]) / after([])];
+  },
+  smackedDown: () => {
+    const after = (before) => reckoned('Staraptor', [...before, yours('Politoed', 'Mud Shot'), onFoe('Staraptor')]);
+    assert.equal(after([]), 0); // Ground does not reach a Flying type
+    return [after([yours('Weavile', 'Smack Down'), onFoe('Staraptor')]) > 0 ? 1 : 0, 1, after([yours('Weavile', 'Smack Down')]) === 0 ? 1 : 0];
+  },
+  switchedIn: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Night Slash'), onFoe('Garchomp')], { ability: 'Stakeout' });
+    const comes = event({ type: 'switch', side: 'opp', slot: 'left', out: 'Milotic', in: 'Garchomp' });
+    return [after([comes]) / after([]), 2, after([comes, field(2, 'Garchomp')]) / after([])];
+  },
+  flashFireActive: () => {
+    const after = (before) => reckoned('Garchomp', [...before, yours('Weavile', 'Fire Punch'), onFoe('Garchomp')], { ability: 'Flash Fire' });
+    const absorbed = event({ type: 'hp', side: 'you', slot: 'right', species: 'Weavile', from: 145, to: 145, unit: 'hp', cause: 'move', effect: 'immune' });
+    return [after([foes('Garchomp', 'Fire Fang', 'you.right'), absorbed]) / after([]), 1.5, after([foes('Garchomp', 'Fire Fang', 'you.right')]) / after([])];
+  },
+  typeChangeUsed: () => {
+    // Protean: after Play Rough it is a Fairy type, which Ice hits plainly, not the Grass type Ice hits twice as hard.
+    const shows = event({ type: 'reveal', side: 'opp', species: 'Meowscarada', ability: 'Protean' });
+    const after = (before) => reckoned('Meowscarada', [shows, ...before, yours('Weavile', 'Ice Punch'), onFoe('Meowscarada')]);
+    const leaves = [event({ type: 'switch', side: 'opp', slot: 'left', out: 'Meowscarada', in: 'Milotic' }), event({ type: 'switch', side: 'opp', slot: 'left', out: 'Milotic', in: 'Meowscarada' })];
+    return [after([foes('Meowscarada', 'Play Rough')]) / after([]), 0.5, after([foes('Meowscarada', 'Play Rough'), ...leaves]) / after([])];
+  },
+  faintedAllyCount: null, // 'Supreme Overlord counts the allies that had fainted when Kingambit came in'
+  itemConsumed: () => {
+    // Unburden: with its item used up Sneasler is twice as fast.
+    const shows = event({ type: 'reveal', side: 'opp', species: 'Sneasler', ability: 'Unburden' });
+    const speed = (before) => reckoned('Sneasler', [shows, ...before, foes('Sneasler', 'Close Combat'), yours('Politoed', 'Water Gun')], { kind: 'speed' });
+    return [speed([event({ type: 'reveal', side: 'opp', species: 'Sneasler', item: 'Psychic Seed' })]) / speed([]), 2, 1];
+  },
+};
+const double = (move, before, plain = [], foe = 'Garchomp') => () => {
+  const after = (events) => reckoned(foe, [...events, yours('Weavile', move), onFoe(foe)], { move });
+  return [after(before) / after([]), 2, after(plain) / after([])];
+};
+// Kingambit, which no type of these moves leaves unhurt.
+const minimize = [foes('Kingambit', 'Minimize', null)], protect = [foes('Kingambit', 'Protect', null)];
+const CONDITIONAL = {
+  assurance: null, // 'Assurance is twice as strong on a target that was hurt earlier in the turn'
+  avalanche: double('Avalanche', [foes('Garchomp', 'Earthquake', 'you.right'), onYou('Weavile')], [foes('Garchomp', 'Earthquake', 'you.left'), onYou('Politoed')]),
+  revenge: double('Revenge', [foes('Garchomp', 'Earthquake', 'you.right'), onYou('Weavile')], [foes('Garchomp', 'Earthquake', 'you.left'), onYou('Politoed')]),
+  lashout: double('Lash Out', [event({ type: 'stat', side: 'you', slot: 'right', species: 'Weavile', stages: { def: -1 } })], [event({ type: 'stat', side: 'you', slot: 'right', species: 'Weavile', stages: { def: 1 } })]),
+  round: double('Round', [yours('Politoed', 'Round', 'opp.right')], [yours('Politoed', 'Water Gun', 'opp.right')]),
+  ...Object.fromEntries(['Body Slam', 'Dragon Rush', 'Flying Press', 'Supercell Slam', 'Heat Crash', 'Heavy Slam'].map((move) => [move.toLowerCase().replace(' ', ''), double(move, minimize, protect, 'Kingambit')])),
+};
+
+test('each followed effect changes the hit by what the game\'s rules say, and no longer once it has ended', () => {
+  const { FOLLOWED: followed, FOLLOWED_CONDITIONS: conditions } = historyModule;
+  assert.deepEqual([...followed].filter((id) => !(id in EFFECTS)), []);
+  assert.deepEqual(conditions.filter((id) => !(id in CONDITIONAL)), []);
+  for (const [id, compare] of Object.entries({ ...EFFECTS, ...CONDITIONAL })) {
+    if (!compare) continue;
+    const [withIt, expected, without] = compare();
+    assert.ok(Math.abs(withIt / expected - 1) < 0.06, `${id}: ${withIt} times, expected ${expected}`);
+    assert.ok(Math.abs(without - 1) < 0.06, `${id} when it does not hold: ${without} times`);
+  }
+});
+
+test('a Pokémon one lineup lacks keeps what it carries: Supreme Overlord is counted when it came in', () => {
+  const KINGAMBIT = 'Kingambit @ Black Glasses\nAbility: Supreme Overlord\nSPs: 32 HP / 32 Atk\nAdamant Nature\n- Sucker Punch\n';
+  const high = (lineup) => {
+    const log = [
+      event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }),
+      event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Kingambit', hp: { cur: 207, max: 207 } }, right: { species: 'Weavile', hp: { cur: 145, max: 145 } } }, opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } }),
+      event({ type: 'faint', side: 'you', slot: 'right', species: 'Weavile' }),
+      event({ type: 'turn', n: 2, field: {}, active: { you: lineup ? { left: { species: 'Kingambit', hp: { cur: 207, max: 207 } } } : {}, opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } }),
+      event({ type: 'turn', n: 3, field: {}, active: { you: { left: { species: 'Kingambit', hp: { cur: 207, max: 207 } } }, opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } }),
+      event({ type: 'move', side: 'you', slot: 'left', species: 'Kingambit', move: 'Sucker Punch', targets: ['opp.left'] }),
+      event({ type: 'hp', side: 'opp', slot: 'left', species: 'Garchomp', from: 100, to: 99, unit: 'pct', cause: 'move' }),
+    ];
+    return reviewLog(ctx, log, { teamPaste: KINGAMBIT }).verdicts.find((v) => v.species === 'Garchomp').checks.find((c) => c.kind === 'defense').fits[0].range[1];
+  };
+  assert.equal(high(false), high(true));
 });

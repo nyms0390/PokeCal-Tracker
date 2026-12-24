@@ -147,6 +147,71 @@ test('the sets that fit are weighed by ladder use and by how often each reading 
   assert.ok(v.fitting.some((c) => c.id === kingambit.id));
 });
 
+test('many good readings do not hide two bad ones, and three bad ones still leave the sets the good ones allow', () => {
+  const good = (n) => Array.from({ length: n }, (_, i) => [lead('Kingambit', i + 1), mine('Hydro Pump'), hurt('Kingambit', 100, after)]).flat();
+  const bad = (from, n) => Array.from({ length: n }, (_, i) => [lead('Kingambit', from + i), mine('Water Gun'), hurt('Kingambit', 100, 3)]).flat();
+  const allowed = verdict(twoPumps, 'Kingambit').fitting.map((c) => c.id).sort();
+  for (const [goods, bads] of [[5, 2], [9, 2], [2, 3]]) {
+    const v = verdict([match(), ...good(goods), ...bad(goods + 1, bads)], 'Kingambit');
+    assert.equal(v.unlisted, false, `${goods} good, ${bads} bad`);
+    assert.deepEqual(v.fitting.map((c) => c.id).sort(), allowed, `${goods} good, ${bads} bad`);
+    assert.deepEqual(v.checks.map((c) => c.state), [...Array(goods).fill('used'), ...Array(bads).fill('aside')]);
+  }
+});
+
+test('an unsure reading never rules against a sure one, however many there are', () => {
+  // One sure hit and three unsure ones of another size: the sets go by the sure one.
+  const sure = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, after)], 'Kingambit');
+  const unsure = [2, 3, 4].flatMap((n) => [lead('Kingambit', n), mine('Hydro Pump'), hurt('Kingambit', 100, 5, { conf: 'unsure' })]);
+  const v = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, after), ...unsure], 'Kingambit');
+  assert.deepEqual(v.checks.map((c) => c.state), ['used', 'aside', 'aside', 'aside']);
+  assert.deepEqual(v.fitting.map((c) => c.id).sort(), sure.fitting.map((c) => c.id).sort());
+});
+
+test('what its own play says of its item is never the reading that is set aside', () => {
+  // Every listed Krookodile holds a Choice Band; this one used two different moves, so it holds something nobody lists.
+  const all = opponentCandidates(ctx, 'Krookodile');
+  assert.ok(all.length > 0 && all.every((c) => /^Choice /.test(c.item)));
+  const v = verdict([match(), lead('Krookodile'), mine('Protect'), theirs('Krookodile', 'Protect'), lead('Krookodile', 2), mine('Protect'), theirs('Krookodile', 'Earthquake')], 'Krookodile');
+  const rule = v.checks.find((c) => c.rule === 'choice');
+  assert.equal(rule.state, 'used');
+  assert.equal(v.fitting.length, 0);
+  assert.equal(v.unlisted, true);
+  assert.equal(v.search, null); // an item nobody lists: nothing can be said of its stat points
+});
+
+test('a reading the search cannot work with proves no unlisted spread: a hit no listed set explains is set aside', () => {
+  // Gyro Ball goes by both Speeds in steps, which the search over every spread does not follow.
+  const gyro = (to) => verdict([match(), lead('Kingambit'), theirs('Kingambit', 'Gyro Ball'), event({ type: 'hp', side: 'you', slot: 'left', species: 'Politoed', from: 197, to, unit: 'hp', cause: 'move' })], 'Kingambit');
+  for (const to of [5, 196]) {
+    const v = gyro(to);
+    assert.equal(v.checks[0].fits.filter((f) => f.ok).length, 0);
+    assert.deepEqual([v.unlisted, v.checks[0].state, v.fitting.length], [false, 'aside', v.total], `to ${to}`);
+  }
+});
+
+test('"misses" counts the readings a set does not explain', () => {
+  const v = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, 79), lead('Kingambit', 2), mine('Hydro Pump'), hurt('Kingambit', 100, 79)], 'Kingambit');
+  assert.equal(v.unlisted, true);
+  assert.ok(v.best.every((c) => c.misses === 2));
+});
+
+test('on a broadcast a hit is worked out for each form by itself: Water on a Rotom says which Rotom it is', () => {
+  // Rotom-Wash, Rotom-Heat and Rotom-Mow have the same stats and ability and take a Water move differently.
+  const rotom = (to) => reviewLog(ctx, [
+    event({ type: 'match', profile: 'broadcast-en', players: { you: 'A', opp: 'B' } }),
+    event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { pct: 100 } } }, opp: { left: { species: 'Rotom', hp: { pct: 100 } } } } }),
+    event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Hydro Pump', targets: ['opp.left'] }),
+    event({ type: 'hp', side: 'opp', slot: 'left', species: 'Rotom', from: 100, to, unit: 'pct', cause: 'move' }),
+  ]).verdicts.find((v) => v.species === 'Rotom');
+  const formsLeft = (v) => [...new Set(v.fitting.map((c) => c.form))].sort();
+  const all = [...new Set(rotom(60).candidates.map((c) => c.form))].sort();
+  assert.deepEqual(all, ['Rotom-Heat', 'Rotom-Mow', 'Rotom-Wash']);
+  assert.ok(!formsLeft(rotom(60)).includes('Rotom-Heat')); // 40% is too little for the one that is weak to Water
+  assert.deepEqual(formsLeft(rotom(20)), ['Rotom-Heat']);
+  assert.equal(rotom(20).form, 'Rotom-Heat');
+});
+
 // A fixed sequence of numbers in [0, 1), so that every run tests the same matches.
 function sequence(seed) {
   let x = seed;
