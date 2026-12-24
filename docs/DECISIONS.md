@@ -232,3 +232,12 @@ Asked whether to rework the patched parts of the parser into single rules, the o
 
 - **HP.** Every reading of an HP box in `parse.mjs` goes through one block, "HP as read": a number with its mark (`hpMarked`), what may be HP (`hpLike`), a full HP in points (`fullOwnHp`), HP in points against a known maximum (`ownHp`), a percentage (`parsePct`). What changed with it: a screen shows a battle on any full HP a turn would read as full, also with a two-digit maximum ("95195"); a maximum has two digits at least; during a turn "700%" is 100% and "00%" is no reading.
 - **Places** (who took which place on the field: `inferFaint`, and `missedSendOut` and `replaced` of the third capture's fixes) become one pass per turn once those fixes are on main.
+
+## The review reads the item from how a Pokémon played (2026-12-24)
+
+The owner: "Can we build the review layer now?" The calculation comes first; the review on the Battle page waits for his OK on a sketch.
+
+- `review.mjs` also rules out items by play: a Choice item after two different moves without leaving the field, an Assault Vest after a status move, a Focus Sash after a KO from full HP by one hit. A Focus Sash now also explains a hit that leaves 1%, which used to fit no set. The Choice and Assault Vest rules hold without your own sets; the Focus Sash ones compare damage, so they need them.
+- Not used where the item may have changed (Trick, Switcheroo, Thief, Covet, Bestow, Fling, Knock Off, Corrosive Gas), after a move that calls another move, for a Pokémon that can have Dancer, or on a move read as unsure.
+- Each reading carries `at`, the line of the event in its match's log, so the app can show it at its step.
+- Not used: a message that did not come (no Leftovers, no Life Orb line), since the reader can miss a line.

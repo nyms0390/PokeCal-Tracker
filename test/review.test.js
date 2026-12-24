@@ -103,3 +103,96 @@ test('live-2 with the real team: Trick Room flips the Speed checks, and an unrea
   assert.ok(arcanine.fitting.length > 0);
   assert.ok(arcanine.fitting.every((c) => c.state.nature === 'Jolly'));
 });
+
+// Garchomp's moves against a Politoed whose set is known, with what happened in between.
+const chompTurn = (n, ...events) => [
+  event({ type: 'turn', n, field: {}, active: {
+    you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } },
+    opp: { left: { species: 'Garchomp', hp: { pct: 100 } } },
+  } }),
+  ...events,
+];
+const chompMove = (move, targets = ['you.left']) => event({ type: 'move', side: 'opp', slot: 'left', species: 'Garchomp', move, targets });
+const itemsOf = (log) => new Set(reviewLog(ctx, [event({ type: 'match' }), ...log], { teamPaste: POLITOED }).verdicts.find((v) => v.species === 'Garchomp')?.fitting.map((c) => c.item) ?? []);
+const listedItems = new Set(opponentCandidates(ctx, 'Garchomp').map((c) => c.item));
+
+test('two different moves without leaving the field rule out the Choice items', () => {
+  assert.ok(listedItems.has('Choice Scarf') && listedItems.has('Life Orb'));
+  const log = [...chompTurn(1, chompMove('Earthquake')), ...chompTurn(2, chompMove('Dragon Claw')), ...chompTurn(3, chompMove('Earthquake'))];
+  const { checks } = reviewLog(ctx, log, { teamPaste: POLITOED }).verdicts[0];
+  assert.equal(checks.filter((c) => c.kind === 'item').length, 1); // said once
+  const items = itemsOf(log);
+  assert.ok(items.has('Life Orb'));
+  assert.ok(![...items].some((i) => i.startsWith('Choice')));
+});
+
+test('a Choice item stays possible when the Pokémon left in between, repeats its move, or its item changed hands', () => {
+  const out = [event({ type: 'switch', side: 'opp', slot: 'left', out: 'Garchomp', in: 'Maushold' }), event({ type: 'switch', side: 'opp', slot: 'left', out: 'Maushold', in: 'Garchomp' })];
+  const trick = event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Trick', targets: ['opp.left'] });
+  const logs = [
+    [...chompTurn(1, chompMove('Earthquake')), ...chompTurn(2, ...out, chompMove('Dragon Claw'))],
+    [...chompTurn(1, chompMove('Earthquake')), ...chompTurn(2, chompMove('Earthquake'))],
+    [...chompTurn(1, chompMove('Earthquake'), trick), ...chompTurn(2, chompMove('Dragon Claw'))],
+  ];
+  for (const log of logs) {
+    const review = reviewLog(ctx, [event({ type: 'match' }), ...log], { teamPaste: POLITOED });
+    assert.ok(!(review.verdicts.find((v) => v.species === 'Garchomp')?.checks ?? []).some((c) => c.kind === 'item'));
+  }
+});
+
+test('a status move rules out the Assault Vest', () => {
+  assert.ok(listedItems.has('Assault Vest'));
+  const items = itemsOf(chompTurn(1, chompMove('Swords Dance', [])));
+  assert.ok(items.has('Life Orb') && items.has('Choice Scarf'));
+  assert.ok(!items.has('Assault Vest'));
+});
+
+// Politoed's move takes a Pokémon from 100% to `to`: the reading's fits per listed set.
+const hitFrom100 = (species, move, to, { weather, first = [] } = {}) => reviewLog(ctx, [
+  event({ type: 'match' }),
+  event({ type: 'turn', n: 1, field: weather ? { weather } : {}, active: {
+    you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species, hp: { pct: 100 } } },
+  } }),
+  ...first,
+  event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move, targets: ['opp.left'] }),
+  event({ type: 'hp', side: 'opp', slot: 'left', species, from: 100, to, unit: 'pct', cause: 'move' }),
+], { teamPaste: POLITOED }).verdicts[0].fitting;
+const itemSet = (fitting) => new Set(fitting.map((c) => c.item));
+
+test('Focus Sash: a KO from full HP rules it out, and a hit that leaves 1% can be explained by it', () => {
+  // A Hydro Pump in rain does far more than Arcanine-Hisui's HP.
+  const items = (to) => itemSet(hitFrom100('Arcanine-Hisui', 'Hydro Pump', to, { weather: 'rain' }));
+  assert.ok(items(0).size > 0 && !items(0).has('Focus Sash'));
+  assert.deepEqual([...items(1)], ['Focus Sash']);
+});
+
+test('Focus Sash: the same holds where only a crit reaches the KO', () => {
+  assert.ok(!itemSet(hitFrom100('Zoroark-Hisui', 'Surf', 0)).has('Focus Sash'));
+  const left1 = hitFrom100('Arcanine-Hisui', 'Focus Blast', 1);
+  assert.deepEqual([...itemSet(left1)], ['Focus Sash']);
+  assert.ok(left1.every((c) => c.crits === 1));
+});
+
+test('Focus Sash: a KO says nothing of a Sash that was Tricked away before it', () => {
+  const trick = event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Trick', targets: ['opp.left'] });
+  assert.ok(itemSet(hitFrom100('Arcanine-Hisui', 'Hydro Pump', 0, { weather: 'rain', first: [trick] })).has('Focus Sash'));
+});
+
+test("the opponent's own Knock Off leaves its item known, a move of another Pokémon's choice does not count", () => {
+  const kinds = (moves, conf = 'sure') => {
+    const log = moves.flatMap((move, i) => [
+      event({ type: 'turn', n: i + 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Weavile', hp: { pct: 100 } } } } }),
+      event({ type: 'move', side: 'opp', slot: 'left', species: 'Weavile', move, targets: ['you.left'], conf }),
+    ]);
+    return (reviewLog(ctx, [event({ type: 'match' }), ...log], { teamPaste: POLITOED }).verdicts[0]?.checks ?? []).filter((c) => c.kind === 'item').length;
+  };
+  assert.equal(kinds(['Knock Off', 'Icicle Crash']), 1);
+  assert.equal(kinds(['Knock Off', 'Icicle Crash'], 'unsure'), 0);
+  assert.equal(kinds(['Metronome', 'Icicle Crash']), 0);
+});
+
+test('each reading names the line of the log it was made on', () => {
+  const log = waterSpoutLog({ shellSmash: true });
+  const [check] = reviewLog(ctx, log, { teamPaste: POLITOED }).verdicts[0].checks;
+  assert.equal(log[check.at].type, 'hp');
+});

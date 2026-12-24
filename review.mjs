@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createStrategyContext, sideState } from 'pokecal/src/data/strategy-tools.js';
+import { createStrategyContext, sideState, survivalEndureSource } from 'pokecal/src/data/strategy-tools.js';
 import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
 import { calculateDamage } from 'pokecal/src/engine/damage.js';
 import { createField } from 'pokecal/src/engine/field.js';
@@ -23,6 +23,11 @@ import { POKECAL_DIR } from './pokecal.mjs';
 
 const CONSUMABLE = /berry|herb|seed|sash|gem|booster|balloon/i;
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+// Moves that use another move, so what follows them was not picked by the Pokémon.
+const CALLS_A_MOVE = new Set(['assist', 'copycat', 'mefirst', 'metronome', 'mirrormove', 'naturepower', 'sleeptalk']);
+// Moves after which a Pokémon's item is not the one it came with: its user's, and its target's.
+const CHANGES_OWN_ITEM = new Set(['trick', 'switcheroo', 'thief', 'covet', 'bestow', 'fling']);
+const CHANGES_TARGET_ITEM = new Set(['trick', 'switcheroo', 'thief', 'covet', 'bestow', 'knockoff', 'corrosivegas']);
 const MIN_ITEM_PERCENT = 2;
 const MAX_SPREADS = 14;
 const ASSUMED_NOTE = ' (uses an assumed set for your Pokémon, so it does not count)';
@@ -324,8 +329,12 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const fieldFor = () => createField({ format: 'doubles', weather: field.weather ?? '', terrain: field.terrain ?? '', trickRoom: Boolean(field.trickRoom) });
   let lastMove = null;
   let turnMoves = []; // every move this turn, for hits whose damage was never read
+  let at = 0; // the line of the event being read, so a reading can be shown at its step
+  const picked = new Map(); // opposing Pokémon on the field -> the move it picked since it came in
+  const itemUnknown = new Set(); // "side:id" of each Pokémon whose item may not be the one it came with
 
-  for (const e of events) {
+  for (const [index, e] of events.entries()) {
+    at = index;
     if (e.type === 'turn') {
       turn = e.n;
       field = e.field ?? {};
@@ -339,12 +348,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
           if (side === 'opp' && a.hp?.pct != null) oppPct.set(baseId(a.species), a.hp.pct);
         }
       }
+      const theirs = ['left', 'right'].map((slot) => baseId(active.get(key('opp', slot))));
+      for (const id of picked.keys()) if (!theirs.includes(id)) picked.delete(id);
       continue;
     }
     if (e.type === 'switch') {
       if (e.in) {
         active.set(key(e.side, e.slot), e.in);
         stages.delete(`${e.side}:${baseId(e.in)}`);
+        if (e.side === 'opp') picked.delete(baseId(e.in));
       }
       continue;
     }
@@ -372,6 +384,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         for (const earlier of moves) checkOrder(earlier, m);
         moves.push(m);
       }
+      checkItem(m);
       continue;
     }
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
@@ -393,6 +406,37 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (abilities.includes('triage') && move.flags?.heal) return false;
     if (abilities.includes('galewings') && move.type === 'Flying') return false;
     return true;
+  }
+
+  // What picking this move says of the item: a Choice item allows one move until its holder leaves the field, and
+  // an Assault Vest no status move.
+  function checkItem(m) {
+    const move = m.moveEntry;
+    if (!move) return;
+    if (CHANGES_OWN_ITEM.has(move.id)) itemUnknown.add(`${m.side}:${baseId(m.species)}`);
+    if (CHANGES_TARGET_ITEM.has(move.id)) {
+      const foe = m.side === 'opp' ? 'you' : 'opp';
+      // A target that was not read could be either foe.
+      for (const ref of m.targets?.length ? m.targets : [key(foe, 'left'), key(foe, 'right')]) itemUnknown.add(`${ref.split('.')[0]}:${baseId(active.get(ref))}`);
+    }
+    if (m.side !== 'opp' || m.conf === 'unsure' || move.id === 'struggle') return;
+    const id = baseId(m.species);
+    const entry = entryOf(ctx, m.species);
+    // Dancer uses a move somebody else picked.
+    if (CALLS_A_MOVE.has(move.id) || (entry?.abilities ?? []).map(normalizeId).includes('dancer')) itemUnknown.add(`opp:${id}`);
+    if (!id || itemUnknown.has(`opp:${id}`)) return;
+    const before = picked.get(id);
+    picked.set(id, move);
+    const says = (rule, text, impossible) => {
+      const t = oppFor(m.species);
+      if (!t || t.checks.some((c) => c.rule === rule)) return; // said once: it does not change
+      const fits = t.candidates.map((c) => ({ id: c.id, ok: !impossible(c.item) }));
+      if (fits.every((f) => f.ok)) return;
+      t.checks.push({ turn, at, kind: 'item', rule, text, fits, assumed: false });
+      addNote(`${text}: ${summarizeFits(t, fits)}`);
+    };
+    if (before && before.id !== move.id) says('choice', `${m.species} used ${before.name} and ${move.name} without leaving the field, so it holds no Choice item`, (item) => /^Choice /.test(item));
+    if (move.category === 'Status') says('vest', `${m.species} used ${move.name}, a status move, so it holds no Assault Vest`, (item) => item === 'Assault Vest');
   }
 
   function checkOrder(first, second) {
@@ -419,7 +463,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const verb = oppFirst ? 'before' : 'after';
     const text = `${theirs.species} (${theirs.move}) moved ${verb} your ${mine.species} (${mine.move}, Speed ${mySpeed}${trickRoom ? ', Trick Room' : ''})`;
     const assumed = o.source !== 'paste';
-    t.checks.push({ turn, kind: 'speed', text, fits, assumed });
+    t.checks.push({ turn, at, kind: 'speed', text, fits, assumed });
     addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
   }
 
@@ -452,11 +496,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const ko = hp.to === 0;
       const fits = t.candidates.map((c) => {
         const attacker = stateFor('opp', m.species, { ...c.state, pokemon: entryOf(ctx, m.species) });
-        return hitFit({ attacker, defender, move: m.moveEntry, f, moveOptions, observed, ko, unit: 'hp', from: hp.from, id: c.id, crit: hp.crit });
+        return hitFit({ attacker, defender, move: m.moveEntry, f, moveOptions, observed, ko, unit: 'hp', from: hp.from, id: c.id, holder: `you:${baseId(hp.species)}`, crit: hp.crit });
       });
       const text = `${m.species}'s ${m.move} did ${observed} HP to your ${hp.species} (${hp.from}→${hp.to}${ko ? ', KO' : ''}${hp.crit ? ', crit' : ''})${unsure}`;
       const assumed = o.source !== 'paste';
-      t.checks.push({ turn, kind: 'attack', text, fits, unsure: Boolean(unsure), assumed });
+      t.checks.push({ turn, at, kind: 'attack', text, fits, unsure: Boolean(unsure), assumed });
       addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
     } else {
       const t = oppFor(hp.species);
@@ -470,11 +514,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const fits = t.candidates.map((c) => {
         const defender = stateFor('opp', hp.species, { ...c.state, pokemon: entryOf(ctx, hp.species) });
         defender.currentHpFraction = Math.min(1, Math.max(from, 1) / 100);
-        return hitFit({ attacker, defender, move: m.moveEntry, f, moveOptions: opts, observed, ko, unit: 'pct', from, id: c.id, crit: hp.crit });
+        return hitFit({ attacker, defender, move: m.moveEntry, f, moveOptions: opts, observed, ko, unit: 'pct', from, id: c.id, holder: `opp:${baseId(hp.species)}`, crit: hp.crit });
       });
       const text = `your ${m.species}'s ${m.move} did ${observed}% to ${hp.species} (${from}%→${hp.to}%${ko ? ', KO' : ''}${hp.crit ? ', crit' : ''})${unsure}`;
       const assumed = o.source !== 'paste';
-      t.checks.push({ turn, kind: 'defense', text, fits, unsure: Boolean(unsure), assumed });
+      t.checks.push({ turn, at, kind: 'defense', text, fits, unsure: Boolean(unsure), assumed });
       addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
       oppPct.set(baseId(hp.species), hp.to);
     }
@@ -487,7 +531,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       && (!(x.targets ?? []).length || x.targets.includes(target)));
   }
 
-  function hitFit({ attacker, defender, move, f, moveOptions, observed, ko, unit, from, id, crit: wasCrit }) {
+  function hitFit({ attacker, defender, move, f, moveOptions, observed, ko, unit, from, id, holder, crit: wasCrit }) {
     const calc = (critical) => calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move, attackerState: attacker, defenderState: defender, field: f, critical, moveOptions });
     const normal = calc(Boolean(wasCrit));
     if (!normal.supported) return { id, ok: null, reason: normal.reason ?? 'unsupported' };
@@ -495,12 +539,26 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       ? [r.minDamage, r.maxDamage]
       : [r.minDamage / r.defenderHp * 100, r.maxDamage / r.defenderHp * 100];
     const inRange = ([lo, hi]) => (ko ? hi >= from - (unit === 'pct' ? 1 : 0) : lo - (unit === 'pct' ? 1.5 : 0) <= observed && observed <= hi + (unit === 'pct' ? 1.5 : 0));
+    // Focus Sash or Sturdy at full HP: the hit leaves 1 HP (shown as 1%) whatever it would have done, and never KOs.
+    // A Sash that may have changed hands says nothing either way.
+    const endures = (r) => {
+      const source = survivalEndureSource(r);
+      return source !== '' && !(source === 'Focus Sash' && itemUnknown.has(holder));
+    };
+    const explains = (r) => {
+      if (endures(r)) {
+        if (ko) return false;
+        if (from - observed <= 1) return true;
+      }
+      return inRange(range(r));
+    };
     const [lo, hi] = range(normal);
-    if (inRange([lo, hi])) return { id, ok: true, range: [lo, hi] };
-    if (wasCrit) return { id, ok: false, range: [lo, hi], low: ko ? true : observed > hi };
-    const crit = calc(true);
-    if (crit.supported && inRange(range(crit))) return { id, ok: true, crit: true, range: range(crit) };
-    return { id, ok: false, range: [lo, hi], low: ko ? true : observed > hi };
+    if (explains(normal)) return { id, ok: true, range: [lo, hi] };
+    if (!wasCrit) {
+      const crit = calc(true);
+      if (crit.supported && explains(crit)) return { id, ok: true, crit: true, range: range(crit) };
+    }
+    return { id, ok: false, range: [lo, hi], low: ko ? !endures(normal) : observed > hi };
   }
 
   function summarizeFits(t, fits) {
@@ -532,6 +590,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const share = fitting.reduce((a, c) => a + c.share, 0);
     verdicts.push({ species: t.species, sheet: t.sheet, checks: t.checks, total: scored.length, fitting, share, best: [...scored].sort((a, b) => a.misses - b.misses || a.crits - b.crits || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c) => c.misses > 0).slice(0, 3) });
   }
+
+  verdicts.sort((a, b) => a.checks[0].at - b.checks[0].at);
 
   for (const o of own.values()) if (o.note) notes.push(`Your ${o.species}: ${o.note}.`);
   // Names the catalog does not have (a nickname nothing identified, a misread): their moves and hits were not
