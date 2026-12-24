@@ -409,7 +409,7 @@ test('a tab the app saw before the live reader was up makes the team with the on
   const parsed = (read, seen) => {
     const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl'), teams = join(dir, 'teams-seen.jsonl');
     writeFileSync(inPath, [{ ...rows[0], liveStart: 5000 }, ...read, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
-    writeFileSync(teams, seen.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    writeFileSync(teams, typeof seen === 'string' ? seen : seen.map((r) => `${JSON.stringify(r)}\n`).join(''));
     execFileSync(process.execPath, ['parse.mjs', inPath, out, '--teams', teams], { cwd: trackerDir, stdio: 'pipe' });
     return readLog(out)[0].yourTeam;
   };
@@ -423,6 +423,18 @@ test('a tab the app saw before the live reader was up makes the team with the on
     // The app saw another team's two tabs first, the wrong one opened: nothing of it is put on this one.
     const other = parsed([line(LADDER_ABILITY, 0.05)], [{ at: 4990, teamScreen: ABILITY }, { at: 4992, teamScreen: STATUS }]);
     assert.doesNotMatch(other, / Nature$|^SPs:/m);
+    // Review M-20261224-17. Both tabs read by the reader: a look with half its cards misread changes nothing.
+    const misread = { ...LADDER_STATUS, mons: LADDER_STATUS.mons.map((m, i) => (i % 2 ? m : { ...m, stats: { ...m.stats, hp: { value: '111', sp: '0' } } })) };
+    const both = [line(LADDER_ABILITY, 0.05), line(LADDER_STATUS, 0.06)];
+    assert.equal(parsed(both, [{ at: 4998, teamScreen: misread }]), whole);
+    // Nor when the reader read only that tab, and the other comes from a look.
+    assert.equal(parsed([line(LADDER_STATUS, 0.05)], [{ at: 4996, teamScreen: LADDER_ABILITY }, { at: 4998, teamScreen: misread }]), whole);
+    // A tab only a look saw counts also while the reader was up (its box can be off). One from another day does not.
+    assert.equal(parsed([line(LADDER_ABILITY, 0.05)], [{ at: 5030, teamScreen: LADDER_STATUS }]), whole);
+    assert.equal(parsed([], [{ at: 5000 - 90000, teamScreen: LADDER_ABILITY }]), parsed([], []));
+    // The app is still writing the last line.
+    const good = [{ at: 4990, teamScreen: LADDER_ABILITY }, { at: 4992, teamScreen: LADDER_STATUS }].map((r) => JSON.stringify(r)).join('\n');
+    assert.equal(parsed([], `${good}\n{"at":4993,"teamScr`), whole);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

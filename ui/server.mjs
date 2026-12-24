@@ -218,7 +218,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     // The teams its window showed before the capture started belong to it, and so does one still being looked at.
     if (shared && data.share) {
       if (data.share === seen.share) sessions.addTeamsSeen(m.id, seen.teams);
-      seen = { share: data.share, teams: [], log: m.id };
+      seen = { share: data.share, teams: data.share === seen.share ? seen.teams : [], log: m.id };
     }
     jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { key });
     return status(m.id);
@@ -264,12 +264,14 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   const LOOKS_KEPT = 5, KEEP_EVERY_S = 20;
   const showing = (r) => r.teamScreen?.tab ?? `${r.sheet.side} ${r.sheet.player}`;
   function teamSeen(row, log, share) {
-    if (share && share !== seen.share && !log) seen = { share, teams: [], log: null };
     const id = log ?? (share && share === seen.share ? seen.log : null);
-    if (id) { if (jobs.feed(id)) sessions.addTeamsSeen(id, [row]); } else if (share) {
-      const before = seen.teams.slice(-LOOKS_KEPT), many = before.length === LOOKS_KEPT && before.every((r) => showing(r) === showing(row));
-      if (!many || row.at - before.at(-1).at >= KEEP_EVERY_S) seen.teams.push(row);
-    }
+    if (id && !jobs.feed(id)) return;
+    if (!share && !id) return;
+    if (share !== seen.share || seen.log !== id) seen = { share, teams: [], log: id };
+    const before = seen.teams.slice(-LOOKS_KEPT), many = before.length === LOOKS_KEPT && before.every((r) => showing(r) === showing(row));
+    if (many && row.at - before.at(-1).at < KEEP_EVERY_S) return;
+    seen.teams.push(row);
+    if (id) sessions.addTeamsSeen(id, [row]);
   }
   // Capture -> how often its shared picture was read as each screen. Twice counts as read: a change of screen asks
   // for two looks too, and one false read must not outweigh them.

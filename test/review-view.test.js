@@ -53,6 +53,8 @@ test('on a broadcast whose team sheets were read no paste is asked for; without 
   assert.ok(read.cards.some((c) => c.state === 'waiting')); // still nothing to work damage out from
   // The same text from your own team menu, whose stat points did not settle: those are still asked for.
   assert.ok(view([{ ...match, yourTeam: sheet }, ...rest], '', { ownSheet: true }).missing.length > 0);
+  // Only the other player's sheet was read: still a broadcast.
+  assert.deepEqual(view([{ ...match, oppSheet: sheet }, ...rest]).missing, []);
   const unread = view([match, ...rest]);
   assert.equal(unread.openSheet, false);
   assert.ok(unread.missing.length > 0);

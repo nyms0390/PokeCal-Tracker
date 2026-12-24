@@ -93,7 +93,9 @@ export function reviewView(ctx, review, events, { ownSheet = false } = {}) {
     if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
-  const openSheet = !ownSheet && isOpenSheet(events.find((e) => e.type === 'match')?.yourTeam);
+  // Only a broadcast shows the other side's sheet, so there nobody knows your side's stat points either.
+  const match = events.find((e) => e.type === 'match');
+  const openSheet = !ownSheet && (Boolean(match?.oppSheet) || isOpenSheet(match?.yourTeam));
   return {
     openSheet,
     missing: !openSheet && review.verdicts.some((v) => v.checks.some((c) => c.assumed)) ? [...new Set(review.own.filter((o) => o.source !== 'paste').map((o) => baseOf(o.species)))] : [],

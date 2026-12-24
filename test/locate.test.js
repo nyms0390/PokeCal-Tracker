@@ -183,13 +183,17 @@ test('the menu\'s colours without its cards are not the menu', async () => {
 test('a broadcast\'s open team sheet tells the screen before any battle, and is read where it was found', async () => {
   const { f, box } = browserWindow(1200, 80, 16 / 9), k = box[2] / 1280;
   for (const y of SHEET.rows) for (const x of SHEET.cols) {
-    paint(f, [box[0] + x * k, box[1] + y * k, 295 * k, 30 * k], SHEET.headerColour);
+    paint(f, [box[0] + (x + 1) * k, box[1] + (y + 4) * k, 295 * k, 21 * k], SHEET.headerColour); // as on the stills
     const [nx, ny, nw, nh] = SHEET.fields.nature;
     paint(f, [box[0] + (x + nx) * k, box[1] + (y + ny) * k, nw * k, nh * k], [250, 250, 250]);
   }
   const { found } = await locate({ rec, profiles, frame: f, first: 'player-zh' });
   assert.equal(found?.profile, 'broadcast-en');
   assert.ok(found.sheet && off(found.box, box) < 0.005);
+  // Review M-20261224-17: a box in use a few pixels off still has the sheet's colours, and gave garbled text.
+  const low = [box[0], box[1] - 8, box[2], box[3]];
+  const again = (await locate({ rec, profiles, frame: f, also: [low], first: 'broadcast-en' })).found;
+  assert.ok(again.sheet && Math.abs(again.box[1] - box[1]) <= 3, `${again.box} for ${box}`);
   const { sheet } = await teamIn(rec, profiles, f, found);
   assert.deepEqual([sheet.side, sheet.mons.length], ['right', 6]);
   assert.equal(await teamIn(rec, profiles, f, null), null);

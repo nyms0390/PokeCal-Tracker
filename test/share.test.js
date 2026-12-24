@@ -182,6 +182,9 @@ test('a team the window showed before the capture started, or before a reader re
     for (let n = 0; n < 210; n++) await look('share=long');
     const long = await begin('long');
     assert.deepEqual(kept(long).map((r) => r.teamScreen.tab), ['ability', ...Array(5).fill('status')]);
+    // Nor during the capture.
+    for (let n = 0; n < 10; n++) await look(`share=long&log=${long}`);
+    assert.equal(kept(long).length, 6);
     await a.stop(long);
   } finally { await a.close(); }
 });

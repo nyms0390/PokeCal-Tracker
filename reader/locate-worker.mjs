@@ -35,7 +35,8 @@ process.on('message', async ({ id, jpeg, also = [], first = null }) => {
     const frame = await decode(Buffer.from(jpeg));
     rec ??= await loadRecognizer({ ...(await modelFiles('ppocrv6-small', {})), threads: 2 });
     const { found, guess } = await locate({ rec, profiles, frame, also: also.map((a) => areaToBox(a, frame)), first });
-    const team = await teamIn(rec, profiles, frame, found);
+    // Where the game is does not hang on the team.
+    const team = await teamIn(rec, profiles, frame, found).catch((e) => { console.error(`locate: the team was not read: ${e.message}`); return null; });
     process.send({ id, ...(team ? { team } : {}), found: found && { area: boxToArea(found.box, frame), profile: found.profile, ...(found.menu ? { menu: true } : {}), ...(found.sheet ? { sheet: true } : {}) }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
   } catch (e) { process.send({ id, error: e.message }); }
 });

@@ -10,7 +10,7 @@
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
 import { menuFit, readTeamTab, teamArea, teamTab } from './team-screen.mjs';
-import { readSheet, sheetSide } from './sheet.mjs';
+import { readSheet, sheetFit, sheetSide } from './sheet.mjs';
 
 const LOOK_WIDTH = 960; // lines are looked for on a picture this wide
 const STEP = 5; // two neighbours this far apart in brightness lie on different sides of a line
@@ -211,13 +211,13 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   // as well as the game, give or take a name.
   let best = null;
   // A team menu or sheet first: it is told by colours alone, no battle shows beside it, and its tabs can be up for only a
-  // second or two each, so nothing is read before it is known. Of a sheet's boxes the first: the one in use, else the
-  // likeliest.
+  // second or two each, so nothing is read before it is known. A sheet's box is
+  // moved until its title bars fit, as the menu's is.
   const shown = tries.flatMap((c) => profiles.filter((p) => p.aspect === c.ratio).map((P) => ({ ...c, P, r: teamShown(P, frame, c.box) })));
   const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points })), frame);
   if (menu) return { found: menu, guess };
-  const sheet = shown.find(({ r }) => r?.sheet);
-  if (sheet) return { found: { box: sheet.box, profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess };
+  const sheets = shown.filter(({ r }) => r?.sheet), [sheet] = sheets;
+  if (sheet) return { found: { box: sheetBox(sheets.map((c) => c.box), frame), profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess };
   for (const c of tries) {
     for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
       const r = await battleReads(rec, P, frame, c.box);
@@ -241,8 +241,8 @@ export async function teamIn(rec, profiles, frame, found) {
     return tab ? { teamScreen: await readTeamTab(rec, area, tab) } : null;
   }
   if (found?.sheet) {
-    const area = inBox(frame, found.box);
-    return { sheet: await readSheet(rec, area, sheetSide(area)) };
+    const area = inBox(frame, found.box), side = sheetSide(area);
+    return side ? { sheet: await readSheet(rec, area, side) } : null;
   }
   return null;
 }
@@ -273,10 +273,11 @@ function menuBox(menus, frame) {
   const { box, P, points } = games.sort((a, b) => a.ratio - b.ratio)[0] ?? menus[0];
   return { box, profile: P.name, points, menu: true };
 }
+const sheetBox = (boxes, frame) => snap(boxes, (box) => { const f = inBox(frame, box); return Math.max(sheetFit(f, 'right'), sheetFit(f, 'left')); }, frame);
 // The best fitting of `boxes`, moved until it fits best: up and down, sideways, then wider or narrower from its middle
 // or either side, each within 2% of its width, twice over. It stays in the picture and keeps its shape. A box that fits
 // nearly as well as the moved one stays as it is: it came from the picture's lines, which are exact.
-const FITS = 0.88;
+const FITS = 0.88, ALIKE = 0.03;
 function snap(boxes, fit, { width, height }) {
   const start = boxes.map((box) => ({ box, fit: fit(box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
   let best = start;
@@ -284,13 +285,15 @@ function snap(boxes, fit, { width, height }) {
   const wider = (side) => ([x, y, w, h], d) => { const nh = Math.round((w + d) / shape); return [x - Math.round(d * side), y - Math.round((nh - h) / 2), w + d, nh]; };
   const moves = [(b, d) => [b[0], b[1] + d, b[2], b[3]], (b, d) => [b[0] + d, b[1], b[2], b[3]], wider(0.5), wider(0), wider(1)];
   for (let round = 0; round < 2; round++) for (const move of moves) {
-    const from = best.box;
+    const from = best.box, tried = [best];
     for (let d = -reach; d <= reach; d++) {
       const box = move(from, d);
       if (!d || box[0] < 0 || box[1] < 0 || box[0] + box[2] > width || box[1] + box[3] > height) continue;
-      const f = fit(box);
-      if (f > best.fit) best = { box, fit: f };
+      tried.push({ box, fit: fit(box), d: Math.abs(d) });
     }
+    // Several places next to each other can fit alike (a border is a few pixels soft): the nearest of them.
+    const top = Math.max(...tried.map((t) => t.fit));
+    best = tried.filter((t) => t.fit >= top - Math.abs(top) * ALIKE).sort((a, b) => (a.d ?? 0) - (b.d ?? 0))[0];
   }
   return start.fit >= best.fit * FITS ? start.box : best.box;
 }
