@@ -335,7 +335,7 @@ test('a switch whose send-out was misread is taken from the next choose screen, 
   assert.equal(of(log, 'hp').find((e) => e.species === 'Swampert').slot, 'left');
 });
 
-test('a Pokémon called back is not replaced twice, nor by one that came in after a faint', () => {
+test('a Pokémon called back is not replaced twice; one that faints unannounced came in for it', () => {
   const read = opening();
   read.say(18, '皮可西，回來！'); read.say(20, '上吧！巨沼怪！');
   read.say(30, '對手的烈咬陸鯊使出了地震！');
@@ -345,7 +345,8 @@ test('a Pokémon called back is not replaced twice, nor by one that came in afte
   fainted.say(18, '皮可西，回來！');
   fainted.say(30, '對手的烈咬陸鯊使出了地震！'); fainted.say(34, '巨沼怪倒下了！'); fainted.say(38, '上吧！賽富豪！');
   fainted.choose(44, { ...START, you_left: ['賽富豪', '164/164'] });
-  assert.equal(of(fainted.log(), 'switch').some((e) => e.src === 'inferred'), false);
+  assert.deepEqual(of(fainted.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]),
+    [['left', 'Clefable', 'Swampert', 'inferred'], ['left', null, 'Gholdengo', 'ocr']]);
 });
 
 test('a call-back and its send-out read in one frame are one switch', () => {
@@ -356,17 +357,19 @@ test('a call-back and its send-out read in one frame are one switch', () => {
   assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['left', 'Clefable', 'Swampert', 'ocr']]);
 });
 
-test('no switch is made up where the place changed hands again before the next choose screen', () => {
-  const inferred = (...msgs) => {
+test('a place that changed hands again before the next choose screen gets each change once', () => {
+  const switches = (...msgs) => {
     const b = opening();
     b.say(18, '皮可西，回來！');
     msgs.forEach((m, i) => b.say(24 + 3 * i, m));
     b.choose(40, { ...START, you_left: ['賽富豪', '164/164'] });
-    return of(b.log(), 'switch').filter((e) => e.src === 'inferred').length;
+    return of(b.log(), 'switch').map((e) => [e.out, e.in, e.src]);
   };
-  assert.equal(inferred('賽富豪使出了力量寶石！'), 1);
-  assert.equal(inferred('對手的烈咬陸鯊使出了龍尾！', '賽富豪被拖出來戰鬥了！'), 0);
-  assert.equal(inferred('巨沼怪使出了快速折返！', '巨沼怪要回到小明的身邊了！'), 0);
+  assert.deepEqual(switches('賽富豪使出了力量寶石！'), [['Clefable', 'Gholdengo', 'inferred']]);
+  assert.deepEqual(switches('對手的烈咬陸鯊使出了龍尾！', '賽富豪被拖出來戰鬥了！'), [['Clefable', 'Gholdengo', 'ocr']]);
+  // Its replacement, never announced, used a pivot move and left again: both changes are told.
+  assert.deepEqual(switches('巨沼怪使出了快速折返！', '巨沼怪要回到小明的身邊了！'),
+    [['Clefable', 'Swampert', 'inferred'], ['Swampert', 'Gholdengo', 'inferred']]);
 });
 
 test('a misread send-out is told from the one for a partner that fainted in the same turn', () => {
@@ -384,13 +387,60 @@ test('a pivot whose send-out was misread is one switch too', () => {
   assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
 });
 
-test('a place freed by a faint in an earlier turn is not handed to a later send-out', () => {
+test('a faint whose replacement was not read gets it from the next screen, and its place is not handed on', () => {
   const b = opening();
   b.say(20, '對手的烈咬陸鯊倒下了！'); // its replacement's line was not read: the next screen shows it
   b.choose(30, { ...START, opp_right: ['噴火龍', '100%'] });
   b.say(40, '訓練家派出了巨沼怪！'); // the call-back before it was not read either
+  b.say(44, '熾焰咆哮虎使出了閃焰衝鋒！');
   b.choose(50, { ...START, opp_left: ['巨沼怪', '100%'], opp_right: ['噴火龍', '100%'] });
-  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.side, e.slot, e.in]), [['opp', 'left', 'Swampert']]);
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.side, e.slot, e.out, e.in, e.src]),
+    [['opp', 'right', null, 'Charizard', 'inferred'], ['opp', 'left', 'Whimsicott', 'Swampert', 'ocr']]);
+});
+
+test('two replacements stand where the next choose screen shows them, whichever faint came first', () => {
+  const b = opening();
+  b.say(20, '對手的烈咬陸鯊倒下了！'); b.say(24, '對手的風妖精倒下了！');
+  b.say(30, '訓練家派出了噴火龍！'); b.say(34, '訓練家派出了巨沼怪！');
+  b.choose(40, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.in]), [['left', 'Charizard'], ['right', 'Swampert']]);
+});
+
+test('of two replacements the one whose line was not read is taken from the next choose screen', () => {
+  const b = opening();
+  b.say(20, '對手的烈咬陸鯊倒下了！'); b.say(24, '對手的風妖精倒下了！');
+  b.say(30, '訓練家派出了噴火龍！');
+  b.choose(40, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.in, e.src]), [['left', 'Charizard', 'ocr'], ['right', 'Swampert', 'inferred']]);
+});
+
+test('a send-out with no call-back read is a switch while the turn goes on, a replacement when it is over', () => {
+  const during = opening();
+  during.say(18, '上吧！巨沼怪！'); during.say(24, '對手的烈咬陸鯊使出了地震！');
+  during.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  assert.deepEqual(of(during.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['left', 'Clefable', 'Swampert']]);
+  assert.deepEqual(of(during.log(), 'faint'), []);
+  const over = opening();
+  over.say(18, '對手的烈咬陸鯊使出了地震！'); over.say(30, '上吧！巨沼怪！');
+  over.choose(40, { ...START, you_left: ['巨沼怪', '207/207'] });
+  assert.deepEqual(of(over.log(), 'faint').map((e) => [e.slot, e.species, e.src]), [['left', 'Clefable', 'inferred']]);
+});
+
+test('a switch of which neither line was read is written from the two choose screens', () => {
+  const b = opening();
+  b.say(24, '對手的烈咬陸鯊使出了地震！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  b.choose(60, { ...START, you_left: ['皮可西', '202/202'] }); // it stands again later: it had not fainted
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]).slice(0, 1), [['left', 'Clefable', 'Swampert', 'inferred']]);
+  assert.deepEqual(of(b.log(), 'faint'), []);
+});
+
+test('a Pokémon gone from the next choose screen with nobody in its place fainted', () => {
+  const b = opening();
+  b.say(24, '對手的烈咬陸鯊使出了地震！');
+  const { you_left: gone, ...rest } = START;
+  b.choose(40, rest);
+  assert.deepEqual(of(b.log(), 'faint').map((e) => [e.side, e.slot, e.species, e.src]), [['you', 'left', 'Clefable', 'inferred']]);
 });
 
 test('a Pokémon that went back by its item, its send-out not read, is replaced by who stands there next', () => {
@@ -562,4 +612,28 @@ test('two crops of one line are read once, the surer; two lines are both kept', 
   assert.deepEqual(texts(crop('順国！', 0.6, 50, 40), crop('順風！', 0.9, 76, 40)), ['順風！']);
   assert.deepEqual(texts(crop('體力回復了！', 0.9, 0, 70), crop('體力回复了！', 0.8, 60, 70)), ['體力回復了！']);
   assert.deepEqual(texts(crop('順風！', 0.9, 50, 40), crop('ー', 0.6, 60, 20)), ['順風！']);
+});
+
+test('a plate not read, or read as another Pokémon, on one choose screen is no faint and no switch', () => {
+  const unread = opening();
+  unread.say(24, '對手的烈咬陸鯊使出了地震！');
+  unread.choose(40, { ...START, you_left: ['_', '150/202'] });
+  unread.say(50, '皮可西使出了月亮之力！');
+  unread.choose(60, { ...START, you_left: ['皮可西', '150/202'] });
+  assert.deepEqual([...of(unread.log(), 'faint'), ...of(unread.log(), 'switch')], []);
+  assert.equal(of(unread.log(), 'move').find((e) => e.species === 'Clefable').slot, 'left');
+  const misread = opening();
+  misread.say(24, '對手的烈咬陸鯊使出了地震！');
+  misread.choose(40, { ...START, you_left: ['巨沼怪', '150/202'] });
+  misread.say(50, '皮可西使出了月亮之力！');
+  misread.choose(60, { ...START, you_left: ['皮可西', '150/202'] });
+  assert.deepEqual([...of(misread.log(), 'faint'), ...of(misread.log(), 'switch')], []);
+});
+
+test('partners that changed places by a line not read are not taken for a faint and a newcomer', () => {
+  const b = opening();
+  b.say(20, '熾焰咆哮虎倒下了！'); b.say(30, '上吧！巨沼怪！');
+  b.choose(40, { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: START.opp_left, opp_right: START.opp_right });
+  assert.deepEqual(of(b.log(), 'faint').map((e) => e.species), ['Incineroar']);
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.out, e.in, e.src]), [[null, 'Swampert', 'ocr']]);
 });
