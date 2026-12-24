@@ -18,9 +18,9 @@ const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
 const LABEL_EDGE_PX = 90; // keeps the move label inside the field
 const ARROW_GAP_PX = 6; // between a card's edge and the arrow
-const PARTNER_BEND_PX = 44; // how far a move on a partner reaches into the field, before the curve flattens it
-// The same for a move that also crosses the field: a flatter curve that leaves nearer the partner, clear of the other lines.
-const SPREAD_BEND_PX = 20, SPREAD_SHIFT_PX = 60;
+// A move on a partner: how far its line goes into the field before it turns, how round the turns are, and how far past the
+// line the move's name stands.
+const PARTNER_DEPTH_PX = 28, CORNER_PX = 10, NAME_OFFSET_PX = 26;
 const SVG = 'http://www.w3.org/2000/svg';
 
 const params = new URLSearchParams(location.search);
@@ -69,6 +69,13 @@ function monCard(mon, ref, focus) {
   return card;
 }
 
+// From one edge straight into the field to `turnY`, along it, and straight to the other edge.
+function squarePath(from, to, turnY) {
+  const r = Math.min(CORNER_PX, Math.abs(to.x - from.x) / 2), side = Math.sign(to.x - from.x);
+  const before = turnY - Math.sign(turnY - from.y) * r, after = turnY + Math.sign(to.y - turnY) * r;
+  return `M${from.x} ${from.y} V${before} Q${from.x} ${turnY} ${from.x + side * r} ${turnY} H${to.x - side * r} Q${to.x} ${turnY} ${to.x} ${after} V${to.y}`;
+}
+
 function drawArrow(focus) {
   const svg = $('[data-arrow]'), label = $('[data-move-label]'), stage = $('[data-stage]');
   for (const line of svg.querySelectorAll('.move-line')) line.remove(); // the arrowhead marker in replay.html stays
@@ -84,27 +91,22 @@ function drawArrow(focus) {
     return { x: r.left + r.width / 2 - box.left, y: (inward > 0 ? r.bottom : r.top) - box.top + inward * ARROW_GAP_PX, inward };
   };
   const from = focus.actor ? edge(focus.actor) : null;
-  const points = [];
-  const crosses = !!from && focus.targets.some((t) => t !== focus.actor && edge(t)?.inward === -from.inward);
-  for (const t of focus.targets) {
-    const to = edge(t);
-    if (!from || !to || t === focus.actor) continue;
-    const across = from.inward !== to.inward;
-    // On a partner the line curves through the middle of the field from one card's edge to the other's.
-    const bend = from.inward * (crosses ? SPREAD_BEND_PX : PARTNER_BEND_PX);
-    const x = from.x + (crosses && !across ? Math.sign(to.x - from.x) * SPREAD_SHIFT_PX : 0);
+  const targets = from ? focus.targets.filter((t) => t !== focus.actor).map(edge).filter(Boolean) : [];
+  // A partner stands in the same row, so that line goes into the field, along it and back. When the move hits the other
+  // side too, all its lines share that path and branch off to each target.
+  const partner = targets.find((to) => to.inward === from.inward);
+  const turnY = partner ? from.y + from.inward * PARTNER_DEPTH_PX : null;
+  for (const to of targets) {
     const line = document.createElementNS(SVG, 'path');
     line.setAttribute('class', 'move-line');
-    line.setAttribute('d', across ? `M${from.x} ${from.y} L${to.x} ${to.y}` : `M${x} ${from.y} C${x} ${from.y + bend} ${to.x} ${to.y + bend} ${to.x} ${to.y}`);
+    line.setAttribute('d', partner ? squarePath(from, to, turnY) : `M${from.x} ${from.y} L${to.x} ${to.y}`);
     line.setAttribute('marker-end', 'url(#arrow-head)');
     svg.append(line);
-    points.push({ from: { x, y: from.y }, to, bend: across ? 0 : bend * 0.75, across });
   }
-  // The name stands on a line across the field when there is one, else on the curve, else beside the Pokémon.
-  const named = points.find((q) => q.across) ?? points[0];
-  const part = named?.across && points.some((q) => !q.across) ? 0.65 : 0.5; // farther along, off the curve to the partner
-  const anchor = named ? { x: named.from.x + (named.to.x - named.from.x) * part, y: named.from.y + (named.to.y - named.from.y) * part + named.bend }
-    : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
+  // The name stands on the line across the field, but beside a partner's line, which it would hide; else by the Pokémon.
+  const anchor = partner ? { x: (from.x + partner.x) / 2, y: turnY + from.inward * NAME_OFFSET_PX }
+    : targets.length ? { x: (from.x + targets[0].x) / 2, y: (from.y + targets[0].y) / 2 }
+      : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
   if (!anchor) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
