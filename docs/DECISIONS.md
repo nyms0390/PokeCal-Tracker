@@ -267,6 +267,17 @@ The owner, on the sketch of the review: "The listed spread is narrow. Maybe need
 - After review M-20261224-09: an unsure HP reading limits no stat in the search. It still narrows the listed sets, which are marked unsure; when it would leave none of them, it is set aside instead.
 - A Pokémon that Mega Evolves in the game is one Pokémon: one card, under the name it starts with, judged against the listed sets of its Mega form with the stone, and each reading with the form it had then. A log's "Floette" is Floette-Eternal, the one this game has.
 
+## The team is read from the picture first, the paste is the fallback (2026-12-24)
+
+The owner: "I want to make sure that the team paste is auto-read first, in both broadcast & in game."
+
+- **What was already so.** A recording: his iPad recording gives all six sets with stat points, and eight broadcast stills give every field.
+- **Live capture missed the team.** Played as a shared window, the same iPad recording gave none: his tabs are up for 1.5 to 3 seconds, and the reader was still starting, or was being started again as the right screen. The app's looks at the shared picture now read a team menu or team sheet too, from the moment the window is picked, and the capture gets what they read. A team sheet now also tells that the screen is a broadcast.
+- **The box jumped just before the menu opened.** The iPad's team list with its pop-up open has the tabs' colours in a box that is off, and was taken for the menu. A menu now also needs its cards' borders where they belong (0.4 there, 45 to 54 on real menus).
+- **What the reader read is never voted on with a look (M-20261224-17).** Looks are quick and more of them are misread, so they only fill in tabs and players the reader did not read. This goes by what was read, not by the clock: a cutoff at the reader's start lost tabs that only a look could read while the reader's box was off.
+- **A broadcast is never asked for a paste.** "Their sets" asked for stat points that nobody watching can know.
+- Measured in a browser with a made-up share that plays his recording, on a slow machine; not yet with a real iPad window.
+
 ## A broadcast is reviewed for both sides at once (2026-12-24)
 
 The owner asked for the review of broadcasts. A broadcast shows neither player's stat points, not even with open team sheets, so until now every reading rested on an assumed set and none counted.
@@ -282,6 +293,7 @@ The owner asked for the review of broadcasts. A broadcast shows neither player's
 - **Electro Ball and Gyro Ball** judge the listed sets only: their power goes by both Speeds in steps or up to a limit, which the ranges can't follow.
 - **Readings that disagree** (review M-20261224-18). When no listed sets explain every reading, a reading that only some of the best explanations hold is marked "disagrees with another reading", on both Pokémon's cards. When no legal spread explains all of them either, those readings limit no range. One that the others outvote is set aside.
 - **When games stop being one match** (same review). After three games, or once a player has won two; and where nobody names a side, its Pokémon must be partly the same. The log's game numbers count a recording's games, not a match's, so they say nothing here.
+- **Player names** come from the team sheets where the battle text gave none (`players` on the match line, as before). When both games show a side's team, the team decides whether it is the same player, since sheet and battle text can write one name differently.
 - **Choice items.** Two moves without leaving cost a listed Choice set as much as one reading, since either move could be misread; the ranges leave the item out.
 - **Quick Claw, Custap Berry, Quick Draw.** One that may have moved first by these says nothing of its Speed.
 - **Limit.** Without team sheets a long match takes some seconds to work out (31 exact hits: about 11 s), and the app waits meanwhile; with sheets under a second.

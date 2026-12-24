@@ -275,3 +275,10 @@ test("an ability read again does not undo the other side's weather", () => {
     move('you', 'Incineroar', 'Flare Blitz', ['opp.right'], 'right'), hp('opp', 'Milotic', 100, 60)]), 'opp', 'Milotic').fitting.map((c) => [c.id, c.share.toFixed(6)]);
   assert.deepEqual(share([drizzle]), share([]));
 });
+
+test('one player named differently by the team sheet and the battle text is still one match when the teams are the same', () => {
+  const game = (opp, oppSheet) => [match({ players: { you: null, opp }, yourTeam: sheet('Sneasler', 'White Herb', 'Unburden', 'Jolly'), oppSheet }), turn(1, [['Sneasler']], [['Milotic']])];
+  const team = sheet('Milotic', 'Leftovers', 'Competitive', 'Bold'), other = sheet('Milotic', 'Sitrus Berry', 'Competitive', 'Calm');
+  assert.deepEqual(sameMatch(ctx, [game('LIAM SMITH', team), game('Liam', team)], 0), [0, 1]);
+  assert.deepEqual(sameMatch(ctx, [game('Liam', team), game('Liam', other)], 0), [0]);
+});

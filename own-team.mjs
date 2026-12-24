@@ -35,8 +35,15 @@ const near = (m) => m && m.conf !== 'unsure';
 
 // Reads of one tab showing, within one visit to the menu: a run of reads of the same tab, with no read of the other
 // tab between them. A tab held open is read again every 20 s (track.mjs), and those reads join its vote.
-// One visit to the team menu: tab reads each within PAIR s of the one before (you flip between the two tabs).
-const PAIR = 60;
+// One visit to the team menu: tab reads each within MENU_VISIT s of the one before (you flip between the two tabs).
+export const MENU_VISIT = 60;
+// Whether two reads of one tab clearly show different teams: at most one card has the same name (能力) or HP (狀態), as
+// read. A misread leaves more than that alike.
+const ALIKE = 1;
+export const otherTeam = (a, b) => a.mons.filter((m, i) => {
+  const of = (x) => (a.tab === 'ability' ? clean(x?.species) : num(x?.stats?.hp?.value));
+  return of(m) && of(m) === of(b.mons[i]);
+}).length <= ALIKE;
 
 function showings(reads) {
   const out = [];
@@ -153,14 +160,14 @@ function setOf(lex, a, s) {
 
 // Every read of the team sheet's tabs -> one team per visit to the menu that showed the 能力 tab.
 export function teamsFromReads(lex, reads) {
-  // One visit to the team menu: reads (either tab) each within PAIR s of the one before. Its 能力 and 狀態 tabs are
+  // One visit to the team menu: reads (either tab) each within MENU_VISIT s of the one before. Its 能力 and 狀態 tabs are
   // one team. Each showing of a tab is voted on its own; where two showings of the visit settle a card's field
   // differently (a misread, or sets edited in between), that field is not settled: a card's stat points are never
   // taken from a 狀態 showing that disagrees with another, and nothing carries over from one visit to the next.
   const visits = [];
   for (const r of [...reads].sort((a, b) => (a.t ?? 0) - (b.t ?? 0))) {
     const last = visits.at(-1);
-    if (last && r.t != null && last.t != null && r.t - last.t <= PAIR) { last.reads.push(r); last.t = r.t; }
+    if (last && r.t != null && last.t != null && r.t - last.t <= MENU_VISIT) { last.reads.push(r); last.t = r.t; }
     else visits.push({ t0: r.t ?? null, t: r.t ?? null, reads: [r] });
   }
   // The one value the showings settled, null when none did, CLASH when they disagree.

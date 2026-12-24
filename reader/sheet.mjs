@@ -69,6 +69,19 @@ export function sheetSide(f) {
   return null;
 }
 
+// How well the six title bars stand where they should: sheetSide's patches still match 10 px off, where the text no longer
+// reads. How much further from the bar's colour the strips just outside its upper, lower and left border are than those
+// just inside, up to STEP: white next to the bar is ten times further than what stands around it, and would outweigh the
+// other borders. The bar runs from 4 to 25 below a card's origin on eight stills.
+const STEP = 60;
+const BORDERS = [[[190, 5, 24, 2], [190, 0, 24, 2]], [[190, 22, 24, 2], [190, 27, 24, 2]], [[6, 8, 3, 12], [-6, 8, 3, 12]]];
+export function sheetFit(f, side) {
+  const off = (b) => Math.min(STEP, meanColour(f, b).reduce((s, v, k) => s + Math.abs(v - SHEET.headerColour[k]), 0));
+  let sum = 0;
+  for (const o of cardOrigins(side)) for (const [inside, outside] of BORDERS) sum += off(at(o, outside)) - off(at(o, inside));
+  return sum / (6 * BORDERS.length);
+}
+
 // The boxes to read, in frame pixels: [{ key: 'player' | 'species' | …, mon: 0–5 (-1 for the player), box }].
 export function sheetBoxes(f, side) {
   const shift = side === 'left' ? SHEET.leftShift : 0;

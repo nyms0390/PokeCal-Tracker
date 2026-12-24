@@ -8,7 +8,7 @@ import { reviewView } from '../ui/review-view.mjs';
 const ctx = loadContext();
 const fixture = (name, file) => readFileSync(new URL(`../fixtures/${name}/${file}`, import.meta.url), 'utf8');
 const games = (name) => splitMatches(fixture(name, 'turn-log.jsonl').trim().split('\n').map((l) => JSON.parse(l)));
-const view = (events, teamPaste) => reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events);
+const view = (events, teamPaste, options) => reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, options);
 
 test('one card for each opposing Pokémon: narrowed ones first, then those nothing was read of, then those every set fits', () => {
   const v = view(games('live-1')[0], fixture('live-1', 'team.txt'));
@@ -40,6 +40,20 @@ test('without your stat points it says whose are missing and counts nothing', ()
   const v = view(games('live-1')[0], '');
   assert.ok(v.missing.includes('Annihilape'));
   assert.ok(v.cards.filter((c) => c.state !== 'unread').every((c) => c.state === 'waiting' && !c.readings.length));
+});
+
+test('on a broadcast no paste is asked for, with team sheets read or not; in your own view it is', () => {
+  const [events] = games('floette-window2').slice(-1);
+  const [match, ...rest] = events;
+  assert.equal(match.type, 'match');
+  const sheet = ['Floette-Eternal @ Floettite\nAbility: Flower Veil', 'Incineroar @ Sitrus Berry\nAbility: Intimidate', 'Rillaboom @ Miracle Seed\nAbility: Grassy Surge', 'Sneasler @ Grassy Seed\nAbility: Unburden']
+    .map((s) => `${s}\nLevel: 50\nAdamant Nature\n- Protect`).join('\n\n');
+  for (const read of [{ yourTeam: sheet }, { oppSheet: sheet }, {}]) {
+    const v = view([{ ...match, ...read }, ...rest]);
+    assert.deepEqual([v.broadcast, v.missing], [true, []]);
+  }
+  // Your own team menu, its stat points not settled: those are asked for.
+  assert.ok(view([{ ...match, profile: 'player-zh', yourTeam: sheet }, ...rest]).missing.length > 0);
 });
 
 test('when no listed set fits, the card has what the other legal spreads leave and the items they allow', () => {

@@ -9,7 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexico
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
-import { teamPaste, teamsFromReads } from './own-team.mjs';
+import { MENU_VISIT, otherTeam, teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -1908,22 +1908,44 @@ function usedIn(r) {
   }
   return { you: [...seen.you], opp: [...seen.opp] };
 }
+// Teams the app saw in a live capture's picture (--teams: lines of { at, teamScreen | sheet }, `at` in seconds since 1970).
+// They get the recording's own times, before 0 for what was seen before it. They stand in for a reader that was not up
+// yet, read another screen or had its box off; what the reader read itself, steady and up close, is never voted on
+// together with a look. So a visit to the menu whose two tabs it read is its own, and a look at one tab it read gives
+// way, misread as it may be, unless it clearly shows another team: then it stays, so that own-team.mjs sees that the two
+// do not agree. A sheet gives way to the reader's of the same player.
+const STALE_S = 3600;
+const liveStart = rows[0]?.liveStart, teamsPath = opt('--teams', null);
+// The app adds lines while this runs: one not whole yet is left for the next time.
+const seenLine = (l) => { try { const { at, teamScreen, sheet } = JSON.parse(l); return typeof at === 'number' && Array.isArray((teamScreen ?? sheet)?.mons) ? [{ t: +(at - liveStart).toFixed(2), teamScreen, sheet }] : []; } catch { return []; } };
+const looks = teamsPath && liveStart != null ? readFileSync(teamsPath, 'utf8').split('\n').flatMap(seenLine).filter((r) => r.t >= -STALE_S) : [];
+const readTabs = rows.filter((r) => r.teamScreen);
+const readerHas = (look) => {
+  const near = readTabs.filter((x) => Math.abs(x.t - look.t) <= MENU_VISIT);
+  return new Set(near.map((x) => x.teamScreen.tab)).size === 2 || near.some((x) => x.teamScreen.tab === look.teamScreen.tab && !otherTeam(x.teamScreen, look.teamScreen));
+};
+const teamRows = [...looks.filter((r) => r.teamScreen && !readerHas(r)), ...readTabs].sort((a, b) => a.t - b.t);
 // Open team sheets (broadcasts): every read of the recording, merged per player, then placed in each game by the
 // species each side used there. A best-of-three shows the sheets once, before game 1, and keeps the teams.
-const sheets = sheetsFromReads(lex, rows.filter((r) => r.sheet).map((r) => ({ ...r.sheet, t: r.t })));
+const sheetsOf = (from) => sheetsFromReads(lex, from.filter((r) => r.sheet).map((r) => ({ ...r.sheet, t: r.t })));
+const playerKey = (s) => String(s.player ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sixOf = (s) => s.sets.map((x) => x.species).sort().join();
+const sheets = sheetsOf(rows), named = new Set(rows.filter((r) => r.sheet).map((r) => playerKey(r.sheet)).filter(Boolean));
+for (const s of sheetsOf(looks.filter((r) => r.sheet && !named.has(playerKey(r.sheet))))) if (!sheets.some((x) => sixOf(x) === sixOf(s))) sheets.push(s);
 if (sheets.length) {
   for (const r of results) {
     const own = assignSheets(sheets, usedIn(r), baseOf);
     const m = r.events[0];
     if (own.you && !m.yourTeam) m.yourTeam = sheetPaste(own.you);
     if (own.opp) m.oppSheet = sheetPaste(own.opp);
+    // The sheet names its player too; a name the battle text gave stands.
+    for (const side of ['you', 'opp']) if (own[side]?.player) m.players[side] ??= own[side].player;
   }
 }
 // Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened at the start of a
 // recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
 // one stands for the games after it. It replaces a team preview's lines (it has their items too) but those of
 // Pokémon it left out, and never a paste with stat points.
-const ownTeams = teamsFromReads(lex, rows.filter((r) => r.teamScreen).map((r) => ({ ...r.teamScreen, t: r.t })));
+const ownTeams = teamsFromReads(lex, teamRows.map((r) => ({ ...r.teamScreen, t: r.t })));
 if (ownTeams.length) {
   const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
   for (const r of results) {

@@ -1215,7 +1215,9 @@ export function sameMatch(ctx, games, index) {
       if (new Set([...all, next].flatMap((g) => [...g.used[side]])).size > 6) return false;
       const sheet = side === 'you' ? 'yourTeam' : 'oppSheet';
       let named = false;
-      for (const of of [(g) => g.match.players?.[side], (g) => g.match[sheet]]) {
+      // The team first: a team sheet and the battle text can name one player differently ("LIAM" there, "Liam" here).
+      for (const of of [(g) => g.match[sheet], (g) => g.match.players?.[side]?.toLowerCase()]) {
+        if (named) break;
         const known = all.map(of).filter(Boolean), it = of(next);
         if (!it || !known.length) continue;
         if (known.some((x) => x !== it)) return false;

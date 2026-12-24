@@ -4,12 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../ui/server.mjs';
 import { createFeed } from '../ui/frames.mjs';
+import { createSessions } from '../ui/sessions.mjs';
 import { defaultCaptures } from '../ui/captures.mjs';
 import { frames, FFMPEG } from '../reader/source.mjs';
 import { fitArea, litArea, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
@@ -141,6 +142,62 @@ test('a capture started as the wrong screen goes on as another one: a new reader
     assert.equal((await screen(id, 'ipad-zh')).status, 409);
     assert.equal((await screen('nope', 'ipad-zh')).status, 404);
   } finally { await a.close(); }
+});
+
+test('a team the window showed before the capture started, or before a reader read it, is kept for the capture', async () => {
+  const area = { x: 0, y: 0, w: 1, h: 1 };
+  let team = { teamScreen: { tab: 'ability', mons: [] } };
+  const locator = { locate: async () => ({ found: { area, profile: 'player-zh', menu: true }, guess: null, ...(team ? { team } : {}) }), close() {} };
+  const a = await app('silent', { locator });
+  const look = async (query) => (await fetch(`${a.base}/api/locate?${query}`, { method: 'POST', body: picture('x') })).json();
+  const begin = async (share) => (await (await fetch(`${a.base}/api/import/live`, { method: 'POST', body: JSON.stringify({ source: 'shared', profile: 'player-zh', share }) })).json()).id;
+  const kept = (id) => { try { return readFileSync(join(a.dir, id, 'teams-seen.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+  try {
+    const from = Date.now() / 1000;
+    await look('share=old');
+    assert.equal((await look('share=mine')).team, undefined); // the page has no use for it
+    team = { teamScreen: { tab: 'status', mons: [] } };
+    const id = await begin('mine');
+    await look('share=mine'); // a look that was under way when the capture started names no capture
+    team = null;
+    await look(`share=mine&log=${id}`);
+    team = { sheet: { side: 'left', player: 'X', mons: [] } };
+    await look(`share=mine&log=${id}`);
+    const rows = kept(id);
+    assert.deepEqual(rows.map((r) => r.teamScreen?.tab ?? r.sheet.side), ['ability', 'status', 'left']);
+    assert.ok(rows.every((r) => r.at >= from && r.at <= Date.now() / 1000));
+    await a.stop(id);
+    await look(`share=mine&log=${id}`);
+    assert.equal(kept(id).length, 3, 'nothing is added to a capture that ended');
+    // Another share starts with none of it. Its first team is still being looked at when its capture starts.
+    const next = await begin('other');
+    assert.deepEqual(kept(next), []);
+    await look('share=other');
+    assert.equal(kept(next).length, 1);
+    await a.stop(next);
+    // A tab left open for minutes does not push out the other one, nor pile up.
+    team = { teamScreen: { tab: 'ability', mons: [] } };
+    await look('share=long');
+    team = { teamScreen: { tab: 'status', mons: [] } };
+    for (let n = 0; n < 210; n++) await look('share=long');
+    const long = await begin('long');
+    assert.deepEqual(kept(long).map((r) => r.teamScreen.tab), ['ability', ...Array(5).fill('status')]);
+    // Nor during the capture.
+    for (let n = 0; n < 10; n++) await look(`share=long&log=${long}`);
+    assert.equal(kept(long).length, 6);
+    await a.stop(long);
+  } finally { await a.close(); }
+});
+
+test('teams read before the capture went over to another screen stay with it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-share-'));
+  try {
+    const sessions = createSessions(dir), { id } = sessions.create('x', { kind: 'live' });
+    const teamScreen = { tab: 'ability', mons: [] }, sheet = { side: 'right', player: 'X', mons: [] };
+    writeFileSync(sessions.file(id, 'ocr.jsonl'), [{ profile: 'player-zh', liveStart: 1000 }, { t: 2.5, regions: {}, teamScreen }, { t: 3, regions: {} }, { t: 4, regions: {}, sheet }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    sessions.keepTeamsRead(id);
+    assert.deepEqual(readFileSync(sessions.file(id, 'teams-seen.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)), [{ at: 1002.5, teamScreen }, { at: 1004, sheet }]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a capture with turns goes on as it is when its own screen was read in its pictures; else it is switched and the old log set aside', async () => {

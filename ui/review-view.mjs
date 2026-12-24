@@ -1,7 +1,8 @@
 // A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon. On a
 // broadcast ("Sets") both players' Pokémon have one, see broadcastView.
 //   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
-// missing: your Pokémon whose stat points a reading needed and nothing gave; notes: where your team does not match the game.
+// missing: your Pokémon whose stat points a reading needed and nothing gave, to ask for (nobody watching a broadcast knows
+// them, so there nothing is asked); notes: where your team does not match the game.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)

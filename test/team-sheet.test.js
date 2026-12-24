@@ -178,7 +178,27 @@ test('sheets go to the sides by the species each side used, even when the teams 
 });
 
 // ---------- through the parser ----------
-test('the parser puts each player\'s sheet on every game of a broadcast, and changes nothing else', () => {
+test('a sheet the app looked at stands in for the live reader, and never outvotes one it read', () => {
+  const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const [jude, liam] = sheetsFromReads(lex, [JUDE, LIAM]).map(sheetPaste);
+  // Jude's sheet as a look during a slide-in could read it: other items throughout.
+  const garbled = { ...JUDE, mons: JUDE.mons.map((m) => ({ ...m, item: 'Leftovers' })) };
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  const parsed = (read, seen) => {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl'), teams = join(dir, 'teams-seen.jsonl');
+    let n = 0;
+    writeFileSync(inPath, rows.map((r, i) => JSON.stringify(i ? (r.regions && n < read.length ? { ...r, sheet: read[n++] } : r) : { ...r, liveStart: 5000 })).join('\n') + '\n');
+    writeFileSync(teams, seen.map((sheet, i) => `${JSON.stringify({ at: 4980 + i, sheet })}\n`).join(''));
+    execFileSync(process.execPath, ['parse.mjs', inPath, out, '--teams', teams], { cwd: trackerDir, stdio: 'pipe' });
+    return readLog(out).filter((e) => e.type === 'match').map((m) => [m.yourTeam, m.oppSheet]);
+  };
+  try {
+    for (const got of parsed([], [JUDE, LIAM])) assert.deepEqual(got, [jude, liam]);
+    for (const got of parsed([JUDE], [garbled, garbled, garbled, LIAM])) assert.deepEqual(got, [jude, liam]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the parser puts each player\'s sheet and name on every game of a broadcast, and changes nothing else', () => {
   const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   // The fixture's own side used Floette, Incineroar, Rillaboom and Sneasler; its opponent Glimmora, Whimsicott,
   // Floette and Indeedee. The sheets are shown once, before game 2.
@@ -198,7 +218,11 @@ test('the parser puts each player\'s sheet on every game of a broadcast, and cha
       assert.equal(m.yourTeam, jude);
       assert.equal(m.oppSheet, liam);
     }
-    const strip = ({ yourTeam, oppSheet, video, ...e }) => e;
+    // Each player's name too, where the battle text gave none.
+    const read = saved.filter((e) => e.type === 'match').map((m) => m.players);
+    assert.deepEqual(matches.map((m) => m.players), read.map((p) => ({ you: p.you ?? JUDE.player, opp: p.opp ?? LIAM.player })));
+    assert.ok(read.some((p) => p.opp) && read.some((p) => !p.opp));
+    const strip = ({ yourTeam, oppSheet, video, players, ...e }) => e;
     assert.deepEqual(log.map(strip), saved.map(strip));
   } finally {
     rmSync(dir, { recursive: true, force: true });
