@@ -307,14 +307,14 @@ test("your own Quick Claw may have made it move first, so that says nothing of t
 });
 
 // The owner's iPad match of 2026-12-24: Parabolic Charge took 90% from Kingambit after Bellibolt had been hit.
-function chargeLog({ hit = true, before = [], leaves = false } = {}) {
+function chargeLog({ hit = true, to = 16, before = [], leaves = false } = {}) {
   const active = { you: { left: { species: 'Oranguru', hp: { cur: 88, max: 197 } }, right: { species: 'Bellibolt', hp: { cur: 58, max: 208 } } }, opp: { left: { species: 'Kingambit', hp: { pct: 90 } }, right: { species: 'Armarouge', hp: { pct: 64 } } } };
   return [
     event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }),
     event({ type: 'turn', n: 1, field: {}, active }),
     ...(hit ? [
       event({ type: 'move', side: 'opp', slot: 'right', species: 'Armarouge', move: 'Heat Wave', targets: ['you.right'] }),
-      event({ type: 'hp', side: 'you', slot: 'right', species: 'Bellibolt', from: 58, to: 16, unit: 'hp', cause: 'move' }),
+      event({ type: 'hp', side: 'you', slot: 'right', species: 'Bellibolt', from: 58, to, unit: 'hp', cause: 'move' }),
     ] : []),
     ...before.map((move) => event({ type: 'move', side: 'you', slot: 'right', species: 'Bellibolt', move, targets: [] })),
     ...(leaves ? [event({ type: 'switch', side: 'you', slot: 'right', out: 'Bellibolt', in: 'Metagross' }), event({ type: 'switch', side: 'you', slot: 'right', out: 'Metagross', in: 'Bellibolt' })] : []),
@@ -330,6 +330,7 @@ test('Charge doubles the next Electric move of a Bellibolt that was hit, once, w
   assert.ok(fitting(chargeLog()) > 0);
   assert.equal(fitting(chargeLog(), 'Static'), 0);
   assert.equal(fitting(chargeLog({ hit: false })), 0);
+  assert.equal(fitting(chargeLog({ to: 58 })), 0); // the attack missed: the log has it with no HP lost
   assert.equal(fitting(chargeLog({ before: ['Eerie Impulse'] })), 0);
   assert.equal(fitting(chargeLog({ leaves: true })), 0);
   assert.ok(fitting(chargeLog({ hit: false, before: ['Charge'] }), 'Static') > 0);

@@ -65,11 +65,29 @@ test('the pop-up on the left stays yours', () => {
 });
 
 test('Attack and Sp. Atk sharply raised in one line show Weakness Policy, other boosts do not', () => {
-  const boosted = (text) => reveals(parsed((b) => { opening(b); b.say(20, '對手的紅蓮鎧騎的', text); b.choose(40, START); }));
+  const boosted = (text) => reveals(parsed((b) => { opening(b); b.say(18, '智揮猩使出了', '精神衝擊！'); b.say(20, '對手的紅蓮鎧騎的', text); b.choose(40, START); }));
   assert.deepEqual(boosted('攻擊、特攻大幅提高了！'), ['opp Armarouge: Weakness Policy']);
   assert.deepEqual(boosted('攻擊、特攻提高了！'), []);
   assert.deepEqual(boosted('攻擊大幅提高了！'), []);
   assert.deepEqual(boosted('攻擊、特攻、速度大幅提高了！'), []);
+});
+
+test('Growth in the sun raises both as well, and shows no item', () => {
+  const log = parsed((b) => { opening(b); b.say(18, '對手的紅蓮鎧騎使出了', '生長！'); b.say(20, '對手的紅蓮鎧騎的', '攻擊、特攻大幅提高了！'); b.choose(40, START); });
+  assert.deepEqual(reveals(log), []);
+});
+
+test('a berry that weakens a hit is shown, and the hit keeps its damage', () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.say(20, '智揮猩使出了', '真氣彈！');
+    b.popup(22, 'opp', '紅蓮鎧騎使用了', '蓮蒲果！');
+    b.plate(23, 'opp_right', '紅蓮鎧騎', '100%', '60%', '30%', '30%', '30%');
+    b.say(25, '對對手的紅蓮鎧騎', '效果絕佳！');
+    b.choose(40, { ...START, opp_right: ['紅蓮鎧騎', '30%'] });
+  });
+  assert.deepEqual(reveals(log), ['opp Armarouge: Chople Berry']);
+  assert.deepEqual(hps(log, 'Armarouge'), [[100, 30, 'move']]);
 });
 
 test('the icon tells the female from the male where they are two forms', () => {

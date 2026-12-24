@@ -102,6 +102,8 @@ function framesWithPlates(chooseFrames) {
 const statParts = (stats) => (EN ? stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : stats.match(/攻擊|防禦|特攻|特防|速度|命中率|閃避率/g) ?? []);
 const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護摆擺势勢万萬众眾瞩矚开開变變强強时時战戰胜勝雾霧缭繚绕繞传傳觉覺动動体體让讓换換级級进進伤傷态態来來脚腳电電龙龍灵靈风風闪閃无無训訓练練将將黄黃'].reduce((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]]]), []));
 const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
+// Berries that give HP back. The others (one that weakens a hit, Lum) change no HP of their own.
+const HEALING_BERRY = /^(?:Sitrus|Oran|Figy|Wiki|Mago|Aguav|Iapapa) Berry$/;
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
 // A player's name has at most this many letters: longer text in the name box is a video's overlay (stream chat).
@@ -898,8 +900,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
             if (k && amount) st[k] = amount;
           }
           if (!Object.keys(st).length) break;
-          // Attack and Sp. Atk up two stages in one line: nothing but Weakness Policy does that. Its pop-up may be missed.
-          if (sp && Object.keys(st).length === 2 && st.atk === 2 && st.spa === 2) revealItem({ ...base, src: 'inferred' }, monOf(g.who), 'Weakness Policy', 'likely');
+          // Attack and Sp. Atk up two stages in one line after another Pokémon's attack: Weakness Policy, whose pop-up may
+          // be missed. After its own move it is Growth in the sun.
+          if (sp && lastMove && !(lastMove.side === side && base0(lastMove.species) === sp.name) && Object.keys(st).length === 2 && st.atk === 2 && st.spa === 2) revealItem({ ...base, src: 'inferred' }, monOf(g.who), 'Weakness Policy', 'likely');
           // Shell Smash etc. print two lines: merge into the previous stat event for the same mon at the same moment.
           const prev = events.at(-1);
           if (prev?.type === 'stat' && prev.species === (sp ? curName(side, sp.name) : name) && s.t - prev.t < 4) {
@@ -1150,7 +1153,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     (asItem ? seenItemReveal : seenAbilityReveal).add(key);
     const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw };
     emit({ type: 'reveal', ...base, side, species: sp.name, ...(asItem ? { item: im.name } : { ability: am.name }) });
-    if (asItem && /^(?:Sitrus|Oran|Figy|Wiki|Mago|Aguav|Iapapa) Berry$/.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (asItem && HEALING_BERRY.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
   }
 
   function handleItemBanner(ev, ls, user) {
@@ -1171,7 +1174,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       seenItemReveal.add(key);
       emit({ type: 'reveal', ...base, side, species: sp.name, item: im.name });
     }
-    if (/Berry/.test(im.name) || im.name === 'Leftovers') emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (HEALING_BERRY.test(im.name) || im.name === 'Leftovers') emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
     // Rocky Helmet hurts the attacker that made contact: the last move's user, from the other side.
     if (im.name === 'Rocky Helmet' && lastMove && lastMove.side !== side && ev.t - lastMove.t < 8 && lastMove.slot) {
       emit({ type: 'hp', ...base, side: lastMove.side, slot: lastMove.slot, species: lastMove.species, from: null, to: null, unit: unitOf(lastMove.side), cause: 'item', item: 'Rocky Helmet' });

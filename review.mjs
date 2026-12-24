@@ -568,7 +568,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       continue;
     }
     // Whoever is hit, by its partner too. The hit comes after the Pokémon's own board was taken.
-    if (e.type === 'hp' && e.cause === 'move' && lastMove && e.effect !== 'immune' && e.to !== 0 && chargedByHit(e.side, e.species, lastMove.moveEntry)) charged.add(ref(e.side, e.species));
+    if (e.type === 'hp' && e.cause === 'move' && lastMove && wasHit(e) && e.to !== 0 && chargedByHit(e.side, e.species, lastMove.moveEntry)) charged.add(ref(e.side, e.species));
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
       if (e.effect !== 'immune') landed.add(ref(e.side, e.species));
@@ -577,6 +577,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       continue;
     }
     if (e.type === 'hp') setHp(e);
+  }
+
+  // The log also has an attack that may have missed (no result line, no HP lost): that is no hit.
+  function wasHit(e) {
+    return e.effect !== 'immune' && Boolean(e.effect || e.crit || (e.from != null && e.to != null && e.to < e.from));
   }
 
   function chargedByHit(side, species, move) {
