@@ -392,7 +392,9 @@ test('the review of a game needs your stat points once, then follows the correct
   assert.equal((await post(`/api/logs/${id}/team`, partly)).status, 200);
   assert.deepEqual((await review()).missing, ['Annihilape']);
 
-  assert.equal((await post(`/api/logs/${id}/team`, team.replaceAll('\n', '\r\n'))).status, 200);
+  // Pasting only what is missing keeps the sets pasted before.
+  const annihilape = team.replaceAll('\r\n', '\n').split(/\n\s*\n/).find((set) => /^Annihilape/.test(set.trim()));
+  assert.equal((await post(`/api/logs/${id}/team`, annihilape.replaceAll('\n', '\r\n'))).status, 200);
   const after = await review('?game=1');
   assert.deepEqual([after.missing, after.team], [[], true]);
   assert.equal(card(after, 'Garchomp').state, 'narrowed');

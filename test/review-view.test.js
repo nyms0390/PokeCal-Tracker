@@ -57,3 +57,13 @@ test('when no listed set fits, the card has what the other legal spreads leave a
   assert.ok(garchomp.items.length > 0 && !garchomp.items.some((i) => i.name === 'Choice Scarf'));
   assert.equal(garchomp.readings[0].text, 'Moved after your Politoed');
 });
+
+test('an item the sheet shows and a move that rules it out: nothing fits, listed or not', () => {
+  const event = (e) => ({ conf: 'sure', ...e });
+  const v = view([
+    event({ type: 'match', oppSheet: 'Kingambit @ Assault Vest\nAbility: Defiant\nAdamant Nature\n- Iron Head' }),
+    event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Kingambit', hp: { pct: 100 } } } } }),
+    event({ type: 'move', side: 'opp', slot: 'left', species: 'Kingambit', move: 'Swords Dance', targets: [] }),
+  ], '');
+  assert.deepEqual([v.cards[0].state, v.cards[0].any], ['none', null]);
+});

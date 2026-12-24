@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
 import { calculateDamage } from 'pokecal/src/engine/damage.js';
 import { createField } from 'pokecal/src/engine/field.js';
-import { sideState } from 'pokecal/src/data/strategy-tools.js';
+import { sideState, survivalEndureSource } from 'pokecal/src/data/strategy-tools.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 
 const ctx = loadContext();
@@ -96,3 +96,32 @@ function hydroPump(hp, spd, item) {
   const r = calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move: ctx.moveLookup.get('hydropump'), attackerState: attacker, defenderState: defender, field: createField({ format: 'doubles' }), moveOptions: { singleTarget: true } });
   return { lo: r.minDamage / r.defenderHp * 100, hi: r.maxDamage / r.defenderHp * 100 };
 }
+
+test('a hit survived on a Focus Sash is judged at every HP, not only at 0 HP points', () => {
+  const GARCHOMP = 'Garchomp @ Life Orb\nAbility: Rough Skin\nSPs: 32 Atk\nHardy Nature\n- Rock Slide\n';
+  const r = reviewLog(ctx, [
+    event({ type: 'match', oppSheet: 'Alakazam @ Focus Sash\nAbility: Magic Guard\n- Protect' }),
+    event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Garchomp', hp: { cur: 183, max: 183 } } }, opp: { left: { species: 'Alakazam', hp: { pct: 100 } } } } }),
+    event({ type: 'move', side: 'you', slot: 'left', species: 'Garchomp', move: 'Rock Slide', targets: ['opp.left'] }),
+    hurt('Alakazam', 100, 1),
+  ], { teamPaste: GARCHOMP });
+  const { natures } = searchOf(r, 'Alakazam');
+  // Straight from the engine: the Sash held, or the hit itself did 99%.
+  const attacker = sideState(ctx, null, { set: GARCHOMP });
+  const target = sideState(ctx, 'Alakazam', { spread: 'Lonely:0/0/0/0/0/0', item: 'Focus Sash', ability: 'Magic Guard' });
+  const lonely = natures.find((n) => n.name === 'Lonely');
+  const fits = [];
+  for (let hp = 0; hp <= 32; hp++) for (let def = 0; def <= 32; def++) {
+    const defender = { ...target, sp: { hp, atk: 0, def, spa: 0, spd: 0, spe: 0 }, currentHpFraction: 1 };
+    const hit = calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move: ctx.moveLookup.get('rockslide'), attackerState: attacker, defenderState: defender, field: createField({ format: 'doubles' }), moveOptions: { singleTarget: true } });
+    if (survivalEndureSource(hit) || (hit.minDamage / hit.defenderHp * 100 <= 100.5 && hit.maxDamage / hit.defenderHp * 100 >= 97.5)) fits.push([hp, def]);
+  }
+  const ends = (i) => [Math.min(...fits.map((f) => f[i])), Math.max(...fits.map((f) => f[i]))];
+  assert.ok(ends(0)[1] < 32);
+  assert.deepEqual([lonely.stats.hp, lonely.stats.def], [ends(0), ends(1)]);
+});
+
+test('a nature the team sheet shows is not replaced by one that fits better', () => {
+  const r = reviewLog(ctx, [event({ type: 'match', oppSheet: 'Garchomp @ Life Orb\nAbility: Rough Skin\nJolly Nature\n- Earthquake' }), lead('Garchomp'), mine('Ice Beam'), theirs('Garchomp', 'Earthquake')], { teamPaste: FAST });
+  assert.deepEqual(searchOf(r, 'Garchomp').natures, []);
+});

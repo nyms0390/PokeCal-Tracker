@@ -58,7 +58,7 @@ const SAYS = {
 
 // theirSets({ host, sprite, go }): sprite(species, info) gives a picture, go(step) moves the field.
 export function theirSets({ host, sprite, go }) {
-  let key = null, data = null, error = null, selected = null, allSpreads = false, step = 0, pasting = false;
+  let key = null, data = null, error = null, selected = null, allSpreads = false, step = 0, pasting = false, draft = '';
   let drawn = null, about = null;
 
   async function load() {
@@ -74,7 +74,7 @@ export function theirSets({ host, sprite, go }) {
   function show(next) {
     about = next; step = next.step;
     const nextKey = `${next.id} ${next.rev} ${next.game}`;
-    if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draw(true); load(); } else draw(false);
+    if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; draw(true); load(); } else draw(false);
   }
 
   // Built again only when what it shows changed; a step only moves the mark on the readings.
@@ -112,7 +112,8 @@ export function theirSets({ host, sprite, go }) {
 
   // Asks for your stat points, which every damage and Speed reading is worked out from.
   function teamForm() {
-    const box = el('textarea', { rows: 5, placeholder: 'Paste your team (PokéCal or Showdown)', spellcheck: false });
+    const box = el('textarea', { rows: 5, placeholder: 'Paste your team (PokéCal or Showdown)', spellcheck: false, value: draft });
+    box.addEventListener('input', () => { draft = box.value; });
     box.setAttribute('aria-label', 'Your team');
     const problem = el('p', { className: 'status-line', hidden: true });
     problem.setAttribute('role', 'alert');
@@ -121,16 +122,16 @@ export function theirSets({ host, sprite, go }) {
       send.disabled = true;
       try {
         await api(`/api/logs/${encodeURIComponent(about.id)}/team`, { method: 'POST', body: box.value });
-        pasting = false;
+        pasting = false; draft = '';
         await load();
       } catch (e) { problem.textContent = e.message; problem.hidden = false; } finally { send.disabled = false; }
     });
-    const why = data.missing.length ? `Damage and Speed are worked out from your own sets. Not known: ${data.missing.join(', ')}.` : 'Damage and Speed are worked out from your own sets.';
+    const why = data.missing.length ? `Damage and Speed are worked out from your own sets. Not known: ${data.missing.join(', ')}.` : 'Damage and Speed are worked out from your own sets. A set pasted here replaces the one of the same Pokémon.';
     return el('div', { className: 'team-form' },
       el('h4', { textContent: data.missing.length ? 'Your stat points are needed' : 'Change your team' }),
       el('p', { className: 'supporting', textContent: why }), box, problem, send,
       data.missing.length ? el('p', { className: 'supporting', textContent: 'Next time, open your team’s two tabs in the game while recording and this is filled in for you.' })
-        : el('button', { type: 'button', className: 'link', textContent: 'Cancel', onclick: () => { pasting = false; draw(true); } }));
+        : el('button', { type: 'button', className: 'link', textContent: 'Cancel', onclick: () => { pasting = false; draft = ''; draw(true); } }));
   }
 
   function card(c, index) {
@@ -159,7 +160,7 @@ export function theirSets({ host, sprite, go }) {
     }
     if (c.state !== 'none') return null;
     if (c.any?.length) return rangeRow(c.any[0], c.any.length > 1 ? `+${c.any.length - 1} more` : null);
-    return el('p', { className: 'supporting', textContent: c.any ? 'Only a spread nobody lists fits' : 'No legal spread fits, so a reading may be wrong' });
+    return el('p', { className: 'supporting', textContent: c.any ? (c.skipped ? 'Spreads nobody lists could not all be checked' : 'Only a spread nobody lists fits') : 'No legal spread fits, so a reading may be wrong' });
   }
 
   function details(c) {

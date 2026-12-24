@@ -1,5 +1,5 @@
 // A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon.
-//   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, crit, readings, counted }] }
+//   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
 // missing: your Pokémon whose stat points a reading needed and nothing gave; notes: where your team does not match the game.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
@@ -8,6 +8,7 @@
 //   spreads   [{ nature, sp, share }], likeliest first, the same way
 //   any       [{ nature, share, stats: { hp: [low, high], ... } }] what every legal spread leaves possible, only when it
 //             bounds some stat; null when no legal spread fits either; [] when nothing is bounded
+//   skipped   counted readings the search could not use
 //   readings  those that rule out a listed set: { step, turn, kind, text, unsure, fits, total }; step: index in the game's
 //             events without its match line, which is the Battle page's step
 import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
@@ -73,7 +74,7 @@ function card(v, shown, offset) {
     species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => r.unsure),
     items: shown ? [{ name: shown, share: 1, seen: true }] : items.filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false })),
     spreads: sharesBy(v.fitting, 'spread').map(({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; }),
-    any, crit: Boolean(v.search?.crit), readings, counted: counted.length,
+    any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,
   };
 }
 
@@ -83,7 +84,7 @@ export function reviewView(ctx, review, events) {
   const cards = review.verdicts.map((v) => card(v, v.species === baseOf(v.species) ? all.get(v.species)?.item : null, offset));
   const done = new Set(review.verdicts.map((v) => baseOf(v.species)));
   for (const o of all.values()) {
-    if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], crit: false, readings: [], counted: 0 });
+    if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
   return {

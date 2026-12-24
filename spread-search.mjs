@@ -26,7 +26,7 @@ export function searchSpreads({ items, natures, readings, fixed = false }) {
   const listed = natures.filter((n) => NATURES[n.name]);
   const every = Object.keys(NATURES).map((name) => ({ name, weight: 0 }));
   for (const allowCrit of [false, true]) {
-    for (const pool of listed.length ? [listed, every] : [every]) {
+    for (const pool of fixed ? [listed] : listed.length ? [listed, every] : [every]) {
       const found = [];
       const possible = new Set();
       for (const nature of pool) {

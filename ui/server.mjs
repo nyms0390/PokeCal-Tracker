@@ -324,7 +324,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     // A set without stat points would be taken as exact with a usual spread, so only those that have them are kept.
     const known = text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter((set) => /^\s*(SPs|EVs):/mi.test(set)).join('\n\n');
     if (!parseTeamPaste(ctx, known).size) throw new HttpError(400, 'No set with stat points was found. Paste the team as PokéCal or Showdown exports it, with its "SPs:" lines.');
-    sessions.saveTeam(id, known);
+    // The page asks for the sets that are missing, so those pasted before stay unless pasted again.
+    const given = parseTeamPaste(ctx, known);
+    const before = sessions.team(id).split('\n\n').filter((set) => ![...parseTeamPaste(ctx, set).keys()].some((species) => given.has(species)));
+    sessions.saveTeam(id, [...before, known].join('\n\n'));
     return { ok: true };
   }
 

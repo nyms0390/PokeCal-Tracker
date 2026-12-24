@@ -580,7 +580,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       },
       judge: (m) => explains(m, m.defenderHp) || ('critmin' in m && explains({ min: m.critmin, max: m.critmax, endures: m.critendures }, m.defenderHp)),
       // Whether a hit is endured depends on whether it would have knocked the target out.
-      hpMatters: (state) => unit === 'pct' && (state.item === 'Focus Sash' || state.ability === 'Sturdy'),
+      hpMatters: (state) => unit === 'pct' && (state.item?.id === 'focussash' || state.ability?.id === 'sturdy'),
     };
   }
 
@@ -598,11 +598,12 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   function searchAll(t) {
     const counted = t.checks.filter((c) => !c.assumed);
     const tests = counted.map((c) => readings.get(c)).filter(Boolean);
-    if (!tests.length) return null;
     const items = new Map();
     for (const c of t.candidates) if (!items.has(c.item)) items.set(c.item, { name: c.item, state: c.state });
     // An item one reading rules out for every spread (two different moves with a Choice item) is out here too.
     const ruledOut = new Set(counted.filter((c) => c.kind === 'item').flatMap((c) => t.candidates.filter((x, i) => !c.fits[i].ok).map((x) => x.item)));
+    // Items alone, with one of them left: nothing to solve.
+    if (!tests.length && (!counted.length || ruledOut.size < items.size)) return null;
     const natures = t.nature ? [{ name: t.nature, weight: 100 }] : (usageOf(ctx, entryOf(ctx, t.species)).usage?.natures ?? []).map((n) => ({ name: n.name, weight: n.usagePercent }));
     return searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures, fixed: Boolean(t.nature), readings: tests });
   }
