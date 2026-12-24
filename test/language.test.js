@@ -62,7 +62,8 @@ const STRING = String.raw`'((?:[^'\\]|\\.)*)'`;
 function textsIn(source) {
   const out = [];
   source = source.replace(/^\s*\/\/.*$/gm, '');
-  for (const call of source.matchAll(/\b(?:t|say|told|label|labelled)\(([^;]*)/g)) {
+  for (const call of source.matchAll(/\b(?:t|say|told|label|labelled)\((?=([^;]*))/g)) {
+    // The call is looked at without being consumed, so that others in the same statement are found too.
     // The first argument only: up to a comma or bracket outside quotes.
     let depth = 0, quote = null, end = 0;
     for (const c of call[1]) {

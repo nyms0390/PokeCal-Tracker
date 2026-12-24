@@ -250,7 +250,7 @@ $('[data-setup-form]').addEventListener('submit', async (e) => {
   let made;
   try {
     const becomeIt = await battlePage();
-    made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen }) });
+    made = await api('/api/import/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: SHARED.id, profile: screen, share: share.shareId() }) });
     share.feed(made.id, aspect);
     left = true;
     clearTimeout(timer);

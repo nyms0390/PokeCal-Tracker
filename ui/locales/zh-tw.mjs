@@ -90,7 +90,7 @@ export const MESSAGES = {
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
   'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', '% = chance, by ladder usage of the listed sets that still fit': '% = 機率，依仍符合的常見配置在天梯的使用率計算',
   'No opposing Pokémon was read in this game.': '這一場沒有讀到對手的寶可夢。', 'Change your team': '更換我的隊伍', 'Your stat points are needed': '需要你的能力點數', 'Check their sets': '分析對手配置',
-  'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍',
+  'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍', 'Stat points not shown': '未顯示能力點數',
   'Damage and Speed are worked out from your own sets. Not known: {names}.': '傷害與速度是依你自己的配置計算的。尚缺：{names}。',
   'Damage and Speed are worked out from your own sets. A set pasted here replaces the one of the same Pokémon.': '傷害與速度是依你自己的配置計算的。在這裡貼上的配置會取代同一隻寶可夢原本的配置。',
   'Next time, open your team’s two tabs in the game while recording and this is filled in for you.': '下次錄影時，在遊戲中打開隊伍的兩個分頁，這裡就會自動填好。',
