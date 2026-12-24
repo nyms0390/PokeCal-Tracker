@@ -241,3 +241,13 @@ The owner: "Can we build the review layer now?" The calculation comes first; the
 - Not used where the item may have changed (Trick, Switcheroo, Thief, Covet, Bestow, Fling, Knock Off, Corrosive Gas), after a move that calls another move, for a Pokémon that can have Dancer, or on a move read as unsure.
 - Each reading carries `at`, the line of the event in its match's log, so the app can show it at its step.
 - Not used: a message that did not come (no Leftovers, no Life Orb line), since the reader can miss a line.
+
+## Every legal spread is searched, and Their sets on the Battle page (2026-12-24)
+
+The owner, on the sketch of the review: "The listed spread is narrow. Maybe need a boarder search. Agree with the layout." Before that he found bars and long texts wrong for it, asked for PokéCal's own way of showing a spread, and asked whether the % is a chance or a usage rate, so the page says it.
+
+- Smogon lists six spreads a Pokémon, which cover about a third of Kingambit's use and half of Garchomp's. `spread-search.mjs` now tests every legal one: 0 to 32 in each stat, 66 in all, with each nature the ladder uses, and every nature when none of those fits. A reading depends on one or two stats, so each is solved by itself and the answers are joined under the budget; a match takes well under a second. A reading that hangs on more (Gyro Ball) is left out of the search and only checks the listed sets.
+- It answers with a range per stat and nature ("Adamant, Spe 25+"), not with a chance: nobody knows how often an unlisted spread is used. The chances stay with the listed sets.
+- A range is what one stat can be with some choice of the others and of the item, so two ends of two ranges need not go together.
+- A hit is taken as no critical hit unless the log says so; only when nothing else fits is an unread one allowed, and that is said.
+- Items are still those with at least 2% use.

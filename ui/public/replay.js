@@ -6,6 +6,7 @@ import { editor } from './edit.js';
 
 import { $, el, say, api, clock } from './shared.js';
 import * as share from './share.js';
+import { theirSets } from './their-sets.js';
 import { areaEditor, showArea } from './game-area.js';
 import { screenText } from './screens.mjs';
 
@@ -25,13 +26,13 @@ let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer
 // stepping never asks for the picture again. Per side, because both sides can field the same species, and
 // an element can only stand in one card.
 const sprites = new Map();
-function sprite(side, species) {
+function sprite(side, species, info = log.pokemon[species]) {
   const key = `${side}.${species}`;
   if (sprites.has(key)) return sprites.get(key);
   // The initial shows until the sprite has loaded, and stays if it can't be fetched.
   const box = el('span', { className: 'sprite', textContent: species.slice(0, 1) });
   sprites.set(key, box);
-  const id = log.pokemon[species]?.spriteId;
+  const id = info?.spriteId;
   if (!id) return box;
   const img = el('img', { alt: '' });
   img.addEventListener('load', () => box.replaceChildren(img), { once: true });
@@ -179,6 +180,7 @@ function render() {
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
   renderLive();
+  showPanel();
   // Last, because the parts above set how high the list is.
   const current = $('[data-steps] [aria-current], [data-steps] .editor');
   if (current) keepInList(current);
@@ -322,6 +324,19 @@ function showGame(index, stepIndex = 0) {
   $('[data-replay]').hidden = false;
   render();
 }
+
+// The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
+let panel = 'steps';
+const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info) => sprite('sets', species, info), go: (index) => go(index) });
+function showPanel() {
+  const on = panel === 'sets' && !live() && !editing;
+  $('[data-panel-tabs]').hidden = live();
+  $('[data-steps-panel]').hidden = on;
+  $('[data-sets-panel]').hidden = !on;
+  for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String((b.dataset.panel === 'sets') === on));
+  if (on) sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
+}
+for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; render(); });
 
 const LIVE_POLL_MS = 1000;
 let liveTimer;

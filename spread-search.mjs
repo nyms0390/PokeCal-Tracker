@@ -1,0 +1,111 @@
+// Which stat points an opposing Pokémon can have at all: every legal spread is tested against the readings of a
+// match, not only the ones Smogon lists. Trying each spread by itself is out of reach (33 values in six stats), but
+// one reading only depends on one or two stats (a hit taken: HP and one defence; a hit dealt: one offence; move
+// order: Speed). So each reading is solved over its own stats, and the answers are joined under the point budget.
+import { calculateStat } from 'pokecal/src/engine/stats.js';
+import { NATURES } from 'pokecal/src/engine/natures.js';
+
+export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+export const SP_BUDGET = 66;
+export const SP_MAX = 32;
+const ALL = Array.from({ length: SP_MAX + 1 }, (_, sp) => sp);
+const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
+
+// readings: { measure(state, { allowCrit }), judge(measured, state), hpMatters(state) }. `measure` gives a flat object of
+// numbers, or null when the engine cannot say; `judge` says whether those explain the reading. hpMatters: the Pokémon's
+// own HP changes more than the share a hit takes (a Focus Sash), so it is measured at every HP.
+// items: [{ name, state }] the candidate items with the Pokémon's state holding each.
+// natures: [{ name, weight }] by ladder use. When none of them can fit, every nature is tried,
+//   unless `fixed` (a team sheet shows the nature).
+// Answers { natures: [{ name, share, stats: { hp: [low, high], ... } }], items: [name], crit, skipped }:
+//   share: the nature's ladder use among those that still fit (null when none of those listed fits);
+//   crit: only a critical hit nobody read explains the readings; skipped: readings no single pair of stats decides.
+export function searchSpreads({ items, natures, readings, fixed = false }) {
+  const solved = readings.map((r) => solver(r, items)).filter(Boolean);
+  const skipped = readings.length - solved.length;
+  const listed = natures.filter((n) => NATURES[n.name]);
+  const every = Object.keys(NATURES).map((name) => ({ name, weight: 0 }));
+  for (const allowCrit of [false, true]) {
+    for (const pool of listed.length ? [listed, every] : [every]) {
+      const found = [];
+      const possible = new Set();
+      for (const nature of pool) {
+        const stats = new Map(STAT_KEYS.map((k) => [k, new Set()]));
+        for (const item of items) if (join(solved, { ...item.state, nature: nature.name }, item.name, allowCrit, stats)) possible.add(item.name);
+        if (stats.get('hp').size) found.push({ ...nature, stats: Object.fromEntries([...stats].map(([k, set]) => [k, [Math.min(...set), Math.max(...set)]])) });
+      }
+      if (!found.length) continue;
+      const total = found.reduce((a, n) => a + n.weight, 0);
+      return {
+        natures: found.sort((a, b) => b.weight - a.weight).map(({ name, weight, stats }) => ({ name, share: total ? weight / total : null, stats })),
+        items: items.map((i) => i.name).filter((n) => possible.has(n)), crit: allowCrit, skipped,
+      };
+    }
+  }
+  return { natures: [], items: [], crit: false, skipped };
+}
+
+// Adds to `stats` every amount that some spread within the budget can have; false when there is none.
+function join(solved, state, item, allowCrit, stats) {
+  const lists = Object.fromEntries(STAT_KEYS.map((k) => [k, ALL]));
+  const pairs = [];
+  for (const s of solved) {
+    if (s.stats.length === 2) pairs.push(s);
+    else {
+      const k = s.stats[0] ?? 'hp'; // depends on no stat: right or wrong for all alike
+      lists[k] = lists[k].filter((sp) => s.fits(state, item, { [k]: sp }, allowCrit));
+      if (!lists[k].length) return false;
+    }
+  }
+  let any = false;
+  for (const hp of lists.hp) {
+    const at = { ...lists };
+    for (const p of pairs) {
+      const k = p.stats[1];
+      at[k] = at[k].filter((sp) => p.fits(state, item, { hp, [k]: sp }, allowCrit));
+    }
+    const rest = STAT_KEYS.slice(1);
+    if (rest.some((k) => !at[k].length)) continue;
+    const least = hp + rest.reduce((a, k) => a + at[k][0], 0);
+    if (least > SP_BUDGET) continue;
+    any = true;
+    stats.get('hp').add(hp);
+    for (const k of rest) for (const sp of at[k]) if (least - at[k][0] + sp <= SP_BUDGET) stats.get(k).add(sp);
+  }
+  return any;
+}
+
+// One reading as a question about the stats it depends on (found by moving each stat from 0 to 32), or null when it
+// hangs on more than HP and one other stat. The damage itself is worked out once per final stat value.
+function solver(reading, items) {
+  const depends = new Set();
+  let hpMovesDamage = false;
+  for (const { state } of items) {
+    const base = reading.measure({ ...state, sp: EMPTY });
+    if (!base) continue;
+    for (const k of STAT_KEYS) {
+      const top = reading.measure({ ...state, sp: { ...EMPTY, [k]: SP_MAX } });
+      const moved = Object.keys(base).filter((x) => base[x] !== top[x]);
+      if (moved.length) depends.add(k);
+      if (k === 'hp' && moved.some((x) => x !== 'defenderHp')) hpMovesDamage = true;
+    }
+  }
+  const stats = STAT_KEYS.filter((k) => depends.has(k));
+  if (stats.length > 2 || (stats.length === 2 && stats[0] !== 'hp')) return null;
+  const value = (state, k, sp) => calculateStat({ base: state.pokemon.baseStats[k], stat: k, sp, nature: state.nature });
+  const measured = new Map();
+  return {
+    stats,
+    fits(state, item, sp, allowCrit) {
+      // A hit's size mostly does not change with the target's HP points, only what share of its HP that is.
+      const swapHp = depends.has('hp') && !hpMovesDamage && !reading.hpMatters?.(state);
+      const own = stats.filter((k) => !(k === 'hp' && swapHp));
+      const id = `${allowCrit}|${item}|${own.map((k) => value(state, k, sp[k])).join('/')}`;
+      if (!measured.has(id)) measured.set(id, reading.measure({ ...state, sp: { ...EMPTY, ...Object.fromEntries(own.map((k) => [k, sp[k]])) } }, { allowCrit }));
+      let m = measured.get(id);
+      if (!m) return true;
+      if (swapHp) m = { ...m, defenderHp: value(state, 'hp', sp.hp) };
+      return reading.judge(m, state);
+    },
+  };
+}

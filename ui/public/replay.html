@@ -47,9 +47,13 @@
           </div>
         </section>
         <section class="card steps" aria-labelledby="steps-title">
+          <div class="segmented panel-tabs" role="group" aria-label="Panel" data-panel-tabs><button type="button" data-panel="steps">Steps</button><button type="button" data-panel="sets">Their sets</button></div>
+          <div class="panel" data-steps-panel>
           <div class="steps-head" data-steps-head><h3 id="steps-title" data-steps-title></h3><span class="steps-tools"><span class="meta" data-steps-count></span><button type="button" data-edit aria-pressed="false">Edit</button></span></div>
           <button type="button" class="link" data-revert="panel" hidden>Undo all corrections</button>
           <ol data-steps></ol>
+          </div>
+          <div class="panel" data-sets-panel hidden></div>
         </section>
       </div>
       <section class="card controls" aria-label="Playback" data-controls>
