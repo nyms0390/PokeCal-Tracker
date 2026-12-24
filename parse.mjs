@@ -44,10 +44,12 @@ const hpMarked = (raw) => /\d\s*[/%％]/.test(raw);
 // What may be HP with its mark misread or lost: two digits, at most one letter. Proof of nothing by itself.
 const hpLike = (raw) => (raw.match(/\d/g) ?? []).length >= 2 && (raw.match(/\p{L}/gu) ?? []).length <= 1;
 // HP in points that is full, its "/" read, read as a digit or lost ("177/177", "1777177", "1777 177", "177177") -> the
-// maximum. A maximum has two digits at least: "5 5" is no HP.
+// maximum. Not a number below what any Pokémon has: "1111" is no 11 of 11.
+// At level 50 a Pokémon's HP is its base HP and 60 at the least.
+const MIN_MAX_HP = 60 + Math.min(...lex.allPokemon.map((q) => q.baseStats?.hp ?? Infinity));
 function fullOwnHp(raw) {
   const max = fullPair(raw);
-  return max >= 10 ? max : null;
+  return max >= MIN_MAX_HP ? max : null;
 }
 function fullPair(raw) {
   const clear = raw.match(CLEAR_HP);
@@ -75,11 +77,11 @@ function ownHp(raw, max) {
   if (+rest > max || rest.length > M.length) rest = rest.slice(0, -1); // drop the separator read as a digit
   return rest && +rest <= max ? { cur: +rest, max } : null;
 }
-// HP as a percentage. `marked`: only a number with its "%" (a plate during a turn, where other things pass by).
-// "00" is no percentage: it is 100 with its 1 lost as likely as 0.
+// HP as a percentage. "00" is no reading: it is 100 with its 1 lost. `marked`: only a number with its "%", and none
+// with a zero before it (a plate during a turn, where other things pass by and a number is seen half drawn).
 function parsePct(raw, { marked = false } = {}) {
   const m = raw.match(marked ? /(\d+)\s*[%％]/ : /(\d+)/);
-  if (!m || /^0\d/.test(m[1])) return null;
+  if (!m || /^00+$/.test(m[1]) || (marked && /^0\d/.test(m[1]))) return null;
   let v = +m[1];
   if (v > 100 && m[1].startsWith('7')) v = +('1' + m[1].slice(1)); // 1 read as 7
   return v >= 0 && v <= 100 ? v : null;
@@ -89,8 +91,8 @@ function parsePct(raw, { marked = false } = {}) {
 // number can stand where the HP would.
 const RUN_GAP_S = 2; // choose samples closer than this show one screen; its plates are read from the second on
 function framesWithPlates(chooseFrames) {
-  const some = (f, isHp, fits) => Object.keys(f.regions).some((k) => /^(you|opp)_/.test(k) && k.endsWith('_hp') === isHp && lines(f, k).some((l) => fits(l.text)));
-  const shown = (f) => some(f, true, hpMarked) || some(f, true, (t) => fullOwnHp(t) != null)
+  const some = (f, isHp, fits) => Object.keys(f.regions).some((k) => /^(you|opp)_/.test(k) && k.endsWith('_hp') === isHp && lines(f, k).some((l) => fits(l.text, k.split('_')[0])));
+  const shown = (f) => some(f, true, hpMarked) || some(f, true, (t, side) => !pctSide(side) && fullOwnHp(t) != null)
     || (some(f, true, hpLike) && (Object.keys(f.icons ?? {}).some((k) => /^(you|opp)_/.test(k)) || some(f, false, (t) => match(lex.pokemon, t))));
   const read = chooseFrames.filter(shown).map((f) => f.t);
   return chooseFrames.filter((f) => read.some((t) => t >= f.t && t - f.t <= RUN_GAP_S));
@@ -427,7 +429,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // in, or a capture started mid-battle). Such a maximum may be one misread seen twice: later reads replace it.
   function learnOwnMax(species, raws) {
     if (ownMax[species] && !hurtOnly.has(species)) return;
-    const pairs = raws.map((raw) => raw.match(CLEAR_HP)).filter((m) => m && +m[1] <= +m[2]);
+    const pairs = raws.map((raw) => raw.match(CLEAR_HP)).filter((m) => m && +m[1] <= +m[2] && +m[2] >= MIN_MAX_HP);
     const max = mode(pairs.map((m) => m[2])), agree = pairs.filter((m) => m[2] === max);
     if (agree.length >= 2) {
       ownMax[species] = +max;
@@ -704,6 +706,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
             // Expanding Force hits both foes in Psychic Terrain.
             tgt: mv?.name === 'Expanding Force' && terrain === 'psychic' ? 'allAdjacentFoes' : MOVE_DATA.get(mv?.name)?.target };
           emit(lastMove);
+          cameInUnread(side, s, base); // a pivot move whose way back and send-out were not read
           break;
         }
         case 'faint': {
@@ -1265,17 +1268,30 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       return gone.length === 1 && (!plates[gone[0]] || plates[gone[0]].species === came) ? gone[0] : null;
     };
 
+    // A way out: a call-back, a way back, a pivot move. With no send-out read after it, see `unread`.
+    const goesOut = (l, i) => {
+      leaving = { species: l.sp.name, slot: slotIn(l.sp.name), conf: l.sp.conf };
+      const cameIn = unread(i);
+      places.set(l.s, { sp: l.sp, slot: leaving.slot, cameIn });
+      if (cameIn) { b[leaving.slot] = cameIn; leaving = null; }
+    };
     ls.forEach((line, i) => {
       const l = read(line);
       if (!tells(l)) return;
       if (l.kind === 'swap') [b.left, b.right] = [b.right, b.left];
-      else if (l.kind === 'move') { if (l.sp && l.pivots(l.sp)) leaving = { species: l.sp.name, slot: slotIn(l.sp.name), conf: l.sp.conf }; }
+      // A pivot move takes its user out, unless the next choose screen still shows it where it stood (blocked, missed).
+      else if (l.kind === 'move') { if (l.sp && l.pivots(l.sp) && after()?.[slotIn(l.sp.name)]?.species !== l.sp.name) goesOut(l, i); }
       else if (l.kind === 'faint') { if (l.sp) { const slot = slotIn(l.sp.name); freed.push(slot); if (slot) b[slot] = null; } }
-      else if (l.kind === 'out') {
-        leaving = { species: l.sp.name, slot: slotIn(l.sp.name), conf: l.sp.conf };
-        const cameIn = unread(i);
-        places.set(l.s, { sp: l.sp, slot: leaving.slot, cameIn });
-        if (cameIn) { b[leaving.slot] = cameIn; leaving = null; }
+      else if (l.kind === 'out') goesOut(l, i);
+      else if (l.dragged) {
+        // Dragged out in place of the foe's target, which no line names: its plate on the next choose screen says where.
+        const plates = after(), slot = l.sp && Object.values(b).some(Boolean) && ['left', 'right'].find((x) => plates?.[x]?.species === l.sp.name && b[x] !== l.sp.name);
+        if (!l.sp) return;
+        if (!known[side].includes(l.sp.name)) known[side].push(l.sp.name);
+        const gone = leaving?.slot === slot; // its place was being left already: who stood there when it came is not known
+        places.set(l.s, { sp: l.sp, slot: slot ?? null, out: slot && b[slot] && !gone ? { species: b[slot], slot, conf: 'likely' } : null });
+        if (slot) b[slot] = l.sp.name;
+        if (gone) leaving = null;
       } else if (l.sp) {
         if (!known[side].includes(l.sp.name)) known[side].push(l.sp.name);
         const out = leaving ?? stayedOut(i, l.sp.name);

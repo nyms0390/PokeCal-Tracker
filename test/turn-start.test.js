@@ -57,6 +57,24 @@ test('a full HP shows a battle whatever its size: the turn reads "95195" as 95 o
   assert.deepEqual(first('95185'), [], 'halves that differ are no full HP');
 });
 
+test('a number no Pokémon has for its HP is no full HP, and a box read as a percentage is not read as points', () => {
+  const plates = (hp) => ({ ...EMPTY, opp_left: '小可愛', you_left: '阿呆', ...hp });
+  const first = (hp) => parse([msg(0.5, ''), choose(3), choose(3.25, plates(hp)), choose(3.5, plates(hp))]).filter((e) => e.type === 'turn');
+  for (const own of ['1111', '2020', '1010', '11111']) assert.deepEqual(first({ you_left_hp: own }), [], own);
+  assert.deepEqual(first({ opp_left_hp: '207207' }), [], 'the opponent shows a percentage: equal halves are no HP there');
+  // On a battle's screen the same reads give no maximum either.
+  const hp = (own) => parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: own }), choose(3.5, { ...PLATES, you_left_hp: own })]).find((e) => e.type === 'turn').active.you.left.hp;
+  for (const own of ['1111', '05/05', '09/09']) assert.equal(hp(own), undefined, own);
+});
+
+test('a low percentage on the choose screen keeps its value, with a zero before it or not; "00" is none', () => {
+  const pct = (raw) => parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, opp_left_hp: raw }), choose(3.5, { ...PLATES, opp_left_hp: raw })]).find((e) => e.type === 'turn').active.opp.left.hp;
+  assert.deepEqual(pct('05%'), { pct: 5 });
+  assert.deepEqual(pct('5%'), { pct: 5 });
+  assert.deepEqual(pct('01%'), { pct: 1 });
+  for (const raw of ['00%', '00']) assert.equal(pct(raw), undefined, `${raw}: 100 with its 1 lost, not 0`);
+});
+
 test('your own Pokémon first seen damaged gets its HP, once two samples agree on its maximum', () => {
   const hpOf = (...reads) => parse([msg(0.5, ''), choose(3), ...reads.map((hp, i) => choose(3.25 + i / 4, { ...PLATES, you_left_hp: hp }))]).find((e) => e.type === 'turn').active.you.left.hp;
   assert.deepEqual(hpOf('133/177', '133/177'), { cur: 133, max: 177 });

@@ -411,6 +411,32 @@ test('a Pokémon sent out in a turn is known by a misread name later in that tur
   assert.deepEqual(of(log, 'switch').map((e) => [e.slot, e.out, e.in]), [['left', 'Whimsicott', 'Lucario'], ['left', null, 'Charizard']]);
 });
 
+test('a pivot move with nothing read after it is a switch too, and does not take a fainted partner\'s replacement', () => {
+  const alone = opening();
+  alone.say(18, '熾焰咆哮虎使出了拋下狠話！');
+  alone.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(alone.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
+  const b = opening();
+  b.say(18, '對手的風妖精使出了急速折返！'); // its way back and 路卡利歐's send-out were not read
+  b.say(24, '對手的烈咬陸鯊倒下了！'); b.say(28, '訓練家派出了噴火龍！');
+  b.choose(40, { ...START, opp_left: ['路卡利歐', '100%'], opp_right: ['噴火龍', '100%'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['left', 'Whimsicott', 'Lucario', 'inferred'], ['right', null, 'Charizard', 'ocr']]);
+  const kept = opening();
+  kept.say(18, '熾焰咆哮虎使出了拋下狠話！'); // it did not leave: the next screen still shows it
+  kept.say(24, '皮可西倒下了！'); kept.say(28, '上吧！巨沼怪！');
+  kept.choose(40, { ...START, you_left: ['巨沼怪', '207/207'] });
+  assert.deepEqual(of(kept.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['left', null, 'Swampert']]);
+});
+
+test('a Pokémon dragged out stands where its plate is next, not in the place a faint left', () => {
+  const b = opening();
+  b.say(18, '對手的烈咬陸鯊倒下了！');
+  b.say(22, '皮可西使出了吼叫！'); b.say(26, '對手的路卡利歐被拖出來戰鬥了！'); // for 風妖精, on the left
+  b.say(30, '訓練家派出了噴火龍！');
+  b.choose(40, { ...START, opp_left: ['路卡利歐', '100%'], opp_right: ['噴火龍', '100%'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['left', 'Whimsicott', 'Lucario'], ['right', null, 'Charizard']]);
+});
+
 test('a match keeps its team select when the result line before it was missed', () => {
   const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
   const b = opening();
