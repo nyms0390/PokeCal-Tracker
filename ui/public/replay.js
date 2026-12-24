@@ -17,6 +17,10 @@ const FIELD = { weather: (v) => ({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', 
 const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
 const LABEL_EDGE_PX = 90; // keeps the move label inside the field
+const ARROW_GAP_PX = 6; // between a card's edge and the arrow
+const PARTNER_BEND_PX = 44; // how far a move on a partner reaches into the field, before the curve flattens it
+// The same for a move that also crosses the field: a flatter curve that leaves nearer the partner, clear of the other lines.
+const SPREAD_BEND_PX = 20, SPREAD_SHIFT_PX = 60;
 const SVG = 'http://www.w3.org/2000/svg';
 
 const params = new URLSearchParams(location.search);
@@ -67,27 +71,40 @@ function monCard(mon, ref, focus) {
 
 function drawArrow(focus) {
   const svg = $('[data-arrow]'), label = $('[data-move-label]'), stage = $('[data-stage]');
-  for (const line of svg.querySelectorAll('line')) line.remove(); // the arrowhead marker in replay.html stays
+  for (const line of svg.querySelectorAll('.move-line')) line.remove(); // the arrowhead marker in replay.html stays
   label.hidden = true;
   if (!focus.move || $('[data-field-view]').hidden) return;
   const box = stage.getBoundingClientRect();
-  const centre = (ref) => { const r = stage.querySelector(`[data-ref="${ref}"]`)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top, h: r.height, w: r.width } : null; };
-  const from = focus.actor ? centre(focus.actor) : null;
+  // Where a move leaves or meets a card: the middle of the edge that faces the other side of the field, never a left or
+  // right edge. `inward` is the way from that edge to the middle of the field (their cards stand above yours).
+  const edge = (ref) => {
+    const r = stage.querySelector(`[data-ref="${ref}"]`)?.getBoundingClientRect();
+    if (!r) return null;
+    const inward = ref.startsWith('opp.') ? 1 : -1;
+    return { x: r.left + r.width / 2 - box.left, y: (inward > 0 ? r.bottom : r.top) - box.top + inward * ARROW_GAP_PX, inward };
+  };
+  const from = focus.actor ? edge(focus.actor) : null;
   const points = [];
+  const crosses = !!from && focus.targets.some((t) => t !== focus.actor && edge(t)?.inward === -from.inward);
   for (const t of focus.targets) {
-    const to = centre(t);
+    const to = edge(t);
     if (!from || !to || t === focus.actor) continue;
-    // Stop the line at the cards' edges so it never covers their text.
-    const dy = to.y - from.y, dx = to.x - from.x;
-    const edge = (p) => Math.min(Math.abs(dx) > 1 ? (p.w / 2 + 6) / Math.abs(dx) : Infinity, Math.abs(dy) > 1 ? (p.h / 2 + 6) / Math.abs(dy) : Infinity);
-    const ka = Math.min(edge(from), 0.45), kb = Math.min(edge(to), 0.45);
-    const a = { x: from.x + dx * ka, y: from.y + dy * ka }, b = { x: to.x - dx * kb, y: to.y - dy * kb };
-    const line = document.createElementNS(SVG, 'line');
-    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y], ['marker-end', 'url(#arrow-head)']]) line.setAttribute(k, v);
+    const across = from.inward !== to.inward;
+    // On a partner the line curves through the middle of the field from one card's edge to the other's.
+    const bend = from.inward * (crosses ? SPREAD_BEND_PX : PARTNER_BEND_PX);
+    const x = from.x + (crosses && !across ? Math.sign(to.x - from.x) * SPREAD_SHIFT_PX : 0);
+    const line = document.createElementNS(SVG, 'path');
+    line.setAttribute('class', 'move-line');
+    line.setAttribute('d', across ? `M${from.x} ${from.y} L${to.x} ${to.y}` : `M${x} ${from.y} C${x} ${from.y + bend} ${to.x} ${to.y + bend} ${to.x} ${to.y}`);
+    line.setAttribute('marker-end', 'url(#arrow-head)');
     svg.append(line);
-    points.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    points.push({ from: { x, y: from.y }, to, bend: across ? 0 : bend * 0.75, across });
   }
-  const anchor = points[0] ?? (from ? { x: from.x, y: from.y + (from.y < box.height / 2 ? 1 : -1) * (from.h / 2 + 22) } : null);
+  // The name stands on a line across the field when there is one, else on the curve, else beside the Pokémon.
+  const named = points.find((q) => q.across) ?? points[0];
+  const part = named?.across && points.some((q) => !q.across) ? 0.65 : 0.5; // farther along, off the curve to the partner
+  const anchor = named ? { x: named.from.x + (named.to.x - named.from.x) * part, y: named.from.y + (named.to.y - named.from.y) * part + named.bend }
+    : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
   if (!anchor) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
