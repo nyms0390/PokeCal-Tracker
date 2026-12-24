@@ -101,3 +101,11 @@ test("a broadcast shows both players' sets, the far side first, and a reading sa
   assert.deepEqual(one.map((r) => [r.game, r.gameName, r.text]), [[2, 1, 'Took 86% from Floette’s Dazzling Gleam'], [3, 2, 'Took 59% from Incineroar’s Flare Blitz']]);
   assert.deepEqual(one.map((r) => { const e = (r.game === 2 ? two : three)[r.step + 1]; return [e.type, e.species]; }), [['hp', 'Whimsicott'], ['hp', 'Whimsicott']]);
 });
+
+test('readings of a broadcast that disagree are marked, and make the cards unsure', () => {
+  const events = [{ type: 'match', profile: 'broadcast-en', players: {}, yourTeam: 'Incineroar @ Charcoal\nAbility: Intimidate\nLevel: 50\nAdamant Nature', oppSheet: 'Milotic @ Leftovers\nAbility: Competitive\nLevel: 50\nBold Nature' },
+    ...[20, 45].flatMap((n, i) => [{ type: 'turn', n: i + 1, field: {}, active: { you: { left: { species: 'Incineroar', hp: { pct: 100 } } }, opp: { left: { species: 'Milotic', hp: { pct: 100 } } } } },
+      { type: 'move', side: 'you', slot: 'left', species: 'Incineroar', move: 'Flare Blitz', targets: ['opp.left'], conf: 'sure' }, { type: 'hp', side: 'opp', slot: 'left', species: 'Milotic', from: 100, to: 100 - n, unit: 'pct', cause: 'move', conf: 'sure' }])];
+  const cards = reviewView(ctx, reviewLog(ctx, events), events).sides.flatMap((s) => s.cards);
+  assert.deepEqual(cards.map((c) => [c.species, c.unsure, c.readings.map((r) => [r.disputed, r.aside])]), ['Milotic', 'Incineroar'].map((name) => [name, true, [[true, true], [true, true]]]));
+});

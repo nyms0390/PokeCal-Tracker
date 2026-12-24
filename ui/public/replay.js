@@ -1,5 +1,6 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
-import { buildReplay, isBroadcast, splitGames } from './replay-model.mjs';
+import { isBroadcast } from './broadcast.mjs';
+import { buildReplay, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';

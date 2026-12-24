@@ -12,7 +12,8 @@
 //             (unsure readings limit nothing here)
 //   skipped   counted readings the search could not use
 //   readings  those that rule out a listed set: { step, turn, kind, text, unsure, aside, fits, total }; aside: an unsure one that
-//             left no listed set, so it was not counted; step: index in the game's
+//             left no listed set, so it was not counted, or on a broadcast one no best explanation holds; disputed: on a
+//             broadcast, one that disagrees with another reading; step: index in the game's
 //             events without its match line, which is the Battle page's step
 import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
@@ -75,8 +76,8 @@ function card(v, shown, stepOf) {
   const counted = v.checks.filter((c) => !c.assumed);
   const readings = counted.map((c) => {
     const known = c.fits.filter((f) => f.ok !== null);
-    return { ...stepOf(c), turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
-  }).filter((r) => r.fits < r.total);
+    return { ...stepOf(c), turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), disputed: c.state === 'disputed', aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
+  }).filter((r) => r.fits < r.total || r.disputed);
   const state = v.exact ? 'known' : !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
   const any = !v.search ? [] : !natures.length ? null : natures.some(bounded) ? natures.map(({ name, share, stats }) => ({ nature: name, share, stats })) : [];
@@ -84,7 +85,7 @@ function card(v, shown, stepOf) {
   // No listed set fits: the items some legal spread still allows, by nothing but their own ladder use.
   if (state === 'none') items = sharesBy(v.candidates.filter((c) => v.search?.items.includes(c.item)), 'item');
   return {
-    species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => r.unsure && !r.aside),
+    species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed),
     items: shown ? [{ name: shown, share: 1, seen: true }] : items.filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false })),
     spreads: sharesBy(v.fitting, 'spread').map(({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; }),
     any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,

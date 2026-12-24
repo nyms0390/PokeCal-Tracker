@@ -298,3 +298,10 @@ test('your Pokémon with unread HP is not taken for one about to faint: Blaze do
   assert.equal(full.length, 1);
   assert.deepEqual(fits([{ type: 'hp', side: 'you', slot: 'left', species: 'Charizard', from: null, to: null, unit: 'hp', cause: 'item', conf: 'sure' }]), full);
 });
+
+test("your own Quick Claw may have made it move first, so that says nothing of the opponent's Speed", () => {
+  const log = [{ type: 'match', profile: 'player-zh', players: {}, yourTeam: '' }, { type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Torkoal', hp: { cur: 177, max: 177 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
+    { type: 'move', side: 'you', slot: 'left', species: 'Torkoal', move: 'Heat Wave', targets: ['opp.left'], conf: 'sure' }, { type: 'move', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Dire Claw', targets: ['you.left'], conf: 'sure' }];
+  const checks = (item) => reviewLog(ctx, log, { teamPaste: `Torkoal @ ${item}\nAbility: Drought\nLevel: 50\nSPs: 32 HP\nQuiet Nature` }).verdicts.flatMap((v) => v.checks.filter((c) => c.kind === 'speed')).length;
+  assert.deepEqual([checks('Charcoal'), checks('Quick Claw')], [1, 0]);
+});

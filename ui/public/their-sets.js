@@ -155,7 +155,7 @@ export function theirSets({ host, sprite, go }) {
 
   function card(c, index) {
     const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
-    const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1;
+    const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
     const picture = sprite(c.species, data.pokemon[c.species], c.side);
     const meta = SAYS[c.state](c, Boolean(data.broadcast));
     const head = el(opens ? 'button' : 'div', { className: 'set-head' }, picture,
@@ -206,7 +206,7 @@ export function theirSets({ host, sprite, go }) {
         el('h4', {}, span('', `${c.readings.filter((r) => !r.aside).length} of ${plural(c.counted, 'reading')} narrowed it`), c.readings.length ? span('', 'sets that fit') : null),
         ...c.readings.map((r) => {
           const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `G${r.gameName} ` : ''}T${r.turn}`),
-            el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.unsure ? span('pill warning', r.aside ? 'HP unsure, not counted' : 'HP reading unsure') : null)),
+            el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.disputed ? span('pill warning', 'disagrees with another reading') : r.unsure ? span('pill warning', r.aside ? 'HP unsure, not counted' : 'HP reading unsure') : r.aside ? span('pill warning', 'not counted') : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: `of ${r.total}` })));
           if (!r.game || r.game === about.game) b.dataset.step = r.step;
           b.addEventListener('click', () => { b.blur(); go(r.step, r.game); });

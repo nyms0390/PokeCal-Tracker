@@ -280,4 +280,8 @@ The owner asked for the review of broadcasts. A broadcast shows neither player's
 - **Page.** The owner found a switch between the players beside the Steps switch confusing and chose one list with both players ("Yes, one list, short rows"): the far side first, a short row for each Pokémon that opens on a click, under a tab named "Sets". Your own games keep their cards.
 - **Without a profile.** A log of one whole game names no profile; it is a broadcast when the near side's HP is in percent.
 - **Electro Ball and Gyro Ball** judge the listed sets only: their power goes by both Speeds in steps or up to a limit, which the ranges can't follow.
+- **Readings that disagree** (review M-20261224-18). When no listed sets explain every reading, a reading that only some of the best explanations hold is marked "disagrees with another reading", on both Pokémon's cards. When no legal spread explains all of them either, those readings limit no range. One that the others outvote is set aside.
+- **When games stop being one match** (same review). After three games, or once a player has won two; and where nobody names a side, its Pokémon must be partly the same. The log's game numbers count a recording's games, not a match's, so they say nothing here.
+- **Choice items.** Two moves without leaving cost a listed Choice set as much as one reading, since either move could be misread; the ranges leave the item out.
+- **Quick Claw, Custap Berry, Quick Draw.** One that may have moved first by these says nothing of its Speed.
 - **Limit.** Without team sheets a long match takes some seconds to work out (31 exact hits: about 11 s), and the app waits meanwhile; with sheets under a second.

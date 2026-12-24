@@ -234,3 +234,44 @@ test("Electro Ball is weighed with both sides' Speed, and narrows no range: its 
   assert.ok(rotom.fitting.some((c) => c.spread === 'Calm:31/0/0/0/23/12' && c.item === 'Choice Scarf'));
   for (const v of review.verdicts) assert.deepEqual([v.search.skipped, v.search.natures[0].stats.spe], [1, [0, 32]]);
 });
+
+test('two readings no sets explain both are named, and narrow no range', () => {
+  // Between listed sets with these natures and items, 20% needs an untrained Incineroar and 45% a trained one.
+  const review = (...amounts) => reviewLog(ctx, [match({ yourTeam: sheet('Incineroar', 'Charcoal', 'Intimidate', 'Adamant'), oppSheet: sheet('Milotic', 'Leftovers', 'Competitive', 'Bold') }),
+    ...amounts.flatMap((n, i) => [turn(i + 1, [['Incineroar']], [['Milotic']]), move('you', 'Incineroar', 'Flare Blitz', ['opp.left']), hp('opp', 'Milotic', 100, 100 - n)])]);
+  assert.deepEqual(hits(review(20)), [['used', true]]);
+  const both = review(20, 45);
+  assert.deepEqual(hits(both), [['disputed', false], ['disputed', false]]);
+  for (const v of both.verdicts) {
+    assert.equal(v.search.skipped, 2);
+    assert.ok(v.search.natures.length && v.search.natures.every((n) => Object.values(n.stats).every(([low, high]) => low === 0 && high === 32)));
+  }
+  const text = formatReview(both);
+  assert.match(text, /No listed sets explain every reading/);
+  assert.equal(text.match(/disagrees with another reading/g).length, 4); // each reading on both Pokémon
+  // A third reading settles it: the odd one out is set aside.
+  assert.deepEqual(hits(review(45, 20, 45)).map(([state]) => state), ['used', 'aside', 'used']);
+});
+
+test('games are one match for three games at most, until a player has won two, and with the same Pokémon where nobody is named', () => {
+  const game = (players, far, winner = null) => [match({ players: { you: null, opp: null, ...players } }), turn(1, [['Sneasler'], ['Incineroar']], far.map((x) => [x])), event({ type: 'end', winner })];
+  const far = ['Milotic', 'Whimsicott'], names = { you: 'Alice', opp: 'Bob' };
+  const matches = (...games) => games.map((_, i) => sameMatch(ctx, games, i).join(''));
+  assert.deepEqual(matches(...Array(4).fill(game(names, far))), ['012', '012', '012', '3']);
+  assert.deepEqual(matches(game(names, far, 'opp'), game(names, far, 'opp'), game(names, far)), ['01', '01', '2']);
+  assert.deepEqual(matches(game({ you: 'Alice' }, far), game({ you: 'Alice' }, far), game({ you: 'Alice' }, ['Garchomp', 'Dragonite'])), ['01', '01', '2']);
+});
+
+test('one that may have moved first by its Quick Claw says nothing of its Speed', () => {
+  const order = (item, slow = 'Torkoal') => of(reviewLog(ctx, [match({ yourTeam: sheet(slow, item, 'Drought', 'Quiet'), oppSheet: sheet('Sneasler', 'White Herb', 'Unburden', 'Jolly') }),
+    turn(1, [[slow]], [['Sneasler']]), move('you', slow, 'Heat Wave', ['opp.left']), move('opp', 'Sneasler', 'Dire Claw', ['you.left'])]), 'opp', 'Sneasler').checks.filter((c) => c.kind === 'speed').map((c) => c.state);
+  assert.deepEqual([order('Charcoal'), order('Quick Claw')], [['aside'], ['used']]);
+});
+
+test("an ability read again does not undo the other side's weather", () => {
+  const drizzle = event({ type: 'reveal', side: 'opp', slot: 'left', species: 'Pelipper', ability: 'Drizzle' });
+  const share = (again) => of(reviewLog(ctx, [match(), turn(1, [['Torkoal'], ['Incineroar']], [['Garchomp'], ['Milotic']]),
+    event({ type: 'switch', side: 'opp', slot: 'left', in: 'Pelipper', out: 'Garchomp' }), drizzle, move('you', 'Torkoal', 'Sunny Day'), ...again,
+    move('you', 'Incineroar', 'Flare Blitz', ['opp.right'], 'right'), hp('opp', 'Milotic', 100, 60)]), 'opp', 'Milotic').fitting.map((c) => [c.id, c.share.toFixed(6)]);
+  assert.deepEqual(share([drizzle]), share([]));
+});

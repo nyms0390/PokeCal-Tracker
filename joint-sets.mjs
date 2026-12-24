@@ -81,8 +81,9 @@ function pairsOf(link, units) {
 }
 
 // Answers { units: [{ fits: [per candidate: true when it is part of a best explanation], chance: [per candidate, sums to 1] }],
-//   links: ['used' | 'aside' (no best explanation holds it: a misread, or a set nobody lists) | 'skipped' (too much to
-//   work out)], pairs: [per link, what it says of each pair alone] }.
+//   links: ['used' | 'aside' (no best explanation holds it: a misread, or a set nobody lists) | 'disputed' (some best
+//   explanations hold it and others another reading instead: nothing says which is wrong) | 'skipped' (too much to work
+//   out)], pairs: [per link, what it says of each pair alone] }.
 export function jointListed(units, links) {
   const pairs = links.map((l) => pairsOf(l, units));
   const own = units.map((u) => u.candidates.map((c, i) => ({ weight: c.weight || 1e-9, cost: (u.rules ?? []).reduce((n, r) => n + (r.ok[i] ? 0 : MISS), 0) })));
@@ -108,12 +109,12 @@ export function jointListed(units, links) {
   const tables = [
     ...classes.map((c, x) => ({ vars: [x], cost: c.map((g) => g.cost), weight: c.map((g) => g.weight) })),
   ];
-  const linkTable = (k, missCost = null) => {
+  const linkTable = (k, missCost = null, holdCost = 0) => {
     const { a, b, unsure } = links[k], n = units[a].candidates.length;
     const cost = [], weight = [];
     for (const gb of classes[b]) for (const ga of classes[a]) {
       const says = pairs[k][ga.members[0] + n * gb.members[0]];
-      cost.push(says ? 0 : missCost ?? (unsure ? MISS / 2 : MISS));
+      cost.push(says ? holdCost : missCost ?? (unsure ? MISS / 2 : MISS));
       weight.push(says === 2 ? CRIT : 1);
     }
     return { vars: [a, b], cost, weight };
@@ -139,8 +140,10 @@ export function jointListed(units, links) {
   if (best > 0) {
     const used = active();
     for (const k of used) {
-      const t = solve(links[k].a, [...tables, ...used.map((j) => linkTable(j, j === k ? 1e6 : null))]);
-      if (!t || Math.min(...t.cost) > best) state[k] = 'aside';
+      // The least cost when this one reading has to hold, and when it must not.
+      const least = (...costs) => { const t = solve(links[k].a, [...tables, ...used.map((j) => (j === k ? linkTable(j, ...costs) : linkTable(j)))]); return t ? Math.min(...t.cost) : Infinity; };
+      if (least(1e6) > best) state[k] = 'aside';
+      else if (least(null, 1e6) === best) state[k] = 'disputed';
     }
   }
   return {
@@ -192,7 +195,7 @@ function readingFor(link, side, self, other, box) {
       if (seen.has(id)) continue;
       seen.add(id);
       const base = size(least);
-      if (base.value === null) return null;
+      if (base.value === null) return { listedOnly: true }; // the engine cannot say
       // Each stat's end that makes the measure smaller, and the one that makes it larger.
       const down = { ...least }, up = { ...least };
       for (const k of matter) {

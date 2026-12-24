@@ -21,7 +21,7 @@ import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
 import { jointListed, jointSearch } from './joint-sets.mjs';
-import { isBroadcast } from './ui/replay-model.mjs';
+import { isBroadcast } from './broadcast.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
 const CONSUMABLE = /berry|herb|seed|sash|gem|booster|balloon/i;
@@ -40,6 +40,9 @@ const STATUS = { brn: 'burn', par: 'paralysis', psn: 'poison', tox: 'toxic', slp
 // Moves that end a screen on the other side, or the terrain; and those whose power goes by the user's own HP.
 const BREAKS_SCREENS = new Set(['brickbreak', 'psychicfangs', 'ragingbull', 'defog']);
 const ENDS_TERRAIN = new Set(['icespinner', 'steelroller', 'defog']);
+// What lets its holder move first now and then, whatever its Speed.
+const JUMPS_AHEAD = new Set(['quickclaw', 'custapberry', 'quickdraw']);
+const jumpsAhead = (state) => JUMPS_AHEAD.has(state.item?.id) || JUMPS_AHEAD.has(state.ability?.id);
 const NEVER_IDLE = new Set(['focussash', 'focusband', 'choicescarf', 'ironball', 'machobrace', 'quickpowder']);
 const POWER_BY_HP = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
 const POWER_BY_SPEED = new Set(['electroball', 'gyroball']); // in steps, or up to a limit
@@ -530,8 +533,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       continue;
     }
     if (e.type === 'reveal' && e.ability) {
+      // An ability known before has done its part when its Pokémon came in; read again, it undoes nothing set since.
+      const before = fieldAbility.get(ref(e.side, e.species));
       fieldAbility.set(ref(e.side, e.species), e.ability);
-      comesIn(e.side, e.species);
+      if (normalizeId(before) !== normalizeId(e.ability)) comesIn(e.side, e.species);
       continue;
     }
     if (joint && e.type === 'move' && !replayed && entryOf(ctx, e.species)) {
@@ -686,9 +691,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const o = ownFor(mine.species);
     const t = oppFor(theirs.species);
     if (!o || !t) return;
-    const mySpeed = finalSpeed(stateFor(board, 'you', mine.species, o.state), f);
+    const myState = stateFor(board, 'you', mine.species, o.state), mySpeed = finalSpeed(myState, f);
     const oppFirst = first.side === 'opp';
-    const measure = (state) => ({ speed: finalSpeed(stateFor(board, 'opp', theirs.species, { ...state, ...formState(t, theirs.species) }), f) });
+    if (!oppFirst && jumpsAhead(myState)) return;
+    // One that may have jumped ahead is as fast as it has to be.
+    const measure = (state) => { const s = stateFor(board, 'opp', theirs.species, { ...state, ...formState(t, theirs.species) }); return { speed: oppFirst && jumpsAhead(s) ? mySpeed : finalSpeed(s, f) }; };
     const judge = ({ speed }) => speed === mySpeed || (speed > mySpeed) !== trickRoom === oppFirst;
     const fits = t.candidates.map((c) => {
       const { speed } = measure(c.state);
@@ -795,7 +802,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const a = unitFor(first.side, first.species), b = unitFor(second.side, second.species);
     if (!a || !b) return;
     const [nowA, nowB] = [nowOf(a, first.species, board), nowOf(b, second.species, board)];
-    const speed = (now, state) => finalSpeed(now(state), f);
+    // One that may have jumped ahead is as fast as it has to be.
+    const speed = (now, state) => { const s = now(state); return now === nowA && jumpsAhead(s) ? (trickRoom ? -1e6 : 1e6) : finalSpeed(s, f); };
     // The item, if it changes the Speed.
     const speedItem = (now, state) => (speed(now, state) === speed(now, { ...state, item: null }) ? '' : state.item?.id ?? '');
     // The first is the faster one, or the slower one in Trick Room; a tie goes either way.
@@ -964,7 +972,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const given = all.map(asUnit);
     const asked = links.map((l) => ({ ...l, a: all.indexOf(l.a), b: all.indexOf(l.b) }));
     const listedSets = jointListed(given, asked);
-    // An unsure reading limits no stat, and neither does one no legal spread explains on its own.
+    // An unsure reading limits no stat. When the sure ones leave some Pokémon no legal spread, neither does one that no
+    // legal spread explains on its own, nor one the listed sets set aside or dispute; then whatever still touches it.
     const sure = asked.filter((l) => !l.unsure);
     const holds = (boxesNow) => boxesNow.every((box) => box.natures.length);
     let possible = sure;
@@ -972,6 +981,17 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!holds(boxes)) {
       possible = sure.filter((l) => holds(jointSearch(given, [l], { rounds: 1 })));
       boxes = jointSearch(given, possible);
+      if (!holds(boxes)) {
+        possible = possible.filter((l) => listedSets.links[asked.indexOf(l)] === 'used');
+        boxes = jointSearch(given, possible);
+      }
+      while (!holds(boxes)) {
+        const [was, none] = [possible.length, boxes.map((box) => !box.natures.length)];
+        possible = possible.filter((l) => !none[l.a] && !none[l.b]);
+        if (possible.length === was) break;
+        boxes = jointSearch(given, possible);
+      }
+      boxes = boxes.map((box, x) => ({ ...box, skipped: box.skipped + sure.filter((l) => (l.a === x || l.b === x) && !possible.includes(l)).length }));
     }
     links.forEach((l, k) => {
       l.check.state = listedSets.links[k];
@@ -1057,13 +1077,14 @@ function linkText(review, c) {
     : c.kind === 'speed' ? `${who(d.first)} (${d.moves[0]}) moved before ${who(d.second)} (${d.moves[1]})${d.trickRoom ? ' in Trick Room' : ''}`
     : `${who(d.by)}: ${d.move} did ${d.amount}% to ${who(d.to)} (${d.from}%→${d.left}%${d.ko ? ', KO' : ''}${d.crit ? ', crit' : ''})`;
   const why = c.unsure ? ' (HP reading unsure)' : '';
-  return `${turn}: ${text}${why}${{ aside: ', set aside: it goes with no listed sets the other readings allow', skipped: ', not used: too much to work out' }[c.state] ?? ''}`;
+  return `${turn}: ${text}${why}${{ aside: ', set aside: it goes with no listed sets the other readings allow', disputed: ', disagrees with another reading: no listed sets explain both', skipped: ', not used: too much to work out' }[c.state] ?? ''}`;
 }
 
 function formatBroadcast(review) {
   const lines = [`# Match review: ${sideName(review, 'you')} and ${sideName(review, 'opp')}`, ''];
   if (review.games) lines.push(`Games ${review.games.join(', ')} of one match, read together: the sets stay the same.`, '');
-  lines.push('Neither player\'s stat points are shown, so both sides are worked out together. % is the chance of a listed set, by ladder use, among those that explain every reading.', '');
+  lines.push('Neither player\'s stat points are shown, so both sides are worked out together. % is the chance of a listed set, by ladder use, among those that explain the most readings.', '');
+  if (review.verdicts.some((v) => v.checks.some((c) => ['aside', 'disputed'].includes(c.state)))) lines.push('No listed sets explain every reading: one may be misread, or a set is not a listed one. The readings it is about are marked below.', '');
   for (const side of ['you', 'opp']) {
     lines.push(`## Sets of ${sideName(review, side)}`, '');
     const mine = review.verdicts.filter((v) => v.side === side);
@@ -1183,27 +1204,33 @@ export function sameMatch(ctx, games, index) {
       if (e.type === 'turn') for (const side of ['you', 'opp']) for (const x of Object.values(e.active?.[side] ?? {})) add(side, x?.species);
       else if (used[e.side]) for (const name of [e.species, e.in, e.out]) add(e.side, name);
     }
-    return { match, used, broadcast: isBroadcast(match, g) };
+    return { match, used, winner: g.find((e) => e.type === 'end')?.winner, broadcast: isBroadcast(match, g) };
   });
+  // A best-of-three is over once a player has won two games. The log numbers a recording's games, not a match's.
+  const over = (all) => all.length === 3 || ['you', 'opp'].some((side) => all.filter((g) => g.winner === side).length === 2);
   const joins = (all, next) => {
+    if (over(all)) return false;
     let evidence = false;
     for (const side of ['you', 'opp']) {
       if (new Set([...all, next].flatMap((g) => [...g.used[side]])).size > 6) return false;
       const sheet = side === 'you' ? 'yourTeam' : 'oppSheet';
+      let named = false;
       for (const of of [(g) => g.match.players?.[side], (g) => g.match[sheet]]) {
         const known = all.map(of).filter(Boolean), it = of(next);
         if (!it || !known.length) continue;
         if (known.some((x) => x !== it)) return false;
-        evidence = true;
+        evidence = named = true;
       }
+      // Nobody says who plays this side: the same player brings some of the same Pokémon again.
+      if (!named && [...next.used[side]].filter((x) => all.some((g) => g.used[side].has(x))).length < 2) return false;
     }
     return evidence;
   };
-  let [from, to] = [index, index];
-  if (!info[index]?.broadcast) return [index];
-  const now = () => info.slice(from, to + 1);
-  while (from > 0 && info[from - 1].broadcast && joins(now(), info[from - 1])) from--;
-  while (to < info.length - 1 && info[to + 1].broadcast && joins(now(), info[to + 1])) to++;
+  // From the first game on, so that each game of a match answers the same games.
+  let from = 0;
+  for (let i = 1; i <= index; i++) if (!info[i].broadcast || !info[i - 1].broadcast || !joins(info.slice(from, i), info[i])) from = i;
+  let to = index;
+  while (to < info.length - 1 && info[to].broadcast && info[to + 1].broadcast && joins(info.slice(from, to + 1), info[to + 1])) to++;
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 
