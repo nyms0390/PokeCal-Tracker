@@ -21,6 +21,7 @@ const select = (options, value, labels = {}, blank) => {
   return s;
 };
 const text = (value, list) => { const i = el('input', { type: 'text', value: value ?? '', autocomplete: 'off' }); if (list) i.setAttribute('list', list); return i; };
+const nameBox = (kind, value) => { const i = text(value && nameOf(kind, value), kind === 'pokemon' ? 'pokemon-names' : null); i.dataset.names = kind; return i; };
 const number = (value) => el('input', { type: 'number', value: value ?? '', step: 'any', inputMode: 'decimal' });
 const numberOf = (input) => (input.value.trim() === '' ? null : Number(input.value));
 
@@ -49,7 +50,7 @@ function control(field, event, state) {
     case 'species': case 'text': {
       // Shown and typed in the page's language, saved in English like the rest of the log; an English name works too.
       const kind = field.kind === 'species' ? 'pokemon' : NAME_KIND[field.key];
-      const i = text(value && nameOf(kind, value), field.kind === 'species' ? 'pokemon-names' : null);
+      const i = nameBox(kind, value);
       return { node: labelled(field.label, i), read: () => englishOf(kind, i.value) };
     }
     case 'number': {
@@ -80,7 +81,7 @@ function control(field, event, state) {
     case 'lineup': {
       const rows = SIDES.flatMap((side) => SLOTS.map((slot) => {
         const mon = value?.[side]?.[slot];
-        const name = text(mon?.species && nameOf('pokemon', mon.species), 'pokemon-names'), hp = text(hpToText(mon?.hp)), status = select(STATUSES, mon?.status, STATUS_LABEL, 'No status');
+        const name = nameBox('pokemon', mon?.species), hp = text(hpToText(mon?.hp)), status = select(STATUSES, mon?.status, STATUS_LABEL, 'No status');
         const mega = el('input', { type: 'checkbox', checked: !!mon?.mega });
         hp.placeholder = t('82% or 120/202');
         return { side, slot, name, hp, status, mega, node: el('div', { className: 'lineup-row' }, el('span', { className: 'lineup-head' }, el('span', { className: 'meta', textContent: label(PLACE[`${side}.${slot}`]) }), el('label', { className: 'check' }, mega, el('span', { textContent: label('Mega') }))), labelled('Pokémon', name, 'field quiet'), labelled('HP', hp, 'field quiet'), labelled('Status', status, 'field quiet')) };
@@ -100,13 +101,21 @@ function control(field, event, state) {
 
 // The form for one type of step. read() gives every field; changed() only those that differ from how the form
 // opened, so saving never rewrites a value the person did not touch.
-// `was`: the { values, opened } of the same form in the other language, to go on with.
+// `was`: what draft() gave of the same form in the other language, to go on with: each box as it was filled in, also what
+// can't be saved yet, with only the names in the language of the page now.
 function form(type, event, state, was) {
-  const controls = FIELDS[type].map((field) => ({ field, ...control(field, { ...event, ...was?.values }, state) }));
+  const controls = FIELDS[type].map((field) => ({ field, ...control(field, event, state) }));
   const read = () => Object.fromEntries(controls.map((c) => [c.field.key, c.read()]));
   const opened = was?.opened ?? read();
   const changed = () => Object.fromEntries(Object.entries(read()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(opened[k])));
-  return { node: el('div', { className: 'editor-grid' }, ...controls.map((c) => c.node)), read, changed, draft: () => ({ values: read(), opened }) };
+  const node = el('div', { className: 'editor-grid' }, ...controls.map((c) => c.node));
+  const boxes = [...node.querySelectorAll('input, select')];
+  was?.boxes.forEach((v, n) => {
+    const b = boxes[n];
+    if (b.type === 'checkbox') b.checked = v; else b.value = b.dataset.names ? nameOf(b.dataset.names, v) : v;
+  });
+  const draft = () => ({ opened, boxes: boxes.map((b) => (b.type === 'checkbox' ? b.checked : b.dataset.names ? englishOf(b.dataset.names, b.value) : b.value)) });
+  return { node, read, changed, draft };
 }
 
 // The field of a replay step in the shape a choose screen has in the log.
@@ -133,6 +142,12 @@ function blank(type, event, state) {
   return base;
 }
 
+// A name still in Chinese, which the log can't hold: englishOf (ui/i18n.mjs) did not know it.
+const chineseIn = (fields = {}) => [
+  ...['species', 'move', 'item', 'ability', 'in', 'out', 'form'].map((k) => fields[k]),
+  ...Object.values(fields.active ?? {}).flatMap((side) => Object.values(side).map((mon) => mon.species)),
+].find((name) => /[\u3400-\u9fff]/.test(name ?? ''));
+
 // editor({ step, index, canJoin, send, close, draft }) -> the card.
 //   draft  what card.draft() gave: the card opens as it was left
 //   step   the replay step being corrected (its event and the field after it)
@@ -144,11 +159,15 @@ export function editor({ step, index, canJoin, send, close, draft = null }) {
   const card = el('div', { className: 'editor' });
   const problem = el('p', { className: 'status-line', hidden: true });
   problem.setAttribute('role', 'alert');
+  let refused = null; // why the last try was not saved, in English
+  const refuse = (why) => { refused = why; problem.textContent = why ? told(why) : ''; problem.hidden = !why; };
   const run = async (edit) => {
-    problem.hidden = true;
+    const unknown = chineseIn(edit.fields ?? edit.event);
+    refuse(unknown ? `No English name is known for ${unknown}. Pick it from the list, or type it in English.` : null);
+    if (unknown) return;
     for (const b of card.querySelectorAll('button')) b.disabled = true;
     try { await send({ ...edit, index }); } catch (e) {
-      problem.textContent = told(e.message); problem.hidden = false;
+      refuse(e.message);
       for (const b of card.querySelectorAll('button')) b.disabled = false;
     }
   };
@@ -157,7 +176,7 @@ export function editor({ step, index, canJoin, send, close, draft = null }) {
 
   function showChange(was) {
     const f = form(event.type, event, step.state, was);
-    card.draft = f.draft;
+    card.draft = () => ({ ...f.draft(), refused });
     card.replaceChildren(
       el('h4', { textContent: `${clock(event.t) || t('No time')} · ${label(STEP_NAME[event.type] ?? event.type)}` }),
       f.node, problem,
@@ -178,7 +197,7 @@ export function editor({ step, index, canJoin, send, close, draft = null }) {
     const draw = (was) => { f = form(kind.value, blank(kind.value, event, step.state), step.state, was); holder.replaceChildren(f.node); };
     kind.addEventListener('change', () => draw());
     draw(was);
-    card.draft = () => ({ ...f.draft(), adding: kind.value });
+    card.draft = () => ({ ...f.draft(), adding: kind.value, refused });
     card.replaceChildren(
       el('h4', { textContent: t('New step after {time}', { time: clock(event.t) || t('this one') }) }),
       labelled('Kind of step', kind), holder, problem,
@@ -188,5 +207,6 @@ export function editor({ step, index, canJoin, send, close, draft = null }) {
   }
 
   if (draft?.adding) showAdd(draft); else showChange(draft);
+  refuse(draft?.refused ?? null);
   return card;
 }

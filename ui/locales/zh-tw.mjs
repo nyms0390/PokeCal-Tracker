@@ -117,7 +117,7 @@ export const MESSAGES = {
 // stands in it, which is then translated too: see `words` in ui/i18n.mjs.
 export const TOLD = {
   'The tracker app answered {n}.': '對戰紀錄程式回應了 {n}。', 'Something went wrong in the tracker app; the terminal has the details.': '對戰紀錄程式發生錯誤，詳情請看終端機。',
-  'The Battle page could not be opened ({n}).': '無法開啟對戰頁面（{n}）。', 'The window could not be shared: {why}': '無法分享視窗：{why}',
+  'The Battle page could not be opened ({n}).': '無法開啟對戰頁面（{n}）。', 'The window could not be shared: {why:any}': '無法分享視窗：{why}',
   'Whole screen {n:number}': '整個螢幕 {n}',
 
   // imports
@@ -125,20 +125,20 @@ export const TOLD = {
   'This is neither a turn log nor an OCR file: its lines have no "type" and no "regions".': '這不是回合紀錄，也不是 OCR 檔：內容沒有「type」也沒有「regions」。',
   'This file has no "match" or "turn" lines, so there is nothing to replay.': '這個檔案沒有「match」或「turn」的內容，沒有可重播的對戰。',
   'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
-  'No file at {path}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
-  'The upload stopped: {why}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
+  'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
+  'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
   'This video is larger than the limit for a dropped file ({size}). Paste its path instead: a video read by path is not copied.': '這部影片超過拖放檔案的大小上限（{size}）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
   'This part of the video is larger than the limit for a dropped video ({size}). Choose a shorter From–To.': '這段影片超過拖放影片的大小上限（{size}）。請縮短開始到結束的範圍。',
-  'The download stopped making progress for {n:number} s, so it was stopped. Try again.': '下載有 {n} 秒沒有進展，已經停止。請再試一次。', 'yt-dlp downloaded nothing.': 'yt-dlp 沒有下載到任何內容。', 'A live stream can be read once it has ended.': '直播要結束後才能讀取。', 'yt-dlp could not start: {why}': '無法啟動 yt-dlp：{why}', 'yt-dlp stopped with code {code}.': 'yt-dlp 已停止，代碼 {code}。',
+  'The download stopped making progress for {n:number} s, so it was stopped. Try again.': '下載有 {n} 秒沒有進展，已經停止。請再試一次。', 'yt-dlp downloaded nothing.': 'yt-dlp 沒有下載到任何內容。', 'A live stream can be read once it has ended.': '直播要結束後才能讀取。', 'yt-dlp could not start: {why:any}': '無法啟動 yt-dlp：{why}', 'yt-dlp stopped with code {code}.': 'yt-dlp 已停止，代碼 {code}。',
   'yt-dlp is not installed. Install it ({how}) and try again.': '尚未安裝 yt-dlp。請安裝（{how}）後再試一次。',
   'The parser could not read this OCR file: {why:told}': '無法解析這個 OCR 檔：{why}', 'it stopped with code {code}.': '程式已停止，代碼 {code}。',
   'The reader stopped with code {code}.': '讀取程式已停止，代碼 {code}。', 'The live reader stopped with code {code}.': '即時讀取程式已停止，代碼 {code}。', 'The terminal running the app shows its last output.': '執行程式的終端機會顯示它最後的輸出。',
   'The package {name} is not installed. Run "npm install" in the tracker\'s folder, then start the app again.': '尚未安裝套件 {name}。請在對戰紀錄的資料夾執行「npm install」，再重新啟動程式。',
 
   // live captures
-  'ffmpeg is not installed, or not on the PATH. The README says how to install it.': '尚未安裝 ffmpeg，或它不在 PATH 中。安裝方式請看 README。', 'The capture devices could not be listed: {why}': '無法列出擷取裝置：{why}',
+  'ffmpeg is not installed, or not on the PATH. The README says how to install it.': '尚未安裝 ffmpeg，或它不在 PATH 中。安裝方式請看 README。', 'The capture devices could not be listed: {why:any}': '無法列出擷取裝置：{why}',
   'That source is not connected any more. Pick another one.': '這個來源已經中斷連接。請選擇其他來源。', 'Pick what to capture first.': '請先選擇要擷取的來源。', 'A live capture is already running. Stop it before starting another.': '已有即時擷取正在進行。請先停止它再開始新的擷取。',
-  'This live capture is not running any more.': '這個即時擷取已經結束。', 'The picture could not be looked at: {why}': '無法檢查畫面：{why}',
+  'This live capture is not running any more.': '這個即時擷取已經結束。', 'The picture could not be looked at: {why:any}': '無法檢查畫面：{why}',
   'This capture has turns read as {now:screen}, so it goes on as that. To read {next:screen}, stop the capture and start a new one.': '這次擷取已有以「{now}」讀取的回合，所以會繼續以此讀取。若要讀取「{next}」，請停止擷取並重新開始。',
   'no picture came from the shared window for {n:number} minutes': '分享的視窗有 {n} 分鐘沒有畫面', 'Stopped before any battle text was read.': '在讀到對戰文字前就停止了。', 'Stopped before the capture showed a picture.': '在擷取到畫面前就停止了。', 'Stopped before it finished.': '在完成前就停止了。',
 
@@ -149,6 +149,7 @@ export const TOLD = {
   'If the video shows another screen or language, read it again as {screens:screens}.': '如果影片是其他畫面或語言，請改以{screens}重新讀取。', 'If the capture shows another screen or language, start it again as {screens:screens}.': '如果擷取的是其他畫面或語言，請改以{screens}重新開始。',
 
   // corrections
+  'No English name is known for {name}. Pick it from the list, or type it in English.': '找不到「{name}」的英文名稱。請從清單選擇，或輸入英文名稱。',
   'This turn log is not finished yet.': '這份回合紀錄尚未完成。', 'This turn log has changed since the page loaded it. Reload the page and try again.': '頁面載入後，這份回合紀錄已有變更。請重新載入頁面再試一次。', 'This turn log has no corrections to undo.': '這份回合紀錄沒有可復原的修正。',
   '{field:label}: needs a number.': '{field}：需要數字。', '{field:label}: needs a whole number.': '{field}：需要整數。', '{field:label}: needs a number from {min:number} to {max:number}.': '{field}：需要 {min} 到 {max} 之間的數字。', '{field:label}: needs a number of {min:number} or more.': '{field}：需要 {min} 以上的數字。',
   '{field:label}: HP needs a percentage from 0 to 100, or current and maximum points.': '{field}：HP 需要 0 到 100 的百分比，或目前與最大的點數。', '{field:label}: is either on or off.': '{field}：只能是開或關。', '{field:label}: cannot be empty.': '{field}：不能空白。',
@@ -171,5 +172,5 @@ export const TOLD = {
   'Took {n:number}% from {move:move} of your {name:pokemon}': '受到我方{name}的{move}，損失 {n}%', 'Took {n:number}% from {move:move} of your {name:pokemon} (critical hit)': '受到我方{name}的{move}，損失 {n}%（擊中要害）', 'Took {n:number}% from {move:move}': '受到{move}，損失 {n}%', 'Took {n:number}% from {move:move} (critical hit)': '受到{move}，損失 {n}%（擊中要害）',
 
   // what the parser notes for a step no message told (parse.mjs)
-  'not on the next choose screen; {line}': '不在下一個選擇畫面上；{line}', 'choose-screen diff': '由選擇畫面的差異推得', 'choose-screen diff after {move:move}': '由{move}之後選擇畫面的差異推得', 'no result line after {move:move}': '{move}之後沒有讀到結果訊息', 'HP plate after {move:move}': '讀自{move}之後的 HP 欄', 'HP plate': '讀自 HP 欄',
+  'not on the next choose screen; {line:any}': '不在下一個選擇畫面上；{line}', 'choose-screen diff': '由選擇畫面的差異推得', 'choose-screen diff after {move:move}': '由{move}之後選擇畫面的差異推得', 'no result line after {move:move}': '{move}之後沒有讀到結果訊息', 'HP plate after {move:move}': '讀自{move}之後的 HP 欄', 'HP plate': '讀自 HP 欄',
 };

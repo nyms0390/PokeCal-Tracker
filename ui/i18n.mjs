@@ -42,13 +42,19 @@ export const listOf = (words) => words.join(locale === 'en' ? ', ' : '、');
 export function useNames(all) {
   names = all;
   english = Object.fromEntries(Object.entries(all).map(([kind, of]) => [kind, Object.fromEntries(Object.entries(of).map(([en, zh]) => [zh, en]))]));
+  // A Mega is 噴火龍（超級X） in PokéCal and 超級噴火龍X in the game: both can be typed.
+  for (const [en, zh] of Object.entries(all.pokemon ?? {})) {
+    const [, base, letter] = /^(.+)（超級([XYZ]?)）$/.exec(zh) ?? [];
+    if (base) english.pokemon[`超級${base}${letter}`] ??= en;
+  }
 }
 export const nameOf = (kind, name) => (locale === 'en' ? name : names[kind]?.[name] ?? name);
 export const englishOf = (kind, typed) => english[kind]?.[typed.trim()] ?? typed;
 export const allNames = (kind) => Object.values(names[kind] ?? {});
 
 // The server's sentences come with their values filled in, so each is matched against the English it was made from.
-// What stands in a place may need words of its own: {species:pokemon}, {why:told}. Without a kind it stays as it is.
+// What stands in a place may need words of its own: {species:pokemon}, {why:told}. {why:any} stays as it is, however long;
+// without a kind it stays too, but ends where its sentence does.
 const words = {
   pokemon: (v) => nameOf('pokemon', v), move: (v) => nameOf('move', v),
   moves: (v) => listOf(v.split(' and ').map((m) => nameOf('move', m))),
@@ -64,7 +70,7 @@ function compile() {
       const [, name, kind] = /^\{(\w+)(?::(\w+))?\}$/.exec(part) ?? [];
       if (!name) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       kinds.push([name, kind]);
-      return kind === 'number' ? '([\\d.]+)' : '([^]+?)';
+      return kind === 'number' ? '([\\d.]+)' : kind ? '([^]+?)' : '((?:(?![.?] [A-Z])[^])+?)';
     }).join('');
     return { re: new RegExp(`^${source}$`), kinds, text };
   });

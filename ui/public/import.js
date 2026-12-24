@@ -8,7 +8,9 @@ import { areaEditor, guessArea } from './game-area.js';
 import { screenPicker } from './screen-picker.js';
 import { nearestRatio, screenText } from './screens.mjs';
 
-const day = (iso) => new Date(iso).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
+// In the page's language, and in the browser's own form of it (en-GB: 24 Dec).
+const dateLocale = () => navigator.languages.find((l) => l.startsWith(getLocale())) ?? getLocale();
+const day = (iso) => new Date(iso).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' });
 const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : t('end')}` : '');
 const sourceText = (s) => (s?.kind === 'video' ? s.name : s?.kind === 'ocr' ? t('OCR file {name}', { name: s.name }) : s?.kind === 'live' ? t('Live capture, {name}', { name: told(s.name) }) : s?.kind === 'youtube' ? `YouTube${span(s)}` : s?.name ?? '');
 

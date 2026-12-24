@@ -44,6 +44,9 @@ test('names are shown in Chinese and saved in English', () => {
   assert.equal(nameOf('pokemon', 'Nobody'), 'Nobody');
   assert.equal(englishOf('move', ' 守住 '), 'Protect');
   assert.equal(englishOf('move', 'Protect'), 'Protect');
+  // The game's own form of a Mega's name.
+  assert.equal(englishOf('pokemon', '超級具甲武者'), 'Golisopod-Mega');
+  assert.equal(englishOf('pokemon', '超級噴火龍X'), 'Charizard-Mega-X');
 });
 
 test('no two names of a kind share a Chinese name, so a correction typed in Chinese is saved as the right one', () => {
@@ -131,6 +134,9 @@ test('a sentence of the server is translated with what it holds', () => {
   setLocale('zh-TW');
   assert.equal(told(hint), '讀到了文字，但沒有找到選擇招式的畫面。依你的選擇以「16:9 (Switch)、賽事轉播、英文」讀取。如果影片是其他畫面或語言，請改以1.44:1 (iPad)、玩家畫面、繁體中文，或16:9 (Switch)、玩家畫面、繁體中文重新讀取。');
   assert.equal(told('The parser could not read this OCR file: it stopped with code 3.'), '無法解析這個 OCR 檔：程式已停止，代碼 3。');
+  assert.equal(told('The reader stopped with code null. The terminal running the app shows its last output.'), '讀取程式已停止，代碼 null。執行程式的終端機會顯示它最後的輸出。');
+  assert.equal(told('Moved before your Mr. Mime'), '比我方魔牆人偶先行動');
+  assert.equal(told('The upload stopped: socket hang up. Try later'), '上傳中斷：socket hang up. Try later');
   assert.equal(told('From: needs a number from 0 to 100.'), '變化前：需要 0 到 100 之間的數字。');
   assert.equal(told('Took 45% from First Impression of your Golisopod-Mega (critical hit)'), '受到我方具甲武者（超級）的迎頭一擊，損失 45%（擊中要害）');
   // What another program said, and the game's own messages, stay as they are.

@@ -8,7 +8,7 @@ const stored = () => { try { return localStorage.getItem(STORED); } catch { retu
 
 // The Chinese names of Pokémon, moves and so on, asked for once. Without them names stay English.
 let named = false;
-async function knowNames() {
+export async function knowNames() {
   if (named) return;
   try {
     const res = await fetch('/api/names');
@@ -30,10 +30,12 @@ export function translatePage() {
   for (const s of document.querySelectorAll('[data-language]')) { s.value = getLocale(); s.onchange = () => choose(s.value); }
 }
 
+let chosen; // the latest choice: one made while the names are still coming wins
 async function choose(locale) {
+  chosen = locale;
   try { localStorage.setItem(STORED, locale); } catch { /* storage is off: the choice lasts as long as the page */ }
   if (locale !== 'en') await knowNames();
-  setLocale(locale);
+  if (chosen === locale) setLocale(locale);
 }
 
 onLocaleChange(translatePage);

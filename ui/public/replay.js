@@ -3,7 +3,7 @@ import { buildReplay, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';
-import { translatePage } from './language.js';
+import { knowNames, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, told } from './i18n.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
@@ -258,6 +258,7 @@ window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at]
 // Names to suggest while typing a Pokémon: the English ones are asked for once, the Chinese ones the page has.
 let suggested = [];
 async function suggestNames() {
+  knowNames(); // a name can be typed in Chinese on the English page too
   if (!suggested.length) suggested = await api('/api/pokemon-names').catch(() => []);
   const list = getLocale() === 'en' ? suggested : allNames('pokemon');
   $('#pokemon-names').replaceChildren(...(list.length ? list : suggested).map((value) => el('option', { value })));
