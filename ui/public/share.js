@@ -9,10 +9,15 @@ const JPEG_QUALITY = 0.92;
 export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
 
 let stream = null, video = null, ratio = null, fitTo = null, area = null, canvas = null, screenAspect = null, sendingTo = null, ticker = null, sending = false, lostAt = 0;
+let shareName = null, readerUp = false, menuOpen = false; // menuOpen: the last look saw your own team menu
 let located = null, wanted = null, looking = false, lookedAt = 0, lookTimer = null, lastGuess = null, failed = false;
 const listeners = new Set();
 const changed = () => { for (const f of listeners) f(); };
 
+// Names this share for the app, which keeps the teams it saw in it for the capture that follows.
+export const shareId = () => shareName;
+// Whether the capture's reader reads its pictures yet. Until then only a look sees a team the window shows.
+export function readerReads(on) { readerUp = on; }
 // Whether pictures are coming in. It turns false when the person ends the share from the browser's own bar.
 export const sharing = () => !!stream;
 export const onShareChange = (f) => { listeners.add(f); };
@@ -54,7 +59,9 @@ export function remember(profile, picked = false) {
 // be read at the places a screen draws its HP and names. Until a battle shows nothing can be read, and the answer is
 // the likeliest rectangle by the picture's lines. What was read replaces a box or a screen that does not read, however
 // it was set; a box that reads stays.
-const LOOK_MS = { setup: 1000, unsure: 2000, sure: 5000, failed: 15000 }; // how often: before the capture, while nothing was read, after; when the app could not look
+// How often: your team menu is open and no reader reads it (its two tabs can be up for a second or two each); until the
+// game was read and a reader reads it; after; when the app could not look.
+const LOOK_MS = { menu: 0, unsure: 1000, sure: 5000, failed: 15000 };
 const LOOK_WIDTH = 2560; // the widest picture sent
 const SAME = 0.004; // areas this close are one: a line a pixel off is no reason to move the box
 let lookCanvas = null;
@@ -78,13 +85,13 @@ async function look() {
     lookCanvas.getContext('2d').drawImage(v, 0, 0, w, h);
     const jpeg = await new Promise((res) => lookCanvas.toBlob(res, 'image/jpeg', JPEG_QUALITY));
     const was = area;
-    const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}), ...(sendingTo ? { log: sendingTo } : {}) });
+    const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}), ...(sendingTo ? { log: sendingTo } : {}), share: shareName });
     const res = await fetch(`/api/locate?${query}`, { method: 'POST', body: jpeg });
     if (stream !== mine || area !== was) return; // the share or the box changed meanwhile: look again
     if (!res.ok) { cannotLook(); return; }
     const answer = await res.json();
     if (answer.skipped) return;
-    failed = false;
+    failed = false; menuOpen = !!answer.found?.menu;
     if (answer.found) {
       const moved = !sameArea(area, answer.found.area), other = !located?.sure || located.profile !== answer.found.profile;
       located = { sure: true, profile: answer.found.profile, times: other ? 1 : located.times + 1 };
@@ -93,7 +100,8 @@ async function look() {
         // The box of a running capture is the one the next capture of this window starts from.
         if (sendingTo && wanted === answer.found.profile) remember(wanted);
       }
-      if (moved || other) changed();
+      // The second look in a row is what the page goes over to another screen on: it is told at once, before the menu closes.
+      if (moved || other || (located.times === 2 && located.profile !== wanted)) changed();
     } else if (!located?.sure) {
       // A guess is taken when two looks in a row give it, and never over a box set by hand (fitTo is null then).
       const g = answer.guess, twice = !!g && sameArea(g.area, lastGuess?.area) && g.ratio === lastGuess?.ratio;
@@ -115,7 +123,9 @@ function cannotLook() {
 // are slowed down): looks when it is time.
 function lookIfDue() {
   if (!stream) return;
-  if (Date.now() - lookedAt >= (failed ? LOOK_MS.failed : located?.sure ? LOOK_MS.sure : sendingTo ? LOOK_MS.unsure : LOOK_MS.setup)) look();
+  const reads = readerUp && located?.sure && located.profile === wanted; // a reader of another screen does not see the menu
+  const every = failed ? LOOK_MS.failed : reads ? LOOK_MS.sure : menuOpen ? LOOK_MS.menu : LOOK_MS.unsure;
+  if (Date.now() - lookedAt >= every) look();
 }
 
 function drop() {
@@ -146,7 +156,7 @@ export async function pick() {
   });
   await v.play();
   drop();
-  stream = next; video = v;
+  stream = next; video = v; shareName = crypto.randomUUID(); menuOpen = false;
   located = lastGuess = null; failed = false; lookedAt = 0;
   lookTimer ??= setInterval(lookIfDue, 250);
   const mine = next;
@@ -180,7 +190,7 @@ async function send() {
 // slows a hidden page's own timers to one a second or less, but not a worker's, and this page is hidden behind the
 // game most of the time.
 export function feed(id, aspect) {
-  sendingTo = id; screenAspect = aspect; canvas = null;
+  sendingTo = id; screenAspect = aspect; canvas = null; readerUp = false;
   if (!ticker) {
     const script = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${PICTURE_MS})`], { type: 'text/javascript' }));
     ticker = new Worker(script);
@@ -191,7 +201,7 @@ export function feed(id, aspect) {
 }
 
 export function endShare() {
-  sendingTo = null; canvas = null; area = fitTo = null;
+  sendingTo = null; canvas = null; area = fitTo = null; readerUp = false;
   ticker?.terminate(); ticker = null;
   clearInterval(lookTimer); lookTimer = null; located = lastGuess = null;
   drop(); video = null;

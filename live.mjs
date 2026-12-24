@@ -39,6 +39,7 @@ const tick = setInterval(() => { const now = (Date.now() - t0) / 1000 * k;
   if (i >= rows.length) { clearInterval(tick); setTimeout(() => { console.error('replay: not stopped 30 s after the last line'); process.exit(2); }, 30000); } }, 50);`;
 const speed = rest.includes('--speed') ? +rest[rest.indexOf('--speed') + 1] : 10;
 const ocrPath = `${out}/ocr.jsonl`, logPath = `${out}/turn-log.jsonl`;
+const teamsPath = `${out}/teams-seen.jsonl`; // teams the app saw while no reader was reading (ui/sessions.mjs)
 const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--device') ? rest[rest.indexOf('--device') + 1] : rest.includes('--screen') ? 'screen' : rest.includes('--display') ? 'display' : 'window';
 
 mkdirSync(out, { recursive: true });
@@ -102,7 +103,7 @@ function replace(from, to) {
 // The log is written beside turn-log.jsonl and moved over it, so whoever reads it meanwhile never sees half of one.
 async function parse() {
   const next = `${out}/turn-log.next.jsonl`;
-  const failed = await new Promise((res) => execFile(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`], { maxBuffer: Infinity }, res));
+  const failed = await new Promise((res) => execFile(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`, ...(existsSync(teamsPath) ? ['--teams', teamsPath] : [])], { maxBuffer: Infinity }, res));
   if (failed || !existsSync(next)) return [];
   replace(next, logPath);
   replace(`${out}/turn-log.next.sentences.txt`, `${out}/turn-log.sentences.txt`);

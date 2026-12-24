@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allProfiles } from '../reader/gates.mjs';
-import { areaToBox, boxToArea, byLikelihood, candidates, jpegSize, locate, profileByReading, reads } from '../reader/locate.mjs';
+import { areaToBox, boxToArea, byLikelihood, candidates, jpegSize, locate, profileByReading, reads, teamIn } from '../reader/locate.mjs';
+import { SHEET } from '../reader/sheet.mjs';
 import { TEAM_SCREEN } from '../reader/team-screen.mjs';
 import { createLocator } from '../ui/locator.mjs';
 import { createApp } from '../ui/server.mjs';
@@ -167,6 +168,35 @@ test('an iPad menu with lines inside its cards is the iPad, whichever of its box
       assert.ok(off(found.box, box) < 0.005, `${width}, ${also}: ${found.box} for ${box}`);
     }
   }
+});
+
+// The iPad's list of teams, with its pop-up open, has the tabs' and cards' colours at their places in a box that is off:
+// it was taken for the menu, and the box moved there just before the menu opened.
+test('the menu\'s colours without its cards are not the menu', async () => {
+  const { f, box } = browserWindow(1200, 80, 16 / 9), k = box[2] / 1280;
+  const patch = ([x, y, w, h], colour) => paint(f, [box[0] + x * k, box[1] + y * k, w * k, h * k], colour);
+  paint(f, box, [131, 119, 188]); // violet all over, so no border stands where a card's should
+  patch(TEAM_SCREEN.tabs.ability, [184, 233, 15]); patch(TEAM_SCREEN.tabs.status, [150, 161, 225]);
+  assert.equal((await locate({ rec, profiles, frame: f })).found, null);
+});
+
+test('a broadcast\'s open team sheet tells the screen before any battle, and is read where it was found', async () => {
+  const { f, box } = browserWindow(1200, 80, 16 / 9), k = box[2] / 1280;
+  for (const y of SHEET.rows) for (const x of SHEET.cols) {
+    paint(f, [box[0] + (x + 1) * k, box[1] + (y + 4) * k, 295 * k, 21 * k], SHEET.headerColour); // as on the stills
+    const [nx, ny, nw, nh] = SHEET.fields.nature;
+    paint(f, [box[0] + (x + nx) * k, box[1] + (y + ny) * k, nw * k, nh * k], [250, 250, 250]);
+  }
+  const { found } = await locate({ rec, profiles, frame: f, first: 'player-zh' });
+  assert.equal(found?.profile, 'broadcast-en');
+  assert.ok(found.sheet && off(found.box, box) < 0.005);
+  // Review M-20261224-17: a box in use a few pixels off still has the sheet's colours, and gave garbled text.
+  const low = [box[0], box[1] - 8, box[2], box[3]];
+  const again = (await locate({ rec, profiles, frame: f, also: [low], first: 'broadcast-en' })).found;
+  assert.ok(again.sheet && Math.abs(again.box[1] - box[1]) <= 3, `${again.box} for ${box}`);
+  const { sheet } = await teamIn(rec, profiles, f, found);
+  assert.deepEqual([sheet.side, sheet.mons.length], ['right', 6]);
+  assert.equal(await teamIn(rec, profiles, f, null), null);
 });
 
 test('a picture that is the game cut a little short is found whole, though no line gives that rectangle', async () => {

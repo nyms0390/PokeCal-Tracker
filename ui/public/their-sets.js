@@ -146,7 +146,7 @@ export function theirSets({ host, sprite, go }) {
     const head = el(opens ? 'button' : 'div', { className: 'set-head' }, picture,
       el('span', { className: 'set-name' }, el('strong', { textContent: c.species }),
         el('span', { className: 'set-meta' }, meta, c.unsure ? span('pill warning', 'unsure') : null)),
-      c.state === 'waiting' ? span('pill warning', 'Waiting for your team')
+      c.state === 'waiting' ? span('pill warning', data.openSheet ? 'Stat points not shown' : 'Waiting for your team')
         : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
     if (opens) {
       head.type = 'button';
