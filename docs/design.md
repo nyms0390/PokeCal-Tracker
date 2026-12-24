@@ -19,7 +19,7 @@ Everything runs on the Mac. Capture paths: iPad → AirPlay or QuickTime → Mac
 1. **Pick frames.** Keep "choose actions" screens and frames where the message text changes. Sample at least 1 frame per second; at 1 per 2 seconds, message lines were missed.
 2. **Read messages.** OCR the message area and parse the fixed message templates against PokéCal's catalog names (en and zh-TW aliases). Messages carry species, moves, order, effectiveness, crits, KOs, switches, Mega Evolution and item and ability reveals.
 3. **Read HP on choose screens**, and (`"hpDuringTurn"` in the profile) also on the plates that come up during a turn, once their number stands still. Use a digits-only OCR pass, and fuzzy-match plate names against the six known species.
-4. **Read the opponent's team preview** by matching its icons (`reader/icons.mjs`); it has no text. Done for profiles with an icon layout (`player-zh`), for the first game of a recording only.
+4. **Read the opponent's team preview** by matching its icons (`reader/icons.mjs`); it has no text. Done for profiles with an icon layout (`player-zh`, `ipad-zh`), for the first game of a recording only.
 5. **Write the turn log** (below).
 6. **Calculate locally** with `src/engine/` through `src/data/strategy-tools.js`: Speed order on the current field, damage ranges, and which listed spreads and items fit each observed HP change.
 7. **Review after the match.** Claude Code on the Mac reads the turn log as text (a few thousand tokens per match, not the frames) and writes the review. Claude reads a frame only when the reader flags it as unparsed.

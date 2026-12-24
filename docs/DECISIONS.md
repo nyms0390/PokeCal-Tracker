@@ -308,3 +308,28 @@ The owner: "The site should have a language switch, too. Support traditional Chi
 - Import's "Language" list is now "Game language", so it is not taken for the new one.
 - The switch changes the page in place. Loading it again would end a window being shared.
 - The server goes on writing English. The page finds the Chinese of a server sentence by the English it was made from (`TOLD` in `ui/locales/zh-tw.mjs`), so what older sessions have stored is translated too.
+
+## The first live run from an iPad (2026-12-24)
+
+The owner played two ladder matches with the iPad's window shared and found much missing or misread: "The weak policy is exposed but not confirmed. It's Indeedee-F in the first game."
+
+- **The opponent's pop-ups** (ability, item) stand on the right edge and had no box, so none was ever read. The box was measured on the recording of 2026-12-22. The place says whose it is, also when both sides have the same Pokémon. Your own box was too narrow for a five-letter name (轟擂金剛猩使用了) and is wider now.
+- **Icons on the iPad.** The iPad now has an icon layout like the Switch view: the opponent's six on team select, nicknames, and Indeedee, Basculegion and Meowstic as male or female. Without an icon a log still says male until a move settles it.
+- **A Pokémon is its Mega only from its Mega Evolution on.** Hits written once the game is known carried the Mega's name in the turns before, and the review judged them with the Mega's stats.
+- **Healing by its own move** (Roost, a draining attack) has the cause `heal`, not `unknown`. **Telepathy** keeps a partner out of a spread move.
+
+## Texts are read until the reads agree, and a live run keeps its picture (2026-12-25)
+
+The owner, on the fixes for that first iPad run: "Find the root cause and do the general solution, do not fix the scenarios itself." Then: "Minimize misread events, HP bar, etc. Always do the optimal fix, consider general solution, refactor the whole code base is preferred if needed." and "Do not be constraint by the previous work, commit, or anything."
+
+The cause of the missing and half-read texts was one rule in the reader: each message and pop-up was read once, on the first sample where its strokes stood still, and again only when they had changed by a third. A message caught while the game typed it, or one soft picture of a shared window, was all the parser ever got.
+
+- **Read until it stands** (`TextGate` in `reader/gates.mjs`). A text box is read on every sample while the last read held words, until three reads in a row say the same; then it rests until its strokes change by a tenth, looking again every 2 s. Strokes without words (scenery behind an empty box) are looked at twice a second. The read is dated by its own sample, no longer back to where the strokes settled. `--msg-force` is gone.
+- **The parser votes.** The reads of one message were already taken together (the most complete wins). The reads of one pop-up showing now are too (`showings` in `parse.mjs`): dated from the first, worded as most say.
+- **Not taken from the first draft of these fixes** (pull request 43, never merged), because each guessed what the reader should have read: Weakness Policy from "+2 Attack, +2 Sp. Atk" after a hit, Protect from its stance line, a critical hit from the second half of its message. Each was a rule for one sentence of one run. A text that is not read is a reader fault to measure, not a case to add.
+- **More reads, so the parser tells them apart.** A message that scrolled is joined from the reads of both halves, and the next message is its own even when it starts with the same line. A row of the box read as two lines while it is drawn is one line, the surer read. Of a pop-up's reads the first that names a Pokémon and what it has is used, in the order of the vote; two pop-ups are one showing only when each line of one is near the same line of the other, so the same ability on two Pokémon is two. The opponent's send-out counts without the trainer's name, which a soft picture or another script can leave unread.
+- **A text that stands is still read every 2 s.** The parser takes reads of one text less than 2.5 s apart as one message or one pop-up; the reader must not leave a standing text unread for longer, or it would count twice.
+- **A video file is read in step**: each sample's text reads are back before the next sample is looked at, so one video gives the same `ocr.jsonl` every time. A live run takes reads as they come.
+- **A plate's name is one of the few that side has shown.** A soft picture reads 轟擂金剛猩 as 毒播金刚猩 on every sample, which matches nothing in the catalog, and the plate's HP was dropped. Such a name now goes to the nearest of the side's known Pokémon when no other is close (`amongKnown` in `parse.mjs`).
+- **A live run keeps its picture** (`reader/keep.mjs`): `picture.mp4` beside `ocr.jsonl`, frame k = sample k. Without it nothing a live run read wrong could be checked: all that was left of the first iPad run was text. The newest three runs of a sessions folder keep theirs; `--no-picture` turns it off. It never leaves the machine and is not in git (`*.mp4`, `sessions/`).
+- **Measured** on the owner's iPad recording of 2026-12-22 (12 minutes, one match) and a copy of it at a shared window's quality (half size, 12 fps), against a read of every sample: the numbers are in pull request 45's description. Not measured: a live iPad run, a broadcast (the gate serves `broadcast-en` too; its saved readings parse as before, but no broadcast video was read again), and the Switch player view, which still has no pop-up boxes. No such videos were in reach.

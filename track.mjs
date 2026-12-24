@@ -15,7 +15,7 @@
 //       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
 //       choose.labelRegex; the template is the mean feature of the choose samples, the threshold halfway between.
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
-// (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // A profile with "sheet": true also reads open team sheets (reader/sheet.mjs) into a line's `sheet` field, and one
 // with a "teamScreen" box the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
@@ -225,7 +225,7 @@ const sheetGate = P.sheet ? new SheetGate() : null;
 const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
 
 const sampler = new Sampler(P, {
-  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),
+  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined,
   plateReads: +opt('--plate-reads', 3), plateGap: +opt('--plate-gap', 0), tightMsg: has('--tight-msg'),
 });
 
@@ -367,8 +367,11 @@ try {
         jobs = jobs.filter((j) => j !== pn);
       } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
       const entry = { line, ready: false, jobs: jobs.length, platesOnly: !jobs.length && !line.sheet && !line.teamScreen };
-      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); if (j[0] === 'msg') sampler.sawMessage(ls.map((l) => l.text)); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
+      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); sampler.read(j, ls.map((l) => l.text)); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
       pending.push(entry);
+      // What a text read decides the next sample's reads (TextGate), so a file is read in step: the same video
+      // gives the same lines on every run. A live run cannot wait for a read, and takes each as it comes.
+      if (!live) await entry.done;
       if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
     } else if (s.choose) {
       const entry = { line, ready: true, done: Promise.resolve(), jobs: 0 };
@@ -385,7 +388,6 @@ try {
 // A device or screen has no end of its own: one that stopped sending pictures was unplugged or closed.
 if (live && !input.file && !stopping && !failure) { failure = 'the capture stopped sending pictures'; process.exitCode = 1; }
 await flush(true);
-await keep?.end();
 // A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
 out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
 const total = (performance.now() - loopStart) / 1000;
@@ -396,4 +398,5 @@ log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).to
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
 if (failure) log(`track: ${failure}`); // last, so whoever shows the end of stderr shows the reason
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
+await keep?.end(); // last: the readings and the stats do not wait for the encoder
 await rec?.release();
