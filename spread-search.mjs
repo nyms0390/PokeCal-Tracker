@@ -10,6 +10,7 @@ export const SP_BUDGET = 66;
 export const SP_MAX = 32;
 const ALL = Array.from({ length: SP_MAX + 1 }, (_, sp) => sp);
 const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
+const solvers = new WeakMap(); // reading -> the items it was solved for -> its solver
 
 // readings: { measure(state, { allowCrit }), judge(measured, state), hpMatters(state), as(state) }. `measure` gives a flat object of
 // numbers, or null when the engine cannot say; `judge` says whether those explain the reading. hpMatters: the Pokémon's
@@ -23,7 +24,14 @@ const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
 //   share: the nature's ladder use among those that still fit (null when none of those listed fits);
 //   crit: only a critical hit nobody read explains the readings; skipped: readings not used, as no single pair of stats decides them.
 export function searchSpreads({ items, natures, readings, fixed = false }) {
-  const solved = readings.map((r) => solver(r, items)).filter(Boolean);
+  // A reading is asked again when another one is left out (review.mjs): what was worked out for it is kept with it.
+  const kept = items.map((i) => `${i.name}|${i.state.pokemon?.id ?? ''}`).join();
+  const solved = readings.map((r) => {
+    const mine = solvers.get(r) ?? new Map();
+    solvers.set(r, mine);
+    if (!mine.has(kept)) mine.set(kept, solver(r, items));
+    return mine.get(kept);
+  }).filter(Boolean);
   const skipped = readings.length - solved.length;
   const listed = natures.filter((n) => NATURES[n.name]);
   const every = Object.keys(NATURES).map((name) => ({ name, weight: 0 }));

@@ -20,7 +20,8 @@ import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
-import { jointListed, jointSearch } from './joint-sets.mjs';
+import { CRIT, MISS, jointListed, jointSearch } from './joint-sets.mjs';
+import { AFTER_A_FAILURE, History, historyOptions, mayHaveFailed, unknownTypes, withHistory } from './review-history.mjs';
 import { isBroadcast } from './broadcast.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
@@ -50,6 +51,7 @@ const FRISKED = /frisk|察覺/i; // a berry another Pokémon's Frisk shows is st
 const NO_STAGES = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 const MIN_ITEM_PERCENT = 2;
 const MAX_SPREADS = 14;
+const MAX_PAIRED = 8; // readings of one Pokémon among which two wrong ones are still looked for
 const ASSUMED_NOTE = ' (uses an assumed set for your Pokémon, so it does not count)';
 
 export function loadContext() {
@@ -76,8 +78,28 @@ function entryOf(ctx, species) {
   return ctx.pokemonLookup.get(normalizeId(species)) ?? null;
 }
 
-// The form the game has. A log's "Floette" is Floette-Eternal: the catalog also has the plain one, with other stats.
-const formInGame = (ctx, entry) => (entry?.id === 'floette' ? entryOf(ctx, 'Floette-Eternal') ?? entry : entry);
+// The forms a name in the log can stand for, most used first. The game's battle text names the forms of a species
+// alike (愛管侍 is Indeedee and Indeedee-F, 風速狗 Arcanine and Arcanine-Hisui), so a log that has the plain name has not
+// been told which it is: every form played in Pokémon Champions is one it can be, and the readings decide. A name of a
+// form itself (the reader saw its icon, or a move only it learns) stands. A species whose plain form is not in the game
+// is its one form that is (Floette is Floette-Eternal). Forms taken during a battle (Mega, Gigantamax, Totem) are none.
+const BATTLE_FORM = /-(?:Mega|Gmax|Totem)(?:-|$)/;
+const siblings = new WeakMap();
+export function formsOf(ctx, entry) {
+  if (!entry) return [];
+  if (BATTLE_FORM.test(entry.name) || (entry.baseSpecies && entry.baseSpecies !== entry.name)) return [entry];
+  if (!siblings.has(ctx)) {
+    const by = new Map();
+    for (const e of new Set(ctx.pokemonLookup.values())) if (e.baseSpecies) by.set(e.baseSpecies, [...by.get(e.baseSpecies) ?? [], e]);
+    siblings.set(ctx, by);
+  }
+  const all = [entry, ...(siblings.get(ctx).get(entry.name) ?? []).filter((e) => e.id !== entry.id)];
+  const pool = all.filter((e) => e.champions?.legal && !BATTLE_FORM.test(e.name));
+  const played = pool.filter((e) => e.champions.usageCount > 0).sort((a, b) => b.champions.usageCount - a.champions.usageCount);
+  return played.length ? played : [pool[0] ?? entry];
+}
+// The one form to take where only one can be used (your own assumed set, a status that changes a hit): the most played.
+const formInGame = (ctx, entry) => formsOf(ctx, entry)[0] ?? entry;
 
 function usageOf(ctx, entry) {
   if (entry?.champions?.usage?.spreads?.length) return entry.champions;
@@ -183,6 +205,7 @@ export function sheetSets(ctx, text) {
       item: /@\s*(.+)$/.exec(ls[0])?.[1].trim() ?? null,
       ability: ls.map((l) => /^Ability:\s*(.+)$/.exec(l.trim())?.[1]).find(Boolean) ?? null,
       nature: ls.map((l) => /^(\w+) Nature$/.exec(l.trim())?.[1]).find(Boolean) ?? null,
+      form: h.entry.name,
     };
     sets.set(h.entry.id, info);
     const base = entryOf(ctx, h.entry.baseSpecies);
@@ -324,6 +347,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const names = e.type === 'turn' ? Object.values(e.active?.[side] ?? {}).map((x) => x?.species) : e.side === side ? [e.form, e.species, e.in] : [];
     for (const entry of names.filter((n) => typeof n === 'string').map((n) => entryOf(ctx, n))) if (isMega(entry)) megaOf.set(`${side}:${baseId(entry.name)}`, entry);
   }
+  // The games in which the log has the Mega Evolution itself ("game|side:id"). There the form on the field goes by that
+  // line: a log can name the Mega form in lines before it (the name it had when the game ended).
+  const megaRead = new Set();
+  { let g = 0; for (const e of events) { if (e.type === 'match' && e !== matches[0]) g += 1; if (e.type === 'mega') megaRead.add(`${g}|${e.side}:${baseId(e.form ?? e.species)}`); } }
   // The Pokémon whose sets are worked out, by "side:id": the opponent's, and on a broadcast both sides'.
   const units = new Map();
   const unitFor = (side, species) => {
@@ -339,19 +366,30 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const sheets = side === 'opp' ? oppSheet : ownSheet;
       const shown = sheets.get(entry.id) ?? sheets.get(base.id) ?? {};
       const sheet = mega ? { nature: shown.nature } : shown;
-      const item = mega ? megaStone(ctx, mega.name) : sheet.item ?? (entry.id !== base.id ? null : reveal.item) ?? null;
+      const item = mega ? megaStone(ctx, mega.name) : sheet.item ?? reveal.item ?? null;
       const ability = shown.ability ?? reveal.ability ?? null; // of the form it starts in
-      const form = mega ?? formInGame(ctx, entry);
-      let candidates = opponentCandidates(ctx, form.name, { item, ability: mega ? null : ability, nature: sheet.nature });
+      // The sheet names the form. Otherwise every form the name can stand for that can have the ability it showed.
+      const named = !mega && entryOf(ctx, shown.form)?.baseSpecies === base.name ? [entryOf(ctx, shown.form)] : formsOf(ctx, entry);
+      const able = named.filter((f) => !ability || (f.abilities ?? []).some((a) => normalizeId(a) === normalizeId(ability)));
+      const forms = mega ? [mega] : able.length ? able : named;
+      const form = forms[0];
+      let candidates = opponentCandidates(ctx, form.name, { item, ability: mega ? null : ability, nature: sheet.nature }).map((c) => ({ ...c, form: form.name }));
+      if (forms.length > 1) {
+        // Each form's listed sets, weighed by how much the form is played.
+        const played = forms.reduce((n, f) => n + (f.champions?.usageCount || 1), 0);
+        candidates = forms.flatMap((f) => opponentCandidates(ctx, f.name, { item, ability, nature: sheet.nature }).map((c) => ({ ...c, form: f.name, id: `${f.name}: ${c.id}`, weight: c.share * (f.champions?.usageCount || 1) / played })));
+        for (const c of candidates) c.share = c.weight;
+        candidates.sort((a, b) => b.weight - a.weight);
+      }
       // A pasted set is the only one it can be.
       const exact = side === 'you' ? [pasteSets, screenSets].map((sets) => sets.get(entry.id) ?? sets.get(base.id)).find(Boolean) : null;
       if (exact) {
         const state = sideState(ctx, null, { set: exact });
-        candidates = [{ id: 'paste', spread: `${state.nature}:${STAT_KEYS.map((k) => state.sp[k] ?? 0).join('/')}`, item: state.item?.name ?? 'none', source: 'paste', weight: 1, share: 1, state: mega ? { ...state, pokemon: mega, ability: sideState(ctx, mega.name, {}).ability } : state }];
+        candidates = [{ id: 'paste', form: form.name, spread: `${state.nature}:${STAT_KEYS.map((k) => state.sp[k] ?? 0).join('/')}`, item: state.item?.name ?? 'none', source: 'paste', weight: 1, share: 1, state: mega ? { ...state, pokemon: mega, ability: sideState(ctx, mega.name, {}).ability } : state }];
       }
       // What the sheet fixed, for the report.
       const fromSheet = [sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
-      units.set(id, { side, species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, ability, exact: Boolean(exact), itemKnown: Boolean(item || exact), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null });
+      units.set(id, { side, species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, forms: exact ? [form] : forms, mega, ability, exact: Boolean(exact), itemKnown: Boolean(item || exact), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null });
     }
     return units.get(id);
   };
@@ -359,8 +397,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // What the form on the field changes in the candidate sets: a Pokémon that Mega Evolves in this game is read before
   // that too, with the stats and ability it had then.
   const formState = (t, species) => {
-    const entry = formInGame(ctx, entryOf(ctx, species));
-    if (entry.id === t.form.id) return { pokemon: entry };
+    // A candidate set carries its own form; only a Pokémon that Mega Evolves is seen in two.
+    if (!t.mega) return {};
+    const entry = entryOf(ctx, species);
+    if (entry.id === t.form.id) return {};
     const has = (entry.abilities ?? []).some((a) => normalizeId(a) === normalizeId(t.ability));
     return { pokemon: entry, ability: sideState(ctx, entry.name, has && !isMega(entry) ? { ability: t.ability } : {}).ability };
   };
@@ -386,6 +426,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   let nextField = null; // the field the next choose screen shows: whether a Tailwind or Trick Room of this turn took hold
   let coming = new Map(); // "side:id" -> a status the next choose screen shows and this one did not: taken some time this turn
   let helped = new Set(); // "side:id" of each Pokémon given a Helping Hand this turn
+  const history = new History(); // what earlier moves left on each Pokémon and on this turn (review-history.mjs)
   let turn = 0;
   let game = 0;
   let moves = [];
@@ -399,18 +440,18 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   };
   const ref = (side, species) => `${side}:${baseId(species)}`;
   // Everything a move meets: what changes during its turn, also by the move itself, must not reach back to it.
-  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemMoved: new Set(itemMoved) });
+  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), past: history.snapshot(), active: new Map(active), itemMoved: new Set(itemMoved) });
   const stateFor = (board, side, species, base) => {
     const id = ref(side, species);
     const gone = board.consumed.has(id);
-    return {
+    return withHistory(board.past, id, {
       ...base,
       stages: board.stages.get(id) ?? NO_STAGES,
       itemConsumed: gone || undefined,
       ...(gone ? { item: null } : {}),
       status: board.statuses.get(id) ?? '',
       tailwind: Boolean(board.field.tailwind?.[side]),
-    };
+    });
   };
   const abilityOn = (side, species) => {
     const entry = entryOf(ctx, species);
@@ -451,13 +492,28 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const fainted = new Set(); // "side:id" of each Pokémon that fainted this game
   let replayed = false; // a broadcast shows earlier moves again: what is read until the next choose screen is not this turn's
   let enduring = new Set(); // "side:id" of each Pokémon that used Endure this turn
+  const evolved = new Set(); // "side:id" of each Pokémon that has Mega Evolved in this game, where the log has that line
+  // The name of the form a Pokémon has on the field now, for the name a line gives it.
+  const nameNow = (side, species) => {
+    const id = ref(side, species), mega = megaOf.get(id);
+    if (!mega || !megaRead.has(`${game}|${id}`)) return species;
+    return evolved.has(id) ? mega.name : entryOf(ctx, mega.baseSpecies)?.name ?? species;
+  };
+  // An event with its Pokémon named that way.
+  const asSeen = (e) => {
+    if (!e.side || typeof e.species !== 'string' || e.type === 'mega' || e.type === 'reveal') return e;
+    const species = nameNow(e.side, e.species);
+    return species === e.species ? e : { ...e, species };
+  };
 
-  for (const [index, e] of events.entries()) {
+  for (const [index, logged] of events.entries()) {
     at = index;
+    const e = asSeen(logged);
     if (e.type === 'match' && index > events.indexOf(matches[0])) {
       // The next game of the same match: the sets are the same, everything else starts over.
       game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
-      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted]) x.clear();
+      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted, evolved]) x.clear();
+      history.clear();
       replayed = false;
       continue;
     }
@@ -487,7 +543,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       active.clear();
       for (const side of ['you', 'opp']) {
         for (const [slot, a] of Object.entries(e.active?.[side] ?? {})) {
-          active.set(key(side, slot), a.species);
+          active.set(key(side, slot), nameNow(side, a.species));
           const share = a.hp?.pct ?? (a.hp?.max ? a.hp.cur / a.hp.max * 100 : null);
           // It has less HP than was read last, so the hit may have landed.
           if (aimed.has(ref(side, a.species)) && !(share >= (hpShare.get(ref(side, a.species)) ?? 101))) itemMoved.add(ref(side, a.species));
@@ -499,6 +555,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       }
       aimed.clear();
       const there = [...active].map(([slot, species]) => ref(slot.split('.')[0], species));
+      history.newTurn();
+      history.onField(there, (id) => fallen(id.split(':')[0]));
       for (const id of picked.keys()) if (!there.includes(id)) picked.delete(id);
       continue;
     }
@@ -507,12 +565,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         active.set(key(e.side, e.slot), e.in);
         stages.delete(`${e.side}:${baseId(e.in)}`);
         picked.delete(ref(e.side, e.in));
+        history.comesIn(ref(e.side, e.in), fallen(e.side));
         comesIn(e.side, e.in);
       }
       continue;
     }
     if (e.type === 'mega') {
       active.set(key(e.side, e.slot), e.form);
+      evolved.add(ref(e.side, e.form));
+      history.megaEvolves(ref(e.side, e.form));
       comesIn(e.side, e.form);
       continue;
     }
@@ -526,6 +587,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const s = { ...(stages.get(id) ?? NO_STAGES) };
       for (const [k, v] of Object.entries(e.stages ?? {})) s[k] = Math.max(-6, Math.min(6, (s[k] ?? 0) + v));
       stages.set(id, s);
+      history.statChanged(id, e.stages);
       continue;
     }
     if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item) && !FRISKED.test(e.raw ?? '')) {
@@ -549,7 +611,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (replayed && ['move', 'hp', 'stat'].includes(e.type)) continue;
     if (e.type === 'move') {
       const move = ctx.moveLookup.get(normalizeId(e.move));
-      const m = { ...e, moveEntry: move, priority: move?.priority ?? 0, board: boardNow(), hitsReceived: hitsReceived.get(ref(e.side, e.species)) ?? 0 };
+      const m = { ...e, moveEntry: move, priority: move?.priority ?? 0, board: boardNow(), hitsReceived: hitsReceived.get(ref(e.side, e.species)) ?? 0, fallen: fallen(e.side) };
       lastMove = m;
       turnMoves.push(m);
       if (turn > 0) {
@@ -561,7 +623,16 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       }
       checkItem(m);
       if (move) changesField(m, move);
+      if (move) {
+        const targets = (m.targets ?? []).map((slot) => active.has(slot) && ref(slot.split('.')[0], active.get(slot))).filter(Boolean);
+        history.uses(ref(m.side, m.species), move, targets, (id) => turnMoves.some((x) => x.moveEntry?.stallingMove && ref(x.side, x.species) === id));
+      }
       continue;
+    }
+    // Whoever is hit, by its partner too. The hit comes after the board it met was taken.
+    if (e.type === 'hp' && e.side && entryOf(ctx, e.species)) {
+      if (e.cause === 'move' && lastMove) history.hit(ref(e.side, e.species), ref(lastMove.side, lastMove.species), lastMove.moveEntry, e);
+      else history.hurtOtherwise(ref(e.side, e.species), e);
     }
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
@@ -572,6 +643,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     }
     if (e.type === 'hp') setHp(e);
   }
+
+  // How many of a side have fainted so far.
+  function fallen(side) { return [...fainted].filter((id) => id.startsWith(`${side}:`)).length; }
 
   function setHp(e) {
     if (e.to == null) { hpShare.set(ref(e.side, e.species), null); return; }
@@ -598,6 +672,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   function unsettled(m, side, species, stat) {
     const id = ref(side, species);
     if (m.board.itemMoved.has(id) && !m.board.consumed.has(id)) return 'its item may have changed hands';
+    if (stat !== 'spe' && unknownTypes(m.board.past, id)) return 'it took another Pokémon\'s types';
     if (stat === 'spe' && coming.get(id) === 'paralysis') return 'it was paralyzed some time this turn';
     return '';
   }
@@ -699,7 +774,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const judge = ({ speed }) => speed === mySpeed || (speed > mySpeed) !== trickRoom === oppFirst;
     const fits = t.candidates.map((c) => {
       const { speed } = measure(c.state);
-      return { id: c.id, ok: judge({ speed }), tie: speed === mySpeed, speed };
+      return { id: c.id, ok: judge({ speed }), tie: speed === mySpeed, speed, ...(speed === mySpeed ? { p: 0.5 } : {}) };
     });
     const verb = oppFirst ? 'before' : 'after';
     const text = `${theirs.species} (${theirs.move}) moved ${verb} your ${mine.species} (${mine.move}, Speed ${mySpeed}${trickRoom ? ', Trick Room' : ''})`;
@@ -729,7 +804,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     // Knock Off takes the item it hits: from here on the target holds none.
     if (m.moveEntry.id === 'knockoff' && hp.from > hp.to && hp.to > 0 && !megaOf.has(ref(hp.side, hp.species))) consumed.add(ref(hp.side, hp.species));
     const why = unsettled(m, m.side, m.species) || unsettled(m, hp.side, hp.species) || statusOpen(m, hp)
-      || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '');
+      || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '')
+      || (AFTER_A_FAILURE.has(m.moveEntry.id) && mayHaveFailed(m.board.past, ref(m.side, m.species)) ? 'its power goes by whether the move before it failed' : '');
     if (why) {
       addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} on ${hp.side === 'you' ? 'your ' : ''}${hp.species}: not checked, ${why}`);
       return;
@@ -737,10 +813,13 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     // A spread move is weaker when it has more than one target, also one it missed or that protected itself.
     const board = m.board;
     const others = [...board.active.keys()].filter((slot) => slot !== key(m.side, m.slot) && (m.moveEntry.target === 'allAdjacent' || !slot.startsWith(`${m.side}.`)));
-    const moveOptions = Math.max((m.targets ?? []).length, others.length) <= 1 ? { singleTarget: true } : {};
+    const moveOptions = {
+      ...(Math.max((m.targets ?? []).length, others.length) <= 1 ? { singleTarget: true } : {}), hitsReceived: m.hitsReceived,
+      ...historyOptions(board.past, m.moveEntry, ref(m.side, m.species), ref(hp.side, hp.species), m.fallen),
+    };
     const f = fieldFor(board, m, hp);
     const unsure = hp.conf === 'unsure' || hp.src === 'inferred' ? ' (HP reading unsure)' : '';
-    if (joint) { linkHit(m, hp, board, f, { ...moveOptions, hitsReceived: m.hitsReceived }, unsure); return; }
+    if (joint) { linkHit(m, hp, board, f, moveOptions, unsure); return; }
     if (m.side === 'opp') {
       const t = oppFor(m.species);
       const o = ownFor(hp.species);
@@ -768,10 +847,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const from = hp.from;
       const observed = from - hp.to;
       const ko = hp.to === 0;
-      const opts = { ...moveOptions, hitsReceived: m.hitsReceived };
       const sturdy = maybeSturdy(t, hp.species);
       const now = nowOf(t, hp.species, board, { ...(sturdy ? { ability: sturdy.other } : {}), currentHpFraction: Math.min(1, Math.max(from, 1) / 100) });
-      const hit = hitReading({ as: now, sides: (state) => ({ attacker, defender: now(state) }), move: m.moveEntry, f, moveOptions: opts, observed, ko, unit: 'pct', from, holder: `opp:${baseId(hp.species)}`, crit: hp.crit, sturdy: sturdy?.sturdy });
+      const hit = hitReading({ as: now, sides: (state) => ({ attacker, defender: now(state) }), move: m.moveEntry, f, moveOptions, observed, ko, unit: 'pct', from, holder: `opp:${baseId(hp.species)}`, crit: hp.crit, sturdy: sturdy?.sturdy });
       const fits = t.candidates.map((c) => ({ id: c.id, ...hit.fit(c.state) }));
       const text = `your ${m.species}'s ${m.move} did ${observed}% to ${hp.species} (${from}%→${hp.to}%${ko ? ', KO' : ''}${hp.crit ? ', crit' : ''})${unsure}`;
       const assumed = o.source !== 'paste';
@@ -895,6 +973,13 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       if ((r.endures || r.may) && left1) return true;
       return inRange(range(r, hp));
     };
+    // How often a hit that explains the reading comes out as it did: the share of the damage rolls that do. A hit that
+    // was endured is as likely as it is to be that large, which is not worked out: 1.
+    const chance = (r, m, hp) => {
+      if ((m.endures || m.may) && left1) return 1;
+      const rolls = Array.isArray(r.rolls) && r.rolls.length ? r.rolls : null;
+      return rolls ? rolls.filter((d) => inRange(range({ min: d, max: d }, hp))).length / rolls.length || 1 / rolls.length : 1;
+    };
     return {
       listedOnly: POWER_BY_SPEED.has(move.id),
       as,
@@ -902,11 +987,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         const first = calc(state, Boolean(wasCrit));
         if (!first.supported) return { ok: null, reason: first.reason ?? 'unsupported' };
         const normal = roll(first, state, Boolean(wasCrit));
-        if (explains(normal, first.defenderHp)) return { ok: true, range: range(normal, first.defenderHp) };
+        if (explains(normal, first.defenderHp)) return { ok: true, range: range(normal, first.defenderHp), p: chance(first, normal, first.defenderHp) };
         if (!wasCrit) {
           const second = calc(state, true);
           const crit = second.supported ? roll(second, state, true) : null;
-          if (crit && explains(crit, second.defenderHp)) return { ok: true, crit: true, range: range(crit, second.defenderHp) };
+          if (crit && explains(crit, second.defenderHp)) return { ok: true, crit: true, range: range(crit, second.defenderHp), p: CRIT * chance(second, crit, second.defenderHp) };
         }
         return { ok: false, range: range(normal, first.defenderHp), low: ko ? !normal.endures : observed > range(normal, first.defenderHp)[1] };
       },
@@ -943,22 +1028,125 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   }
 
   // The natures it can have, by ladder use: the sheet's, when there is one.
-  function naturesOf(t) {
-    return t.nature ? [{ name: t.nature, weight: 100 }] : (usageOf(ctx, t.form).usage?.natures ?? []).map((n) => ({ name: n.name, weight: n.usagePercent }));
+  function naturesOf(t, form = t.form) {
+    return t.nature ? [{ name: t.nature, weight: 100 }] : (usageOf(ctx, form).usage?.natures ?? []).map((n) => ({ name: n.name, weight: n.usagePercent }));
   }
 
   // Every legal spread, not only the listed ones, against the readings that count: which stat points are possible.
-  // A limit is only as good as its reading, so unsure ones set none.
-  function searchAll(t) {
-    const counted = t.checks.filter((c) => !c.assumed && !c.unsure);
+  // A limit is only as good as its reading, so unsure ones set none, and neither do those in `without`.
+  // forms: the forms to try, likeliest first; the answer is that of the first one some legal spread fits (`form`).
+  function searchAll(t, without = new Set(), forms = t.forms) {
+    const counted = t.checks.filter((c) => !c.assumed && !c.unsure && !without.has(c));
     const tests = counted.map((c) => readings.get(c)).filter(Boolean);
-    const items = new Map();
-    for (const c of t.candidates) if (!items.has(c.item)) items.set(c.item, { name: c.item, state: c.state });
-    // An item one reading rules out for every spread (two different moves with a Choice item) is out here too.
-    const ruledOut = new Set(counted.filter((c) => c.kind === 'item').flatMap((c) => t.candidates.filter((x, i) => !c.fits[i].ok).map((x) => x.item)));
-    // Items alone, with one of them left: nothing to solve.
-    if (!tests.length && (!counted.length || ruledOut.size < items.size)) return null;
-    return searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures: naturesOf(t), fixed: Boolean(t.nature), readings: tests });
+    let first = null;
+    for (const form of forms) {
+      const mine = t.candidates.filter((c) => c.form === form.name);
+      const items = new Map();
+      for (const c of mine) if (!items.has(c.item)) items.set(c.item, { name: c.item, state: c.state });
+      // An item one reading rules out for every spread (two different moves with a Choice item) is out here too.
+      const ruledOut = new Set(counted.filter((c) => c.kind === 'item').flatMap((c) => t.candidates.filter((x, i) => !c.fits[i].ok).map((x) => x.item)));
+      // Items alone, with one of them left: nothing to solve.
+      if (!tests.length && (!counted.length || ruledOut.size < items.size)) return null;
+      const found = { ...searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures: naturesOf(t, form), fixed: Boolean(t.nature), readings: tests }), form: form.name };
+      if (found.natures.length) return found;
+      first ??= found;
+    }
+    return first;
+  }
+
+  // No legal spread explains every sure reading: the fewest of them to leave out so that one does. One reading whose
+  // absence alone mends it is the odd one out; when leaving out either of several does, nothing says which is wrong.
+  // Answers { odd: Set of checks, state: 'aside' | 'disputed', search } or null when no one or two of them do it.
+  function oddOnesOut(t) {
+    const sure = t.checks.filter((c) => !c.assumed && !c.unsure && (readings.has(c) || c.kind === 'item'));
+    const mends = (...left) => { const found = searchAll(t, new Set(left)); return !found || found.natures.length > 0; };
+    let sets = sure.filter((c) => mends(c)).map((c) => [c]);
+    if (!sets.length && sure.length <= MAX_PAIRED) for (const [i, a] of sure.entries()) for (const b of sure.slice(i + 1)) if (mends(a, b)) sets.push([a, b]);
+    if (!sets.length) return null;
+    const odd = new Set(sets.flat());
+    return { odd, state: sets.length === 1 ? 'aside' : 'disputed', search: searchAll(t, odd) };
+  }
+
+  // One opposing Pokémon whose readings stand by themselves (your sets are known). In this order:
+  // 1. A listed set that explains everything: those fit.
+  // 2. None explains every sure reading, but a legal spread does: its set is not a listed one (`unlisted`).
+  // 3. No legal spread does either: a reading is wrong, or something happened that the log does not have. The fewest
+  //    readings whose absence mends it are named (oddOnesOut) and left out.
+  // What is left is weighed as a broadcast is (joint-sets.mjs): the sets that miss least fit, an unsure reading costing
+  // half; a reading none of those explains is set aside, one only some explain is disputed. chance: ladder use times how
+  // often each reading comes out as it did under the set.
+  function soloVerdict(t) {
+    const counted = t.checks.filter((c) => !c.assumed);
+    const misses = (c, i) => c.fits[i]?.ok === false;
+    const least = (checks) => Math.min(...t.candidates.map((_, i) => checks.filter((c) => misses(c, i)).length));
+    const state = new Map(counted.map((c) => [c, 'used']));
+    const sureLeft = () => counted.filter((c) => !c.unsure && state.get(c) === 'used');
+    let search = searchAll(t);
+    if (least(sureLeft()) > 0 && search && !search.natures.length) {
+      const found = oddOnesOut(t);
+      if (found) { search = found.search; for (const c of found.odd) state.set(c, found.state); }
+    }
+    const unlisted = least(sureLeft()) > 0;
+    const left = () => counted.filter((c) => state.get(c) === 'used');
+    const cost = (i, checks = left()) => checks.reduce((n, c) => n + (misses(c, i) ? (c.unsure ? MISS / 2 : MISS) : 0), 0);
+    let fits = t.candidates.map(() => false);
+    if (!unlisted) {
+      const costs = t.candidates.map((_, i) => cost(i)), best = Math.min(...costs);
+      fits = costs.map((x) => x === best);
+      // What the best explanations leave unexplained.
+      if (best > 0) for (const c of left()) {
+        const held = t.candidates.filter((_, i) => fits[i] && !misses(c, i)).length;
+        if (!held) state.set(c, 'aside'); else if (held < fits.filter(Boolean).length) state.set(c, 'disputed');
+      }
+      // A sure reading set aside here limits no stat either.
+      const aside = new Set(counted.filter((c) => !c.unsure && state.get(c) !== 'used'));
+      if (best > 0 && aside.size) search = searchAll(t, aside);
+    }
+    const used = left();
+    const weigh = (c, i) => c.weight * used.reduce((p, check) => p * (misses(check, i) ? 1 : check.fits[i]?.p ?? 1), 1);
+    const scored = t.candidates.map((c, i) => ({ ...c, prior: c.share, weight: weigh(c, i), misses: cost(i, counted), crits: used.filter((check) => check.fits[i]?.crit).length }));
+    const total = scored.reduce((n, c, i) => n + (fits[i] ? c.weight : 0), 0) || 1;
+    for (const [i, c] of scored.entries()) c.share = fits[i] ? c.weight / total : 0;
+    const fitting = scored.filter((c, i) => fits[i]).sort((a, b) => b.share - a.share);
+    // The search goes by the form the listed sets point to.
+    const forms = formsBy(t, fitting);
+    if (search?.natures.length && forms.length && search.form !== forms[0].name) {
+      const again = searchAll(t, new Set(counted.filter((c) => !c.unsure && state.get(c) !== 'used')), [...new Set([t.forms.find((f) => f.name === forms[0].name), ...t.forms])]);
+      if (again?.natures.length) search = again;
+    }
+    const checks = t.checks.map((c) => (state.has(c) ? Object.assign(c, { state: state.get(c) }) : c));
+    return {
+      species: t.species, form: formName(t, forms, search), forms, unlisted, listedShare: listedShare(t), setAside: checks.some((c) => c.state && c.state !== 'used'), sheet: t.sheet, search, candidates: t.candidates, checks, total: scored.length, fitting,
+      share: scored.reduce((n, c, i) => n + (fits[i] ? c.prior : 0), 0),
+      best: [...scored].sort((a, b) => a.misses - b.misses || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c, i) => !fits[i]).sort((a, b) => b.prior - a.prior).slice(0, 3),
+    };
+  }
+
+  // How much of the ladder's use of this Pokémon the listed spreads are (0 to 1): the rest plays a spread nobody lists,
+  // which only the search over every legal spread can find. Null where the ladder lists none.
+  function listedShare(t) {
+    if (t.exact) return null;
+    const played = t.forms.reduce((n, f) => n + (f.champions?.usageCount || 1), 0);
+    let sum = 0;
+    for (const f of t.forms) {
+      const spreads = (usageOf(ctx, f).usage?.spreads ?? []).slice(0, MAX_SPREADS);
+      if (!spreads.length) return null;
+      sum += Math.min(100, spreads.reduce((n, x) => n + x.usagePercent, 0)) / 100 * (f.champions?.usageCount || 1) / played;
+    }
+    return sum;
+  }
+
+  // The forms the fitting sets are of, with the chance of each: [{ name, share }], likeliest first.
+  function formsBy(t, fitting) {
+    const sums = new Map();
+    for (const c of fitting) sums.set(c.form, (sums.get(c.form) ?? 0) + c.share);
+    return [...sums].map(([name, share]) => ({ name, share })).sort((a, b) => b.share - a.share);
+  }
+  // The name of its form, where what was seen settles it; otherwise the name the log has.
+  function formName(t, forms, search) {
+    if (t.forms.length === 1) return t.form.name;
+    if (forms.length === 1) return forms[0].name;
+    return !forms.length && search?.natures.length ? search.form : t.species;
   }
 
   // A broadcast's Pokémon, both sides worked out together. chance: of each set, by ladder use among the ways to
@@ -977,13 +1165,20 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const sure = asked.filter((l) => !l.unsure);
     const holds = (boxesNow) => boxesNow.every((box) => box.natures.length);
     let possible = asked.filter((l, k) => !l.unsure && !['aside', 'disputed'].includes(listedSets.links[k]));
-    let boxes = jointSearch(given, possible);
+    // A Pokémon whose form the log does not tell is searched in the form its listed sets point to.
+    const pointed = all.map((t, x) => (t.forms.length < 2 ? null : formsBy(t, t.candidates.map((c, i) => ({ ...c, share: listedSets.units[x].chance[i] })).filter((c, i) => listedSets.units[x].fits[i]))[0]?.name ?? t.form.name));
+    const searched = given.map((u, x) => {
+      if (!pointed[x]) return u;
+      const keep = u.candidates.map((c) => c.form === pointed[x]);
+      return { ...u, candidates: u.candidates.filter((c, i) => keep[i]), natures: naturesOf(all[x], all[x].forms.find((f) => f.name === pointed[x])), rules: u.rules.map((r) => ({ ok: r.ok.filter((ok, i) => keep[i]) })) };
+    });
+    let boxes = jointSearch(searched, possible);
     // What is left goes with a listed set, but maybe not with the item rules, which the ranges take as certain.
     while (!holds(boxes)) {
       const [was, none] = [possible.length, boxes.map((box) => !box.natures.length)];
       possible = possible.filter((l) => !none[l.a] && !none[l.b]);
       if (possible.length === was) break;
-      boxes = jointSearch(given, possible);
+      boxes = jointSearch(searched, possible);
     }
     boxes = boxes.map((box, x) => ({ ...box, skipped: box.skipped + sure.filter((l) => (l.a === x || l.b === x) && !possible.includes(l)).length }));
     links.forEach((l, k) => {
@@ -1001,33 +1196,13 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         const goes = (i) => listedSets.units[l.a === x ? l.b : l.a].fits.some((ok, j) => ok && listedSets.pairs[k][l.a === x ? i + n * j : j + n * i]);
         return { ...c, assumed: false, fits: t.candidates.map((cand, i) => ({ id: cand.id, ok: goes(i) })) };
       });
-      return { unit: t, side: t.side, species: t.species, form: t.form.name, exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
+      const forms = formsBy(t, fitting);
+      return { unit: t, side: t.side, species: t.species, form: formName(t, forms, { ...boxes[x], form: pointed[x] }), forms, listedShare: listedShare(t), exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
     });
   }
 
   // ---------- verdicts per opposing Pokémon ----------
-  const verdicts = joint ? jointVerdicts() : [];
-  for (const t of joint ? [] : units.values()) {
-    if (!t.checks.length) continue;
-    const scored = t.candidates.map((c) => {
-      let misses = 0;
-      let sureMisses = 0;
-      let crits = 0;
-      for (const check of t.checks) {
-        const f = check.fits.find((x) => x.id === c.id);
-        if (!f || f.ok === null) continue;
-        if (!f.ok && !check.assumed) misses += check.unsure ? 0.5 : 1;
-        if (!f.ok && !check.assumed && !check.unsure) sureMisses++;
-        if (f.crit) crits++;
-      }
-      return { ...c, misses, sureMisses, crits };
-    });
-    // An unsure reading narrows the sets, but when it leaves none, it is the reading that is set aside.
-    const setAside = !scored.some((c) => c.misses === 0) && scored.some((c) => c.sureMisses === 0);
-    const fitting = scored.filter((c) => (setAside ? c.sureMisses : c.misses) === 0).sort((a, b) => a.crits - b.crits || b.weight - a.weight);
-    const share = fitting.reduce((a, c) => a + c.share, 0);
-    verdicts.push({ species: t.species, form: t.form.name, setAside, sheet: t.sheet, search: searchAll(t), candidates: t.candidates, checks: t.checks, total: scored.length, fitting, share, best: [...scored].sort((a, b) => a.misses - b.misses || a.crits - b.crits || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c) => (setAside ? c.sureMisses : c.misses) > 0).slice(0, 3) });
-  }
+  const verdicts = joint ? jointVerdicts() : [...units.values()].filter((t) => t.checks.length).map(soloVerdict);
 
   verdicts.sort((a, b) => a.checks[0].at - b.checks[0].at);
 
@@ -1127,19 +1302,21 @@ export function formatReview(review) {
     if (!counted) {
       lines.push('Every reading for this Pokémon depends on one of your sets, which are assumed, so nothing is ruled out. Pass `--team`.');
     } else if (v.fitting.length) {
-      lines.push(`${v.fitting.length} of ${v.total} listed sets fit ${v.setAside ? 'every sure reading; the unsure ones fit none' : 'everything seen'} (${Math.round(v.share * 100)}% of usage weight). Most likely:`, '');
-      for (const c of v.fitting.slice(0, 5)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%${c.ncp ? `, NCP "${c.ncp}"` : ''}${c.crits ? ', needs a crit' : ''})`);
+      lines.push(`${v.fitting.length} of ${v.total} listed sets fit ${v.setAside ? 'every reading that is not set aside below' : 'everything seen'} (${Math.round(v.share * 100)}% of usage weight). Most likely, by ladder use and how often each reading comes out as it did:`, '');
+      for (const c of v.fitting.slice(0, 5)) lines.push(`- ${v.forms.length > 1 ? `${c.form}, ` : ''}${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%${c.ncp ? `, NCP "${c.ncp}"` : ''}${c.crits ? ', needs a crit' : ''})`);
+      if (v.forms.length > 1) lines.push('', `The log does not say which form it is: ${v.forms.map((f) => `${f.name} ${Math.round(f.share * 100)}%`).join(', ')}.`);
     } else {
-      lines.push(`No listed set fits every reading. Closest:`, '');
+      lines.push(`No listed set fits every reading${v.search?.natures.length ? ', but a legal spread does: its set is not a listed one' : ''}. Closest:`, '');
       for (const c of v.best.slice(0, 3)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (misses ${c.misses})`);
     }
     const any = anySpread(v.search);
     if (any) lines.push('', any);
+    if (v.listedShare != null && v.listedShare < 0.995 && counted) lines.push('', `The listed spreads are ${Math.round(v.listedShare * 100)}% of what the ladder plays for it; the rest is some other spread, which only "Any spread" covers.`);
     if (v.fitting.length && v.ruledOut.length) {
-      lines.push('', `Ruled out: ${v.ruledOut.map((c) => `${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%)`).join('; ')}.`);
+      lines.push('', `Ruled out: ${v.ruledOut.map((c) => `${spreadLabel(c.spread)} @ ${c.item} (${((c.prior ?? c.share) * 100).toFixed(1)}% of usage weight)`).join('; ')}.`);
     }
     lines.push('', 'Based on:', '');
-    for (const c of v.checks) lines.push(`- T${c.turn}: ${c.text}${c.assumed ? ' (not counted: your set is assumed)' : ''}`);
+    for (const c of v.checks) lines.push(`- T${c.turn}: ${c.text}${c.assumed ? ' (not counted: your set is assumed)' : ''}${SET_ASIDE[c.state] ?? ''}`);
     lines.push('');
   }
   lines.push('## Turn by turn', '');
@@ -1158,6 +1335,12 @@ export function formatReview(review) {
   lines.push('');
   return lines.join('\n');
 }
+
+// Why a reading of your own match was not counted.
+const SET_ASIDE = {
+  aside: ' (set aside: nothing that explains the other readings explains this one; it may be misread, or something happened that the log does not have)',
+  disputed: ' (disagrees with another reading: nothing explains both, and nothing says which is wrong)',
+};
 
 const STAT_NAMES = { hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' };
 
