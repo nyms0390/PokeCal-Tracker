@@ -30,6 +30,8 @@ a { color: var(--accent); } a:hover { color: var(--accent-dark); }
 .page-nav a:hover { background: var(--accent-soft); }
 .page-nav a.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); box-shadow: none; }
 .header-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* As high as the page links, so the header does not grow when a log has several games. */
+.header-tools .segmented button { min-height: calc(var(--control-height) - 2px); }
 
 h1 { margin: 0; font-size: clamp(1.4rem, 2.5vw, 1.8rem); font-weight: 700; }
 h2 { margin: 0; font-size: var(--text-xl); font-weight: 700; }
@@ -101,7 +103,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .mon.target { border-color: var(--danger); box-shadow: 0 0 0 3px rgb(194 59 59 / 16%); }
 .mon.fainted { background: var(--surface-soft); }
 .mon.fainted .sprite, .mon.fainted .mon-name { opacity: 0.45; }
-.mon-top { display: flex; gap: 10px; align-items: center; }
+.mon-top { display: flex; gap: 10px; align-items: flex-start; }
 .sprite { width: 56px; height: 56px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-control); background: var(--surface-soft); font-weight: 700; color: var(--muted); }
 .sprite img { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
 .mon-name { font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
@@ -118,6 +120,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .bench { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+/* An empty bench would keep its gap and leave the message short of the edge. Live keeps the room, so nothing jumps. */
+[data-replay]:not(.live) .bench:empty { display: none; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
 /* As high as the field beside it, whatever the list holds: the list scrolls under its heading, the page does not grow. */
 .steps { display: flex; flex-direction: column; gap: 2px; padding: 16px; contain: size; }
@@ -174,6 +178,8 @@ button.link:hover:not(:disabled) { background: none; color: var(--accent-dark); 
 .editor legend { font-size: var(--text-sm); font-weight: 500; padding: 0 4px; }
 .editor .stages label.field { width: 64px; }
 .lineup-row { display: grid; grid-template-columns: 1.6fr 1fr 1.2fr; gap: 4px 8px; align-items: end; width: 100%; }
+/* Smaller, so that "189/189" and "No status" are not cut off. */
+.lineup-row label.field :is(input, select) { font-size: var(--text-sm); padding-inline: 6px; }
 .lineup-head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
 .lineup-head .check { min-height: 0; }
 label.field.quiet > span { font-size: var(--text-xs); color: var(--muted); }
@@ -236,7 +242,7 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .panel-tabs { margin-bottom: 8px; flex: none; }
 .panel-tabs button { flex: 1; min-height: 38px; }
 .sets-legend { margin: 0; padding: 0 2px 8px; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
-.set-cards { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
+.set-cards { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; container-type: inline-size; }
 .set-cards > * { flex: none; }
 .set-card { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); padding: 8px 12px 10px; display: grid; gap: 8px; min-width: 0; }
 .set-card.on { background: var(--surface-tint); border-color: var(--accent); }
@@ -251,15 +257,16 @@ button.set-head:hover strong { color: var(--accent-dark); }
 .on .set-name strong { color: var(--accent-dark); }
 .set-meta { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
 .set-items { display: flex; gap: 2px; align-items: flex-end; }
-.set-item { display: flex; flex-direction: column; align-items: center; min-width: 34px; font-size: var(--text-xs); font-weight: 600; color: var(--muted); line-height: 1.2; }
+.set-item { display: flex; flex-direction: column; align-items: center; width: 38px; font-size: var(--text-xs); font-weight: 600; color: var(--muted); line-height: 1.2; }
 .item-icon { width: 24px; height: 24px; flex: none; opacity: 0.6; text-align: center; line-height: 24px; }
-.set-item:first-child:not(.listed) { min-width: 40px; color: var(--accent-dark); font-weight: 700; font-size: 0.8rem; }
+.set-item .pill { padding-inline: 6px; }
+.set-item:first-child:not(.listed) { color: var(--accent-dark); font-weight: 700; font-size: 0.8rem; }
 .set-item:first-child:not(.listed) .item-icon { transform: scale(1.33); margin-bottom: 5px; opacity: 1; }
 .set-item.listed .item-icon { opacity: 0.45; filter: grayscale(1); }
 .folded .set-head { min-height: 36px; }
 .folded .set-head .sprite, .folded .set-head .sprite img { width: 32px; height: 32px; margin: auto; }
 .folded .set-meta, .folded .set-item:nth-child(n+4) { display: none; }
-.folded .set-item, .folded .set-item:first-child:not(.listed) { flex-direction: row; min-width: 0; margin-left: 6px; gap: 2px; }
+.folded .set-item, .folded .set-item:first-child:not(.listed) { flex-direction: row; width: auto; margin-left: 6px; gap: 2px; }
 .folded .set-item:first-child:not(.listed) .item-icon { transform: none; margin: 0; }
 .sp-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
 .sp-share { text-align: right; font-size: var(--text-sm); font-weight: 600; color: var(--accent); }
@@ -284,6 +291,12 @@ button.reading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
 .reading-text { font-size: 0.8rem; font-weight: 600; }
 .reading-text small { display: flex; gap: 5px; align-items: center; margin-top: 1px; font-size: var(--text-xs); color: var(--muted); }
 .reading-fits { font-size: 0.8rem; font-weight: 700; color: var(--accent-dark); text-align: right; }
+/* A narrow panel: room for the name before the third item, and for the nature's arrows. */
+@container (max-width: 320px) {
+  .set-item:nth-child(n+3) { display: none; }
+  .sp-row { grid-template-columns: minmax(0, 1fr) 40px; gap: 4px; }
+  .sp-cell .sp-caption { font-size: 0.62rem; letter-spacing: -0.02em; }
+}
 .sets-note { margin: 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fbf1d9; color: var(--warning-dark); font-size: var(--text-sm); }
 .team-form { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-soft); padding: 12px; }
 .team-form h4 { margin: 0; font-size: var(--text-md); font-weight: 700; }
