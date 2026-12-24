@@ -49,16 +49,20 @@ function itemIcon({ name: english, share, seen, icon }, state) {
     seen ? span('pill good', t('seen')) : span('', share === 1 && listed ? t('listed') : percent(share)));
 }
 
+const SIDES = { you: 'Near side', opp: 'Far side' };
 const SAYS = {
+  known: () => t('Pasted set'),
   narrowed: (c) => t('{fits} of {total} sets fit', c),
   none: (c) => t('None of {total} listed sets fit', c),
-  open: (c) => tn(c.total, 'Not narrowed · all {n} set fit', 'Not narrowed · all {n} sets fit'),
+  open: (c, brief) => brief ? tn(c.total, 'All {n} set fit', 'All {n} sets fit') : tn(c.total, 'Not narrowed · all {n} set fit', 'Not narrowed · all {n} sets fit'),
   unread: () => t('Spread unknown'),
   waiting: () => '',
 };
 
-// theirSets({ host, sprite, go }): sprite(species, info) gives a picture, go(step) moves the field.
+// theirSets({ host, sprite, go }): sprite(species, info, side) gives a picture, go(step) moves the field.
 export function theirSets({ host, sprite, go }) {
+  // A broadcast has no side of yours: both players' cards, in the order the field has them.
+  const cardsShown = () => data.sides?.flatMap((s) => s.cards.map((c) => ({ ...c, side: s.side }))) ?? data.cards;
   let key = null, data = null, error = null, selected = null, allSpreads = false, step = 0, pasting = false, draft = '', refused = null; // refused: why the pasted team was not taken
   let drawn = null, about = null;
 
@@ -73,6 +77,12 @@ export function theirSets({ host, sprite, go }) {
   }
 
   function show(next) {
+    // Games read together show the same sets: going from one to the other keeps the cards as they are.
+    if (data?.games?.includes(next.game) && about.id === next.id && about.rev === next.rev && about.game !== next.game) {
+      about = next; step = next.step; drawn = key = `${next.id} ${next.rev} ${next.game}`;
+      draw(true);
+      return;
+    }
     about = next; step = next.step;
     const nextKey = `${next.id} ${next.rev} ${next.game}`;
     if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; refused = null; draw(true); load(); } else draw(false);
@@ -105,12 +115,17 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: told(error) })];
     if (!data) return [el('p', { className: 'supporting', textContent: t('Checking their sets…') })];
     const parts = [];
-    if (data.cards.some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: t('% = chance, by ladder usage of the listed sets that still fit') }));
-    const cards = data.cards.map(card);
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage of the listed sets that still fit') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
+    const cards = cardsShown().map(card);
+    if (data.broadcast) {
+      let first = 0;
+      const heads = data.sides.map((s) => { const at = first; first += s.cards.length; return [at, el('h4', { className: 'set-player', textContent: s.name ?? t(SIDES[s.side]) })]; });
+      for (const [at, head] of heads.reverse()) cards.splice(at, 0, head);
+    }
     if (data.missing.length || pasting) cards.unshift(teamForm());
-    else if (data.team) cards.push(el('button', { type: 'button', className: 'link', textContent: t('Change your team'), onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
+    else if (data.team && !data.broadcast) cards.push(el('button', { type: 'button', className: 'link', textContent: t('Change your team'), onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
     for (const note of data.notes) cards.unshift(el('p', { className: 'sets-note', textContent: told(`Your ${note}`) }));
-    if (!data.cards.length) cards.push(el('p', { className: 'supporting', textContent: t('No opposing Pokémon was read in this game.') }));
+    if (!cardsShown().length) cards.push(el('p', { className: 'supporting', textContent: t(data.broadcast ? 'No Pokémon was read in this game.' : 'No opposing Pokémon was read in this game.') }));
     parts.push(el('div', { className: 'set-cards' }, ...cards));
     return parts;
   }
@@ -140,21 +155,21 @@ export function theirSets({ host, sprite, go }) {
   }
 
   function card(c, index) {
-    const on = selected === index, folded = selected != null && !on;
-    const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1;
-    const picture = sprite(c.species, data.pokemon[c.species]);
-    const meta = SAYS[c.state](c);
+    const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
+    const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
+    const picture = sprite(c.species, data.pokemon[c.species], c.side);
+    const meta = SAYS[c.state](c, Boolean(data.broadcast));
     const head = el(opens ? 'button' : 'div', { className: 'set-head' }, picture,
       el('span', { className: 'set-name' }, el('strong', { textContent: nameOf('pokemon', c.species) }),
         el('span', { className: 'set-meta' }, meta, c.unsure ? span('pill warning', t('unsure')) : null)),
-      c.state === 'waiting' ? span('pill warning', t(data.openSheet ? 'Stat points not shown' : 'Waiting for your team'))
+      c.state === 'waiting' ? span('pill warning', t('Waiting for your team'))
         : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
     if (opens) {
       head.type = 'button';
       head.setAttribute('aria-expanded', String(on));
       head.addEventListener('click', () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); });
     }
-    return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}` }, head, ...(on ? details(c) : folded ? [] : [summary(c)]));
+    return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
   }
 
   // At rest: the likeliest listed spread, or what is possible when none of them fits.
@@ -191,11 +206,11 @@ export function theirSets({ host, sprite, go }) {
       out.push(el('div', { className: 'set-part' },
         el('h4', {}, span('', tn(c.counted, '{some} of {n} reading narrowed it', '{some} of {n} readings narrowed it', { some: c.readings.filter((r) => !r.aside).length })), c.readings.length ? span('', t('sets that fit')) : null),
         ...c.readings.map((r) => {
-          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', t('T{n}', { n: r.turn })),
-            el('span', { className: 'reading-text' }, told(r.text), el('small', {}, t(r.kind), r.unsure ? span('pill warning', t(r.aside ? 'HP unsure, not counted' : 'HP reading unsure')) : null)),
+          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `${t('G{n}', { n: r.gameName })} ` : ''}${t('T{n}', { n: r.turn })}`),
+            el('span', { className: 'reading-text' }, told(r.text), el('small', {}, t(r.kind), r.disputed ? span('pill warning', t('disagrees with another reading')) : r.unsure ? span('pill warning', t(r.aside ? 'HP unsure, not counted' : 'HP reading unsure')) : r.aside ? span('pill warning', t('not counted')) : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: t('of {total}', r) })));
-          b.dataset.step = r.step;
-          b.addEventListener('click', () => { b.blur(); go(r.step); });
+          if (!r.game || r.game === about.game) b.dataset.step = r.step;
+          b.addEventListener('click', () => { b.blur(); go(r.step, r.game); });
           return b;
         })));
     }

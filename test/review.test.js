@@ -156,7 +156,7 @@ const hitFrom100 = (species, move, to, { weather, first = [] } = {}) => reviewLo
   ...first,
   event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move, targets: ['opp.left'] }),
   event({ type: 'hp', side: 'opp', slot: 'left', species, from: 100, to, unit: 'pct', cause: 'move' }),
-], { teamPaste: POLITOED }).verdicts[0].fitting;
+], { teamPaste: POLITOED }).verdicts[0]?.fitting;
 const itemSet = (fitting) => new Set(fitting.map((c) => c.item));
 
 test('Focus Sash: a KO from full HP rules it out, and a hit that leaves 1% can be explained by it', () => {
@@ -173,9 +173,9 @@ test('Focus Sash: the same holds where only a crit reaches the KO', () => {
   assert.ok(left1.every((c) => c.crits === 1));
 });
 
-test('Focus Sash: a KO says nothing of a Sash that was Tricked away before it', () => {
+test('a hit on a Pokémon whose item was Tricked away before it is not checked: what it holds now is not known', () => {
   const trick = event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Trick', targets: ['opp.left'] });
-  assert.ok(itemSet(hitFrom100('Arcanine-Hisui', 'Hydro Pump', 0, { weather: 'rain', first: [trick] })).has('Focus Sash'));
+  assert.equal(hitFrom100('Arcanine-Hisui', 'Hydro Pump', 0, { weather: 'rain', first: [trick] }), undefined);
 });
 
 // How many item readings Weavile's moves give: one list of moves a turn.
@@ -286,4 +286,22 @@ test('each reading names the line of the log it was made on', () => {
   const log = waterSpoutLog({ shellSmash: true });
   const [check] = reviewLog(ctx, log, { teamPaste: POLITOED }).verdicts[0].checks;
   assert.equal(log[check.at].type, 'hp');
+});
+
+test('your Pokémon with unread HP is not taken for one about to faint: Blaze does not count', () => {
+  const at = { species: 'Charizard', hp: { cur: 155, max: 155 } };
+  const log = (between) => [{ type: 'match', profile: 'player-zh', players: {}, yourTeam: '' }, { type: 'turn', n: 1, field: {}, active: { you: { left: at }, opp: { left: { species: 'Incineroar', hp: { pct: 100 } } } } }, ...between,
+    { type: 'move', side: 'you', slot: 'left', species: 'Charizard', move: 'Flamethrower', targets: ['opp.left'], conf: 'sure' }, { type: 'hp', side: 'opp', slot: 'left', species: 'Incineroar', from: 100, to: 72, unit: 'pct', cause: 'move', conf: 'sure' }];
+  const teamPaste = 'Charizard @ Charcoal\nAbility: Blaze\nLevel: 50\nSPs: 2 HP / 32 SpA / 32 Spe\nModest Nature';
+  const fits = (between) => reviewLog(ctx, log(between), { teamPaste }).verdicts[0].checks.map((c) => c.fits.filter((f) => f.ok).length);
+  const full = fits([]);
+  assert.equal(full.length, 1);
+  assert.deepEqual(fits([{ type: 'hp', side: 'you', slot: 'left', species: 'Charizard', from: null, to: null, unit: 'hp', cause: 'item', conf: 'sure' }]), full);
+});
+
+test("your own Quick Claw may have made it move first, so that says nothing of the opponent's Speed", () => {
+  const log = [{ type: 'match', profile: 'player-zh', players: {}, yourTeam: '' }, { type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Torkoal', hp: { cur: 177, max: 177 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
+    { type: 'move', side: 'you', slot: 'left', species: 'Torkoal', move: 'Heat Wave', targets: ['opp.left'], conf: 'sure' }, { type: 'move', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Dire Claw', targets: ['you.left'], conf: 'sure' }];
+  const checks = (item) => reviewLog(ctx, log, { teamPaste: `Torkoal @ ${item}\nAbility: Drought\nLevel: 50\nSPs: 32 HP\nQuiet Nature` }).verdicts.flatMap((v) => v.checks.filter((c) => c.kind === 'speed')).length;
+  assert.deepEqual([checks('Charcoal'), checks('Quick Claw')], [1, 0]);
 });

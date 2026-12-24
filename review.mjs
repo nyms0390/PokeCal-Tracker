@@ -20,6 +20,8 @@ import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
+import { jointListed, jointSearch } from './joint-sets.mjs';
+import { isBroadcast } from './broadcast.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
 const CONSUMABLE = /berry|herb|seed|sash|gem|booster|balloon/i;
@@ -28,6 +30,24 @@ const CALLS_A_MOVE = new Set(['assist', 'copycat', 'mefirst', 'metronome', 'mirr
 // Moves after which a Pokémon's item is not the one it came with: its user's, and its target's.
 const CHANGES_OWN_ITEM = new Set(['trick', 'switcheroo', 'thief', 'covet', 'bestow', 'fling']);
 const CHANGES_TARGET_ITEM = new Set(['trick', 'switcheroo', 'thief', 'covet', 'bestow', 'knockoff', 'corrosivegas']);
+// What changes the field for the moves after it in the same turn: abilities as their Pokémon comes in, and moves.
+const ABILITY_FIELD = { grassysurge: { terrain: 'grassy' }, psychicsurge: { terrain: 'psychic' }, electricsurge: { terrain: 'electric' }, mistysurge: { terrain: 'misty' }, drought: { weather: 'sun' }, drizzle: { weather: 'rain' }, sandstream: { weather: 'sand' }, snowwarning: { weather: 'snow' } };
+const MOVE_FIELD = { grassyterrain: { terrain: 'grassy' }, psychicterrain: { terrain: 'psychic' }, electricterrain: { terrain: 'electric' }, mistyterrain: { terrain: 'misty' }, sunnyday: { weather: 'sun' }, raindance: { weather: 'rain' }, sandstorm: { weather: 'sand' }, snowscape: { weather: 'snow' } };
+const SCREEN_MOVES = { reflect: 'Reflect', lightscreen: 'Light Screen', auroraveil: 'Aurora Veil' };
+// Abilities that change the hits of everyone on the field.
+const FIELD_ABILITIES = new Set(['fairyaura', 'darkaura', 'swordofruin', 'beadsofruin', 'tabletsofruin', 'vesselofruin']);
+const STATUS = { brn: 'burn', par: 'paralysis', psn: 'poison', tox: 'toxic', slp: 'sleep', frz: 'freeze' };
+// Moves that end a screen on the other side, or the terrain; and those whose power goes by the user's own HP.
+const BREAKS_SCREENS = new Set(['brickbreak', 'psychicfangs', 'ragingbull', 'defog']);
+const ENDS_TERRAIN = new Set(['icespinner', 'steelroller', 'defog']);
+// What lets its holder move first now and then, whatever its Speed.
+const JUMPS_AHEAD = new Set(['quickclaw', 'custapberry', 'quickdraw']);
+const jumpsAhead = (state) => JUMPS_AHEAD.has(state.item?.id) || JUMPS_AHEAD.has(state.ability?.id);
+const NEVER_IDLE = new Set(['focussash', 'focusband', 'choicescarf', 'ironball', 'machobrace', 'quickpowder']);
+const POWER_BY_HP = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
+const POWER_BY_SPEED = new Set(['electroball', 'gyroball']); // in steps, or up to a limit
+const FRISKED = /frisk|察覺/i; // a berry another Pokémon's Frisk shows is still held
+const NO_STAGES = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 const MIN_ITEM_PERCENT = 2;
 const MAX_SPREADS = 14;
 const ASSUMED_NOTE = ' (uses an assumed set for your Pokémon, so it does not count)';
@@ -235,7 +255,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // A nickname the reader could not place is still text in the log: the paste says whose it is.
   const nicknames = teamNicknames(ctx, teamPaste);
   const events = withSpecies(log, 'you', nicknames);
-  const match = events.find((e) => e.type === 'match') ?? {};
+  const matches = events.filter((e) => e.type === 'match');
+  // Games of one match read together (sameMatch) hold one match line each; what one of them lacks another may have.
+  const match = matches.length < 2 ? matches[0] ?? {} : { ...matches[0], ...Object.fromEntries(['yourTeam', 'oppSheet'].map((k) => [k, matches.map((m) => m[k]).find(Boolean) ?? ''])), players: Object.fromEntries(['you', 'opp'].map((k) => [k, matches.map((m) => m.players?.[k]).find(Boolean) ?? null])) };
+  // A broadcast shows neither player's stat points: no side is "yours".
+  const joint = isBroadcast(match, events);
   const pasteSets = parseTeamPaste(ctx, teamPaste);
   // Your team as the game's own team sheet showed it (parse.mjs, own-team.mjs): sets with their stat points are as
   // exact as --team, which still wins.
@@ -277,52 +301,61 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     return own.get(entry.id);
   };
 
-  const oppReveals = new Map();
+  // What each side's Pokémon showed: "side:id" -> { item, ability }.
+  const reveals = new Map();
   for (const e of events) {
-    if (e.type === 'reveal' && e.side === 'opp') {
-      const id = entryOf(ctx, e.species)?.id;
-      if (!id) continue;
-      const r = oppReveals.get(id) ?? {};
-      if (e.item) r.item = e.item;
-      if (e.ability) r.ability = e.ability;
-      oppReveals.set(id, r);
-    }
+    if (e.type !== 'reveal' || !e.side) continue;
+    const id = entryOf(ctx, e.species)?.id;
+    if (!id) continue;
+    const r = reveals.get(`${e.side}:${id}`) ?? {};
+    if (e.item) r.item = e.item;
+    if (e.ability) r.ability = e.ability;
+    reveals.set(`${e.side}:${id}`, r);
   }
   // Stat stages, consumed items and hits taken stay with the Pokémon when it Mega Evolves.
   const baseId = (species) => {
     const entry = entryOf(ctx, species);
     return entryOf(ctx, entry?.baseSpecies)?.id ?? entry?.id;
   };
-  // The Mega form each opposing Pokémon takes in this game. Before and after it is one Pokémon with one set, so its
-  // readings are judged together, against the listed sets of the Mega form with its stone.
-  const oppMega = new Map();
-  for (const e of events) {
-    const names = e.type === 'turn' ? Object.values(e.active?.opp ?? {}).map((x) => x?.species) : e.side === 'opp' ? [e.form, e.species, e.in] : [];
-    for (const entry of names.filter((n) => typeof n === 'string').map((n) => entryOf(ctx, n))) if (isMega(entry)) oppMega.set(baseId(entry.name), entry);
+  // The Mega form each Pokémon takes in this game ("side:id" -> its entry). Before and after it is one Pokémon with one
+  // set, so its readings are judged together, against the listed sets of the Mega form with its stone.
+  const megaOf = new Map();
+  for (const e of events) for (const side of ['you', 'opp']) {
+    const names = e.type === 'turn' ? Object.values(e.active?.[side] ?? {}).map((x) => x?.species) : e.side === side ? [e.form, e.species, e.in] : [];
+    for (const entry of names.filter((n) => typeof n === 'string').map((n) => entryOf(ctx, n))) if (isMega(entry)) megaOf.set(`${side}:${baseId(entry.name)}`, entry);
   }
-  const opp = new Map();
-  const oppFor = (species) => {
+  // The Pokémon whose sets are worked out, by "side:id": the opponent's, and on a broadcast both sides'.
+  const units = new Map();
+  const unitFor = (side, species) => {
     const entry = entryOf(ctx, species);
     if (!entry) return null;
-    const mega = oppMega.get(baseId(species)) ?? null;
-    const id = mega ? baseId(species) : entry.id;
-    if (!opp.has(id)) {
+    const mega = megaOf.get(`${side}:${baseId(species)}`) ?? null;
+    const id = `${side}:${mega ? baseId(species) : entry.id}`;
+    if (!units.has(id)) {
       const base = entryOf(ctx, entry.baseSpecies) ?? entry;
-      const reveal = oppReveals.get(entry.id) ?? oppReveals.get(base.id) ?? {};
+      const reveal = reveals.get(`${side}:${entry.id}`) ?? reveals.get(`${side}:${base.id}`) ?? {};
       // The sheet shows the form the Pokémon starts in: a Mega form keeps its nature, and has an ability and an item of
       // its own. Other forms (Rotom-Wash, Indeedee-F) are on the sheet as themselves.
-      const shown = oppSheet.get(entry.id) ?? oppSheet.get(base.id) ?? {};
+      const sheets = side === 'opp' ? oppSheet : ownSheet;
+      const shown = sheets.get(entry.id) ?? sheets.get(base.id) ?? {};
       const sheet = mega ? { nature: shown.nature } : shown;
       const item = mega ? megaStone(ctx, mega.name) : sheet.item ?? (entry.id !== base.id ? null : reveal.item) ?? null;
       const ability = shown.ability ?? reveal.ability ?? null; // of the form it starts in
       const form = mega ?? formInGame(ctx, entry);
-      const candidates = opponentCandidates(ctx, form.name, { item, ability: mega ? null : ability, nature: sheet.nature });
+      let candidates = opponentCandidates(ctx, form.name, { item, ability: mega ? null : ability, nature: sheet.nature });
+      // A pasted set is the only one it can be.
+      const exact = side === 'you' ? [pasteSets, screenSets].map((sets) => sets.get(entry.id) ?? sets.get(base.id)).find(Boolean) : null;
+      if (exact) {
+        const state = sideState(ctx, null, { set: exact });
+        candidates = [{ id: 'paste', spread: `${state.nature}:${STAT_KEYS.map((k) => state.sp[k] ?? 0).join('/')}`, item: state.item?.name ?? 'none', source: 'paste', weight: 1, share: 1, state: mega ? { ...state, pokemon: mega, ability: sideState(ctx, mega.name, {}).ability } : state }];
+      }
       // What the sheet fixed, for the report.
       const fromSheet = [sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
-      opp.set(id, { species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, ability, itemKnown: Boolean(item), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null });
+      units.set(id, { side, species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, ability, exact: Boolean(exact), itemKnown: Boolean(item || exact), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null });
     }
-    return opp.get(id);
+    return units.get(id);
   };
+  const oppFor = (species) => unitFor('opp', species);
   // What the form on the field changes in the candidate sets: a Pokémon that Mega Evolves in this game is read before
   // that too, with the stats and ability it had then.
   const formState = (t, species) => {
@@ -346,45 +379,108 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const stages = new Map();
   const consumed = new Set();
   const hitsReceived = new Map();
-  const oppPct = new Map();
+  const hpShare = new Map(); // "side:id" -> percent of its HP, as last read
+  const statuses = new Map(); // "side:id" -> the engine's word for its status
+  const fieldAbility = new Map(); // "side:id" -> its ability, where it is sure
   let field = {};
+  let nextField = null; // the field the next choose screen shows: whether a Tailwind or Trick Room of this turn took hold
+  let coming = new Map(); // "side:id" -> a status the next choose screen shows and this one did not: taken some time this turn
+  let helped = new Set(); // "side:id" of each Pokémon given a Helping Hand this turn
   let turn = 0;
+  let game = 0;
   let moves = [];
+  const links = []; // on a broadcast: each reading as a question about two sets (joint-sets.mjs)
   const notes = [];
   const turnNotes = new Map();
+  const turnName = () => (matches.length > 1 ? `G${matches[game]?.game ?? game + 1} T${turn}` : turn);
   const addNote = (text) => {
-    if (!turnNotes.has(turn)) turnNotes.set(turn, []);
-    turnNotes.get(turn).push(text);
+    if (!turnNotes.has(turnName())) turnNotes.set(turnName(), []);
+    turnNotes.get(turnName()).push(text);
   };
-  const stageOf = (side, species) => stages.get(`${side}:${baseId(species)}`) ?? { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
-  const stateFor = (side, species, base) => ({
-    ...base,
-    stages: stageOf(side, species),
-    itemConsumed: consumed.has(`${side}:${baseId(species)}`) || undefined,
-    tailwind: Boolean(field.tailwind?.[side]),
-  });
-  const fieldFor = () => createField({ format: 'doubles', weather: field.weather ?? '', terrain: field.terrain ?? '', trickRoom: Boolean(field.trickRoom) });
+  const ref = (side, species) => `${side}:${baseId(species)}`;
+  // Everything a move meets: what changes during its turn, also by the move itself, must not reach back to it.
+  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemMoved: new Set(itemMoved) });
+  const stateFor = (board, side, species, base) => {
+    const id = ref(side, species);
+    const gone = board.consumed.has(id);
+    return {
+      ...base,
+      stages: board.stages.get(id) ?? NO_STAGES,
+      itemConsumed: gone || undefined,
+      ...(gone ? { item: null } : {}),
+      status: board.statuses.get(id) ?? '',
+      tailwind: Boolean(board.field.tailwind?.[side]),
+    };
+  };
+  const abilityOn = (side, species) => {
+    const entry = entryOf(ctx, species);
+    if (!entry) return '';
+    if (isMega(entry)) return normalizeId(entry.abilities?.[0]);
+    const sheet = side === 'opp' ? oppSheet : ownSheet;
+    // The log gives a Mega's ability under its first name too, so only one this form can have is taken.
+    const can = (entry.abilities ?? []).map(normalizeId);
+    return [fieldAbility.get(ref(side, species)), sheet.get(entry.id)?.ability, reveals.get(`${side}:${entry.id}`)?.ability, can.length === 1 ? can[0] : ''].map(normalizeId).find((a) => can.includes(a)) ?? '';
+  };
+  // The field for a hit, or for who moves first when no attacker is given.
+  const fieldFor = (board, attacker = null, target = null) => {
+    const f = board.field;
+    const on = [...board.active].map(([slot, species]) => [slot.split('.')[0], species]);
+    const screens = target && !BREAKS_SCREENS.has(attacker.moveEntry?.id) ? f.screens?.[target.side] ?? [] : [];
+    return createField({
+      format: 'doubles', weather: f.weather ?? '', terrain: f.terrain ?? '', trickRoom: Boolean(f.trickRoom),
+      attackerSide: { helpingHand: Boolean(attacker && board.helped.has(ref(attacker.side, attacker.species))) },
+      defenderSide: { reflect: screens.includes('Reflect'), lightScreen: screens.includes('Light Screen'), auroraVeil: screens.includes('Aurora Veil'), friendGuard: Boolean(target && on.some(([side, sp]) => side === target.side && baseId(sp) !== baseId(target.species) && abilityOn(side, sp) === 'friendguard')) },
+      bystanderAbilities: on.map(([side, sp]) => abilityOn(side, sp)).filter((a) => FIELD_ABILITIES.has(a)),
+    });
+  };
+  const comesIn = (side, species) => {
+    const sets = ABILITY_FIELD[abilityOn(side, species)];
+    if (sets) field = { ...field, ...sets };
+  };
   let lastMove = null;
   let turnMoves = []; // every move this turn, for hits whose damage was never read
   let at = 0; // the line of the event being read, so a reading can be shown at its step
-  const picked = new Map(); // opposing Pokémon on the field -> the move it picked since it came in
+  const picked = new Map(); // "side:id" of a Pokémon on the field -> the move it picked since it came in
   const readings = new Map(); // check -> how to test it against any stat points (spread-search.mjs)
   const itemUnknown = new Set(); // "side:id" of each Pokémon whose item may not be the one it came with
+  const itemMoved = new Set(); // the same, without those whose item was only aimed at: a hit that was blocked, a Mega Stone
   let itemsTaken = []; // the same, of the last move's targets: they had their item when it hit them
-  let called = new Set(); // opposing Pokémon that used a move this turn which uses another one
+  const aimed = new Set(); // "side:id" of each Pokémon a move that takes items was used on this turn, with no hit read
+  let called = new Set(); // "side:id" of each Pokémon that used a move this turn which uses another one
+  const landed = new Set(); // "side:id" of each Pokémon the last move hit
+  const fainted = new Set(); // "side:id" of each Pokémon that fainted this game
+  let replayed = false; // a broadcast shows earlier moves again: what is read until the next choose screen is not this turn's
   let enduring = new Set(); // "side:id" of each Pokémon that used Endure this turn
 
   for (const [index, e] of events.entries()) {
     at = index;
+    if (e.type === 'match' && index > events.indexOf(matches[0])) {
+      // The next game of the same match: the sets are the same, everything else starts over.
+      game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
+      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted]) x.clear();
+      replayed = false;
+      continue;
+    }
     if (['turn', 'switch', 'move'].includes(e.type)) {
-      for (const id of itemsTaken) itemUnknown.add(id);
+      for (const id of itemsTaken) {
+        itemUnknown.add(id);
+        if (megaOf.has(id)) continue;
+        // A status move (Trick) leaves no line to tell whether it worked. A hit without one was blocked, or not read.
+        if (landed.has(id) || lastMove?.moveEntry?.category === 'Status') itemMoved.add(id); else aimed.add(id);
+      }
+      landed.clear();
       itemsTaken = [];
     }
     if (e.type === 'turn') {
       called = new Set();
       enduring = new Set();
+      helped = new Set();
+      replayed = false;
       turn = e.n;
       field = e.field ?? {};
+      const next = events.slice(index + 1).find((x) => x.type === 'turn' || x.type === 'match' || x.type === 'end');
+      nextField = next?.field ?? null;
+      coming = new Map(['you', 'opp'].flatMap((side) => Object.values(next?.active?.[side] ?? {}).filter((a) => STATUS[a?.status]).map((a) => [ref(side, a.species), STATUS[a.status]])));
       moves = [];
       turnMoves = [];
       lastMove = null;
@@ -392,54 +488,131 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       for (const side of ['you', 'opp']) {
         for (const [slot, a] of Object.entries(e.active?.[side] ?? {})) {
           active.set(key(side, slot), a.species);
-          if (side === 'opp' && a.hp?.pct != null) oppPct.set(baseId(a.species), a.hp.pct);
+          const share = a.hp?.pct ?? (a.hp?.max ? a.hp.cur / a.hp.max * 100 : null);
+          // It has less HP than was read last, so the hit may have landed.
+          if (aimed.has(ref(side, a.species)) && !(share >= (hpShare.get(ref(side, a.species)) ?? 101))) itemMoved.add(ref(side, a.species));
+          if (share != null) hpShare.set(ref(side, a.species), share);
+          if (STATUS[a.status]) statuses.set(ref(side, a.species), STATUS[a.status]); else statuses.delete(ref(side, a.species));
+          if (coming.get(ref(side, a.species)) === STATUS[a.status]) coming.delete(ref(side, a.species));
+          fainted.delete(ref(side, a.species));
         }
       }
-      const theirs = ['left', 'right'].map((slot) => baseId(active.get(key('opp', slot))));
-      for (const id of picked.keys()) if (!theirs.includes(id)) picked.delete(id);
+      aimed.clear();
+      const there = [...active].map(([slot, species]) => ref(slot.split('.')[0], species));
+      for (const id of picked.keys()) if (!there.includes(id)) picked.delete(id);
       continue;
     }
     if (e.type === 'switch') {
       if (e.in) {
         active.set(key(e.side, e.slot), e.in);
         stages.delete(`${e.side}:${baseId(e.in)}`);
-        if (e.side === 'opp') picked.delete(baseId(e.in));
+        picked.delete(ref(e.side, e.in));
+        comesIn(e.side, e.in);
       }
       continue;
     }
     if (e.type === 'mega') {
       active.set(key(e.side, e.slot), e.form);
+      comesIn(e.side, e.form);
+      continue;
+    }
+    if (e.type === 'faint') {
+      active.delete(key(e.side, e.slot));
+      fainted.add(ref(e.side, e.species));
       continue;
     }
     if (e.type === 'stat') {
       const id = `${e.side}:${baseId(e.species)}`;
-      const s = { ...(stages.get(id) ?? { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }) };
+      const s = { ...(stages.get(id) ?? NO_STAGES) };
       for (const [k, v] of Object.entries(e.stages ?? {})) s[k] = Math.max(-6, Math.min(6, (s[k] ?? 0) + v));
       stages.set(id, s);
       continue;
     }
-    if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item)) {
+    if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item) && !FRISKED.test(e.raw ?? '')) {
       consumed.add(`${e.side}:${baseId(e.species)}`);
       continue;
     }
+    if (e.type === 'reveal' && e.ability) {
+      // An ability known before has done its part when its Pokémon came in; read again, it undoes nothing set since.
+      const before = fieldAbility.get(ref(e.side, e.species));
+      fieldAbility.set(ref(e.side, e.species), e.ability);
+      if (normalizeId(before) !== normalizeId(e.ability)) comesIn(e.side, e.species);
+      continue;
+    }
+    if (joint && e.type === 'move' && !replayed && entryOf(ctx, e.species)) {
+      const id = ref(e.side, e.species);
+      const again = moves.some((m) => ref(m.side, m.species) === id) && !called.has(id) && !ctx.moveLookup.get(normalizeId(e.move))?.flags?.dance;
+      // A Pokémon that has fainted, or has moved already, is seen in a highlight (or in a turn whose start was not read).
+      replayed = fainted.has(id) || again;
+      if (replayed) addNote(`from ${e.species}'s ${e.move} on: not checked, it ${fainted.has(id) ? 'had fainted' : 'had moved already'}, so this is a replay or another turn`);
+    }
+    if (replayed && ['move', 'hp', 'stat'].includes(e.type)) continue;
     if (e.type === 'move') {
       const move = ctx.moveLookup.get(normalizeId(e.move));
-      const m = { ...e, moveEntry: move, priority: move?.priority ?? 0 };
+      const m = { ...e, moveEntry: move, priority: move?.priority ?? 0, board: boardNow(), hitsReceived: hitsReceived.get(ref(e.side, e.species)) ?? 0 };
       lastMove = m;
       turnMoves.push(m);
       if (turn > 0) {
-        for (const earlier of moves) checkOrder(earlier, m);
-        moves.push(m);
+        // A second move in one turn (Instruct, Dancer) says nothing of the order.
+        if (!moves.some((x) => x.side === m.side && x.species === m.species)) {
+          for (const earlier of moves) checkOrder(earlier, m);
+          moves.push(m);
+        }
       }
       checkItem(m);
+      if (move) changesField(m, move);
       continue;
     }
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
+      if (e.effect !== 'immune') landed.add(ref(e.side, e.species));
       checkHit(lastMove, e);
+      setHp(e);
       continue;
     }
-    if (e.type === 'hp' && e.side === 'opp' && e.to != null) oppPct.set(baseId(e.species), e.to);
+    if (e.type === 'hp') setHp(e);
+  }
+
+  function setHp(e) {
+    if (e.to == null) { hpShare.set(ref(e.side, e.species), null); return; }
+    const max = e.unit === 'hp' ? observedMaxHp.get(baseId(e.species)) : 100;
+    if (max) hpShare.set(ref(e.side, e.species), e.to / max * 100);
+  }
+
+  // A Tailwind, a Trick Room or a screen counts from the move on when the next choose screen has it (or there is none).
+  function changesField(m, move) {
+    const holds = (test) => !nextField || test(nextField);
+    const other = m.side === 'you' ? 'opp' : 'you';
+    if (BREAKS_SCREENS.has(move.id)) field = { ...field, screens: { ...field.screens, [other]: (field.screens?.[other] ?? []).filter((x) => nextField?.screens?.[other]?.includes(x)) } };
+    if (ENDS_TERRAIN.has(move.id) && nextField?.terrain !== field.terrain) field = { ...field, terrain: '' };
+    if (MOVE_FIELD[move.id]) field = { ...field, ...MOVE_FIELD[move.id] };
+    if (move.id === 'tailwind' && holds((f) => f.tailwind?.[m.side])) field = { ...field, tailwind: { ...field.tailwind, [m.side]: true } };
+    if (move.id === 'trickroom' && holds((f) => Boolean(f.trickRoom) !== Boolean(field.trickRoom))) field = { ...field, trickRoom: !field.trickRoom };
+    if (SCREEN_MOVES[move.id] && holds((f) => f.screens?.[m.side]?.includes(SCREEN_MOVES[move.id]))) field = { ...field, screens: { ...field.screens, [m.side]: [...field.screens?.[m.side] ?? [], SCREEN_MOVES[move.id]] } };
+    if (move.id === 'helpinghand') for (const [slot, species] of active) if (slot.startsWith(`${m.side}.`) && slot !== key(m.side, m.slot)) helped.add(ref(m.side, species));
+  }
+
+
+  // Why a reading of this Pokémon can't be worked out at this move, or '': something about it changed that turn and the
+  // log does not say when, or what it holds now. stat: 'spe' for its Speed.
+  function unsettled(m, side, species, stat) {
+    const id = ref(side, species);
+    if (m.board.itemMoved.has(id) && !m.board.consumed.has(id)) return 'its item may have changed hands';
+    if (stat === 'spe' && coming.get(id) === 'paralysis') return 'it was paralyzed some time this turn';
+    return '';
+  }
+
+  // A status the next choose screen shows on either side, taken some time this turn, that would change this hit.
+  function statusOpen(m, hp) {
+    const [a, b] = [ref(m.side, m.species), ref(hp.side, hp.species)].map((id) => coming.get(id));
+    if (!a && !b) return '';
+    const as = (side, species, status) => {
+      const entry = formInGame(ctx, entryOf(ctx, species)), shown = abilityOn(side, species);
+      return { ...sideState(ctx, entry.name, shown ? { ability: shown } : {}), status: status ?? m.board.statuses.get(ref(side, species)) ?? '' };
+    };
+    const size = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: fieldFor(m.board, m, hp), critical: false, moveOptions: {} }); return `${r.minDamage}/${r.maxDamage}`; };
+    if (!entryOf(ctx, m.species) || !entryOf(ctx, hp.species)) return '';
+    return size(as(m.side, m.species), as(hp.side, hp.species)) === size(as(m.side, m.species, a), as(hp.side, hp.species, b)) ? '' : 'a status that changes it was taken some time this turn';
   }
 
   // Priority that depends on the field or an ability is not knowable from the log alone, so
@@ -460,9 +633,14 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   function checkItem(m) {
     const move = m.moveEntry;
     if (!move) return;
+    if (move.id === 'instruct') for (const slot of m.targets?.length ? m.targets : active.keys()) called.add(ref(slot.split('.')[0], active.get(slot)));
+    if (move.id === 'revivalblessing') for (const id of fainted) if (id.startsWith(`${m.side}:`)) fainted.delete(id);
     if (move.id === 'endure') enduring.add(`${m.side}:${baseId(m.species)}`);
-    if (m.side === 'opp') checkPick(m, move);
-    if (CHANGES_OWN_ITEM.has(move.id)) itemUnknown.add(`${m.side}:${baseId(m.species)}`);
+    if (m.side === 'opp' || joint) checkPick(m, move);
+    if (CHANGES_OWN_ITEM.has(move.id)) {
+      itemUnknown.add(ref(m.side, m.species));
+      if (!megaOf.has(ref(m.side, m.species))) itemMoved.add(ref(m.side, m.species));
+    }
     if (CHANGES_TARGET_ITEM.has(move.id)) {
       // A target that was not read could be anyone else, the partner too; Corrosive Gas reaches everyone else.
       const others = [...active.keys()].filter((ref) => ref !== key(m.side, m.slot));
@@ -473,15 +651,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
   function checkPick(m, move) {
     if (m.conf === 'unsure' || move.id === 'struggle') return;
-    const id = baseId(m.species);
+    const id = baseId(m.species) && ref(m.side, m.species);
     // A move another move used, or Dancer copied, was not picked. After Transform the moves are another Pokémon's.
     if (!id || called.has(id) || (move.flags?.dance && (entryOf(ctx, m.species)?.abilities ?? []).map(normalizeId).includes('dancer'))) return;
     if (CALLS_A_MOVE.has(move.id)) called.add(id);
-    if (move.id === 'transform' || itemUnknown.has(`opp:${id}`)) return;
+    if (move.id === 'transform' || itemUnknown.has(id)) return;
     const before = picked.get(id);
     picked.set(id, move);
     const says = (rule, text, impossible, said) => {
-      const t = oppFor(m.species);
+      const t = unitFor(m.side, m.species);
       if (!t || t.checks.some((c) => c.rule === rule)) return; // said once: it does not change
       const fits = t.candidates.map((c) => ({ id: c.id, ok: !impossible(c.item) }));
       if (fits.every((f) => f.ok)) return;
@@ -491,7 +669,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         t.misread.add(rule);
         return;
       }
-      t.checks.push({ turn, at, kind: 'item', rule, text, said, fits, assumed: false });
+      t.checks.push({ turn, game, at, kind: 'item', rule, text, said, fits, assumed: false });
       addNote(`${text}: ${summarizeFits(t, fits)}`);
     };
     if (before && before.id !== move.id) says('choice', `${m.species} used ${before.name} and ${move.name} without leaving the field, so it holds no Choice item`, (item) => /^Choice /.test(item), { moves: [before.name, move.name] });
@@ -499,20 +677,25 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   }
 
   function checkOrder(first, second) {
-    if (first.side === second.side) return;
+    if (first.side === second.side && !joint) return; // your own two say nothing of the opponent
     if (!priorityKnown(first) || !priorityKnown(second)) return;
     if (first.priority !== second.priority) return;
+    if ([first, second].some((m) => unsettled(first, m.side, m.species, 'spe'))) return;
+    // The order is settled when the first of the two moves: what that move does (Icy Wind, Tailwind) comes after.
+    const board = first.board;
+    const trickRoom = Boolean(board.field.trickRoom);
+    const f = fieldFor(board);
+    if (joint) { linkOrder(first, second, board, f, trickRoom); return; }
     const mine = first.side === 'you' ? first : second;
     const theirs = first.side === 'opp' ? first : second;
     const o = ownFor(mine.species);
     const t = oppFor(theirs.species);
     if (!o || !t) return;
-    const f = fieldFor();
-    const mySpeed = finalSpeed(stateFor('you', mine.species, o.state), f);
+    const myState = stateFor(board, 'you', mine.species, o.state), mySpeed = finalSpeed(myState, f);
     const oppFirst = first.side === 'opp';
-    const trickRoom = Boolean(field.trickRoom);
-    const now = stateFor('opp', theirs.species, formState(t, theirs.species));
-    const measure = (state) => ({ speed: finalSpeed({ ...state, ...now }, f) });
+    if (!oppFirst && jumpsAhead(myState)) return;
+    // One that may have jumped ahead is as fast as it has to be.
+    const measure = (state) => { const s = stateFor(board, 'opp', theirs.species, { ...state, ...formState(t, theirs.species) }); return { speed: oppFirst && jumpsAhead(s) ? mySpeed : finalSpeed(s, f) }; };
     const judge = ({ speed }) => speed === mySpeed || (speed > mySpeed) !== trickRoom === oppFirst;
     const fits = t.candidates.map((c) => {
       const { speed } = measure(c.state);
@@ -521,7 +704,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const verb = oppFirst ? 'before' : 'after';
     const text = `${theirs.species} (${theirs.move}) moved ${verb} your ${mine.species} (${mine.move}, Speed ${mySpeed}${trickRoom ? ', Trick Room' : ''})`;
     const assumed = o.source !== 'paste';
-    const check = { turn, at, kind: 'speed', text, said: { other: mine.species, before: oppFirst, trickRoom }, fits, assumed };
+    const check = { turn, game, at, kind: 'speed', text, said: { other: mine.species, before: oppFirst, trickRoom }, fits, assumed };
     t.checks.push(check);
     readings.set(check, { measure, judge, as: (state) => ({ ...state, ...formState(t, theirs.species) }) });
     addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
@@ -529,10 +712,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
   function checkHit(m, hp) {
     if (hp.effect === 'immune' || !m.moveEntry || m.moveEntry.category === 'Status') return;
-    if (hp.side === 'you') {
-      const id = baseId(hp.species);
-      hitsReceived.set(id, (hitsReceived.get(id) ?? 0) + 1);
-    }
+    hitsReceived.set(ref(hp.side, hp.species), (hitsReceived.get(ref(hp.side, hp.species)) ?? 0) + 1);
     if (hp.from == null || hp.to == null) return;
     // A KO after an earlier attack this turn that may have hit the same Pokémon, with no HP read
     // for it, did less than the HP the log starts it from: no damage check (live-2, Double-Edge
@@ -544,28 +724,38 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     // Endure leaves 1 HP whatever the hit would have done.
     if (hp.to > 0 && hp.to <= 1 && enduring.has(`${hp.side}:${baseId(hp.species)}`)) {
       addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} left ${hp.side === 'you' ? 'your ' : ''}${hp.species} at 1: not checked, it used Endure`);
-      if (hp.side === 'opp') oppPct.set(baseId(hp.species), hp.to);
       return;
     }
-    const targets = (m.targets ?? []).length;
-    const moveOptions = targets <= 1 ? { singleTarget: true } : {};
-    const f = fieldFor();
+    // Knock Off takes the item it hits: from here on the target holds none.
+    if (m.moveEntry.id === 'knockoff' && hp.from > hp.to && hp.to > 0 && !megaOf.has(ref(hp.side, hp.species))) consumed.add(ref(hp.side, hp.species));
+    const why = unsettled(m, m.side, m.species) || unsettled(m, hp.side, hp.species) || statusOpen(m, hp)
+      || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '');
+    if (why) {
+      addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} on ${hp.side === 'you' ? 'your ' : ''}${hp.species}: not checked, ${why}`);
+      return;
+    }
+    // A spread move is weaker when it has more than one target, also one it missed or that protected itself.
+    const board = m.board;
+    const others = [...board.active.keys()].filter((slot) => slot !== key(m.side, m.slot) && (m.moveEntry.target === 'allAdjacent' || !slot.startsWith(`${m.side}.`)));
+    const moveOptions = Math.max((m.targets ?? []).length, others.length) <= 1 ? { singleTarget: true } : {};
+    const f = fieldFor(board, m, hp);
     const unsure = hp.conf === 'unsure' || hp.src === 'inferred' ? ' (HP reading unsure)' : '';
+    if (joint) { linkHit(m, hp, board, f, { ...moveOptions, hitsReceived: m.hitsReceived }, unsure); return; }
     if (m.side === 'opp') {
       const t = oppFor(m.species);
       const o = ownFor(hp.species);
       if (!t || !o) return;
-      const defender = stateFor('you', hp.species, o.state);
+      const defender = stateFor(board, 'you', hp.species, o.state);
       const max = maxHp(defender);
       defender.currentHpFraction = Math.min(1, Math.max(hp.from, 1) / max);
       const observed = hp.from - hp.to;
       const ko = hp.to === 0;
-      const now = stateFor('opp', m.species, formState(t, m.species));
-      const hit = hitReading({ as: (state) => ({ ...state, ...now }), sides: (state) => ({ attacker: { ...state, ...now }, defender }), move: m.moveEntry, f, moveOptions, observed, ko, unit: 'hp', from: hp.from, holder: `you:${baseId(hp.species)}`, crit: hp.crit });
+      const now = nowOf(t, m.species, board);
+      const hit = hitReading({ as: now, sides: (state) => ({ attacker: now(state), defender }), move: m.moveEntry, f, moveOptions, observed, ko, unit: 'hp', from: hp.from, holder: `you:${baseId(hp.species)}`, crit: hp.crit });
       const fits = t.candidates.map((c) => ({ id: c.id, ...hit.fit(c.state) }));
       const text = `${m.species}'s ${m.move} did ${observed} HP to your ${hp.species} (${hp.from}→${hp.to}${ko ? ', KO' : ''}${hp.crit ? ', crit' : ''})${unsure}`;
       const assumed = o.source !== 'paste';
-      const check = { turn, at, kind: 'attack', text, said: { move: m.move, other: hp.species, amount: observed, ko, crit: Boolean(hp.crit) }, fits, unsure: Boolean(unsure), assumed };
+      const check = { turn, game, at, kind: 'attack', text, said: { move: m.move, other: hp.species, amount: observed, ko, crit: Boolean(hp.crit) }, fits, unsure: Boolean(unsure), assumed };
       t.checks.push(check);
       readings.set(check, hit);
       addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
@@ -573,23 +763,97 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const t = oppFor(hp.species);
       const o = ownFor(m.species);
       if (!t || !o) return;
-      const attacker = stateFor('you', m.species, o.state);
-      const from = hp.from ?? oppPct.get(baseId(hp.species)) ?? 100;
+      const attacker = stateFor(board, 'you', m.species, o.state);
+      if (board.hp.get(ref('you', m.species)) != null) attacker.currentHpFraction = Math.max(board.hp.get(ref('you', m.species)), 1) / 100;
+      const from = hp.from;
       const observed = from - hp.to;
       const ko = hp.to === 0;
-      const opts = { ...moveOptions, hitsReceived: hitsReceived.get(baseId(m.species)) ?? 0 };
+      const opts = { ...moveOptions, hitsReceived: m.hitsReceived };
       const sturdy = maybeSturdy(t, hp.species);
-      const now = { ...stateFor('opp', hp.species, { ...formState(t, hp.species), ...(sturdy ? { ability: sturdy.other } : {}) }), currentHpFraction: Math.min(1, Math.max(from, 1) / 100) };
-      const hit = hitReading({ as: (state) => ({ ...state, ...now }), sides: (state) => ({ attacker, defender: { ...state, ...now } }), move: m.moveEntry, f, moveOptions: opts, observed, ko, unit: 'pct', from, holder: `opp:${baseId(hp.species)}`, crit: hp.crit, sturdy: sturdy?.sturdy });
+      const now = nowOf(t, hp.species, board, { ...(sturdy ? { ability: sturdy.other } : {}), currentHpFraction: Math.min(1, Math.max(from, 1) / 100) });
+      const hit = hitReading({ as: now, sides: (state) => ({ attacker, defender: now(state) }), move: m.moveEntry, f, moveOptions: opts, observed, ko, unit: 'pct', from, holder: `opp:${baseId(hp.species)}`, crit: hp.crit, sturdy: sturdy?.sturdy });
       const fits = t.candidates.map((c) => ({ id: c.id, ...hit.fit(c.state) }));
       const text = `your ${m.species}'s ${m.move} did ${observed}% to ${hp.species} (${from}%→${hp.to}%${ko ? ', KO' : ''}${hp.crit ? ', crit' : ''})${unsure}`;
       const assumed = o.source !== 'paste';
-      const check = { turn, at, kind: 'defense', text, said: { move: m.move, other: m.species, amount: observed, ko, crit: Boolean(hp.crit) }, fits, unsure: Boolean(unsure), assumed };
+      const check = { turn, game, at, kind: 'defense', text, said: { move: m.move, other: m.species, amount: observed, ko, crit: Boolean(hp.crit) }, fits, unsure: Boolean(unsure), assumed };
       t.checks.push(check);
       readings.set(check, hit);
       addNote(`${text}: ${summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
-      oppPct.set(baseId(hp.species), hp.to);
     }
+  }
+
+  // A candidate set as its Pokémon stood on the field then: its form, stages, item, status, HP.
+  function nowOf(t, species, board, more = {}) {
+    const form = formState(t, species);
+    const share = board.hp.get(ref(t.side, species));
+    const hp = share == null ? {} : { currentHpFraction: Math.min(1, Math.max(share, 1) / 100) };
+    return (state) => ({ ...stateFor(board, t.side, species, { ...state, ...form }), ...hp, ...more });
+  }
+
+  // ---------- a broadcast's readings: each is a question about two sets ----------
+
+  function addLink(a, b, link, check) {
+    const both = { turn, game, at, ...check };
+    links.push({ ...link, a, b, check: both });
+    for (const t of [a, b]) t.checks.push(both);
+  }
+
+  function linkOrder(first, second, board, f, trickRoom) {
+    const a = unitFor(first.side, first.species), b = unitFor(second.side, second.species);
+    if (!a || !b) return;
+    const [nowA, nowB] = [nowOf(a, first.species, board), nowOf(b, second.species, board)];
+    // One that may have jumped ahead is as fast as it has to be.
+    const speed = (now, state) => { const s = now(state); return now === nowA && jumpsAhead(s) ? (trickRoom ? -1e6 : 1e6) : finalSpeed(s, f); };
+    // The item, if it changes the Speed.
+    const speedItem = (now, state) => (speed(now, state) === speed(now, { ...state, item: null }) ? '' : state.item?.id ?? '');
+    // The first is the faster one, or the slower one in Trick Room; a tie goes either way.
+    const holds = (x, y) => x === y || (x > y) !== trickRoom;
+    const against = (now, other, order) => {
+      const judge = (m) => order(m.speed, other);
+      const measure = (state) => ({ speed: speed(now, state) });
+      return { as: now, measure, judge, size: () => other, between: () => false, fit: (state) => ({ ok: judge(measure(state)) }) };
+    };
+    addLink(a, b, {
+      kind: 'speed', unsure: false, itemA: (state) => speedItem(nowA, state), itemB: (state) => speedItem(nowB, state),
+      forA: (state) => { const y = speed(nowB, state); return against(nowA, y, holds); },
+      forB: (state) => { const x = speed(nowA, state); return against(nowB, x, (y, other) => holds(other, y)); },
+    }, { kind: 'speed', unsure: false, said: { first: a, second: b, moves: [first.move, second.move], trickRoom } });
+  }
+
+  function linkHit(m, hp, board, f, moveOptions, unsure) {
+    const a = unitFor(m.side, m.species), b = unitFor(hp.side, hp.species);
+    if (!a || !b) return;
+    const ko = hp.to === 0, observed = hp.from - hp.to;
+    const sturdy = maybeSturdy(b, hp.species);
+    const nowA = nowOf(a, m.species, board);
+    const nowB = nowOf(b, hp.species, board, { ...(sturdy ? { ability: sturdy.other } : {}), currentHpFraction: Math.min(1, Math.max(hp.from, 1) / 100) });
+    const given = { move: m.moveEntry, f, moveOptions, observed, ko, unit: 'pct', from: hp.from, holder: ref(hp.side, hp.species), crit: hp.crit, sturdy: sturdy?.sturdy };
+    // The hit only depends on some stats of each side; the same final values give the same hit, so it is worked out once.
+    const size = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: false, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}` : ''; };
+    const [x0, y0] = [nowA(a.candidates[0].state), nowB(b.candidates[0].state)];
+    const at = (state, sp) => ({ ...state, sp: { ...Object.fromEntries(STAT_KEYS.map((k) => [k, 0])), ...sp } });
+    const base = size(at(x0), at(y0));
+    const moves = (test) => STAT_KEYS.filter((k) => test({ [k]: SP_MAX }) !== base || (k === 'spe' && POWER_BY_SPEED.has(m.moveEntry.id)));
+    const deals = moves((sp) => size(at(x0, sp), at(y0))), takes = ['hp', ...moves((sp) => size(at(x0), at(y0, sp))).filter((k) => k !== 'hp')];
+    // An item that does nothing to the hardest hit there can be, from the most to the least trained, does nothing to any:
+    // items multiply a hit. Those count as no item. The ones that work only at some sizes or Speeds are kept apart.
+    const hard = { ...at(x0, Object.fromEntries(deals.map((k) => [k, SP_MAX]))), nature: deals.includes('spa') ? 'Modest' : deals.includes('def') ? 'Impish' : 'Adamant' };
+    const soft = { ...at(y0), nature: takes.includes('spd') ? 'Naughty' : 'Lonely' };
+    const does = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: true, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}` : ''; };
+    const idle = new Map();
+    const itemId = (s, end) => {
+      const own = s.item?.id ?? '', id = `${end},${own}`;
+      if (NEVER_IDLE.has(own)) return own;
+      if (!idle.has(id)) idle.set(id, end ? does(hard, { ...soft, item: s.item }) === does(hard, { ...soft, item: null }) : does({ ...hard, item: s.item }, soft) === does({ ...hard, item: null }, soft));
+      return idle.get(id) ? '' : own;
+    };
+    given.cache = new Map();
+    given.keyOf = (x, y) => [[x, deals], [y, takes]].map(([s, stats], end) => `${itemId(s, end)},${s.ability?.id ?? ''},${stats.map((k) => calculateStat({ base: s.pokemon.baseStats[k], stat: k, sp: s.sp[k] ?? 0, nature: s.nature })).join(',')}`).join('|');
+    addLink(a, b, {
+      deals, takes, listedOnly: POWER_BY_SPEED.has(m.moveEntry.id), itemA: (state) => itemId(nowA(state), 0), itemB: (state) => itemId(nowB(state), 1), kind: 'hit', unsure: Boolean(unsure),
+      forA: (state) => { const defender = nowB(state); return hitReading({ ...given, as: nowA, sides: (s) => ({ attacker: nowA(s), defender }) }); },
+      forB: (state) => { const attacker = nowA(state); return hitReading({ ...given, as: nowB, sides: (s) => ({ attacker, defender: nowB(s) }) }); },
+    }, { kind: 'hit', unsure: Boolean(unsure), said: { by: a, to: b, move: m.move, amount: observed, from: hp.from, left: hp.to, ko, crit: Boolean(hp.crit) } });
   }
 
   function unreadHitBefore(m, hp) {
@@ -601,13 +865,17 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
   // One hit read from the log, to be tested against any set of the opposing Pokémon. sides(state): both sides of the
   // hit with that set in it; as(state): the set in the form it had then; sturdy: the ability, for a target that may have it. fit(state): whether it explains the reading; measure and judge: the same in two halves.
-  function hitReading({ as, sides, move, f, moveOptions, observed, ko, unit, from, holder, crit: wasCrit, sturdy = null }) {
+  function hitReading({ as, sides, move, f, moveOptions, observed, ko, unit, from, holder, crit: wasCrit, sturdy = null, cache = null, keyOf = null }) {
     // A Sash that may have changed hands by this hit says nothing either way.
     const sashKnown = !itemUnknown.has(holder);
     const calc = (state, critical, ability = null) => {
       const { attacker, defender: target } = sides(state);
       const defender = ability ? { ...target, ability } : target;
-      return calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move, attackerState: attacker, defenderState: defender, field: f, critical, moveOptions });
+      const id = cache && `${critical}|${keyOf(attacker, defender)}`;
+      if (cache?.has(id)) return cache.get(id);
+      const r = calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move, attackerState: attacker, defenderState: defender, field: f, critical, moveOptions });
+      cache?.set(id, r);
+      return r;
     };
     // Focus Sash or Sturdy at full HP: the hit leaves 1 HP (shown as 1%) whatever it would have done, and never KOs.
     const endures = (r) => {
@@ -628,6 +896,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       return inRange(range(r, hp));
     };
     return {
+      listedOnly: POWER_BY_SPEED.has(move.id),
       as,
       fit(state) {
         const first = calc(state, Boolean(wasCrit));
@@ -650,6 +919,14 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         return out;
       },
       judge: (m) => explains(m, m.defenderHp) || ('critmin' in m && explains({ min: m.critmin, max: m.critmax, endures: m.critendures, may: m.critmay }, m.defenderHp)),
+      // For a target set that is not known (joint-sets.mjs): how large the hit is, and whether one between two sizes explains it.
+      size: (m) => m.max / (unit === 'pct' ? m.defenderHp : 1),
+      between: (low, high) => ['', 'crit'].some((k) => {
+        if (!(`${k}min` in low) || !(`${k}min` in high)) return false;
+        const [a, b] = [low, high].map((m) => range({ min: m[`${k}min`], max: m[`${k}max`] }, m.defenderHp));
+        if (ko && low[`${k}endures`] && high[`${k}endures`]) return false;
+        return inRange([Math.min(a[0], b[0]), Math.max(a[1], b[1])]);
+      }),
       // Whether a hit is endured depends on whether it would have knocked the target out.
       hpMatters: (state) => unit === 'pct' && (sturdy !== null || state.item?.id === 'focussash' || state.ability?.id === 'sturdy'),
     };
@@ -665,6 +942,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     return `${Math.round(share * 100)}% of listed sets fit${topText}`;
   }
 
+  // The natures it can have, by ladder use: the sheet's, when there is one.
+  function naturesOf(t) {
+    return t.nature ? [{ name: t.nature, weight: 100 }] : (usageOf(ctx, t.form).usage?.natures ?? []).map((n) => ({ name: n.name, weight: n.usagePercent }));
+  }
+
   // Every legal spread, not only the listed ones, against the readings that count: which stat points are possible.
   // A limit is only as good as its reading, so unsure ones set none.
   function searchAll(t) {
@@ -676,13 +958,56 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const ruledOut = new Set(counted.filter((c) => c.kind === 'item').flatMap((c) => t.candidates.filter((x, i) => !c.fits[i].ok).map((x) => x.item)));
     // Items alone, with one of them left: nothing to solve.
     if (!tests.length && (!counted.length || ruledOut.size < items.size)) return null;
-    const natures = t.nature ? [{ name: t.nature, weight: 100 }] : (usageOf(ctx, t.form).usage?.natures ?? []).map((n) => ({ name: n.name, weight: n.usagePercent }));
-    return searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures, fixed: Boolean(t.nature), readings: tests });
+    return searchSpreads({ items: [...items.values()].filter((i) => !ruledOut.has(i.name)), natures: naturesOf(t), fixed: Boolean(t.nature), readings: tests });
+  }
+
+  // A broadcast's Pokémon, both sides worked out together. chance: of each set, by ladder use among the ways to
+  // explain everything; a set fits when it is part of one.
+  function jointVerdicts() {
+    const all = [...units.values()].filter((t) => t.checks.length);
+    const asUnit = (t) => ({
+      candidates: t.candidates, exact: t.exact, fixed: Boolean(t.nature), natures: naturesOf(t),
+      rules: t.checks.filter((c) => c.kind === 'item').map((c) => ({ ok: c.fits.map((f) => f.ok) })),
+    });
+    const given = all.map(asUnit);
+    const asked = links.map((l) => ({ ...l, a: all.indexOf(l.a), b: all.indexOf(l.b) }));
+    const listedSets = jointListed(given, asked);
+    // An unsure reading limits no stat, and neither does one the listed sets set aside or dispute. The ranges can't tell
+    // by themselves that two readings go against each other: solved one side at a time, some range is mostly left.
+    const sure = asked.filter((l) => !l.unsure);
+    const holds = (boxesNow) => boxesNow.every((box) => box.natures.length);
+    let possible = asked.filter((l, k) => !l.unsure && !['aside', 'disputed'].includes(listedSets.links[k]));
+    let boxes = jointSearch(given, possible);
+    // What is left goes with a listed set, but maybe not with the item rules, which the ranges take as certain.
+    while (!holds(boxes)) {
+      const [was, none] = [possible.length, boxes.map((box) => !box.natures.length)];
+      possible = possible.filter((l) => !none[l.a] && !none[l.b]);
+      if (possible.length === was) break;
+      boxes = jointSearch(given, possible);
+    }
+    boxes = boxes.map((box, x) => ({ ...box, skipped: box.skipped + sure.filter((l) => (l.a === x || l.b === x) && !possible.includes(l)).length }));
+    links.forEach((l, k) => {
+      l.check.state = listedSets.links[k];
+      l.check.possible = l.unsure || possible.includes(asked[k]);
+    });
+    return all.map((t, x) => {
+      const { fits, chance } = listedSets.units[x];
+      const scored = t.candidates.map((c, i) => ({ ...c, share: chance[i], misses: fits[i] ? 0 : 1, crits: 0 }));
+      const fitting = scored.filter((c, i) => fits[i]).sort((a, b) => b.share - a.share);
+      const checks = t.checks.map((c) => {
+        if (c.kind === 'item') return c;
+        const k = links.findIndex((l) => l.check === c), l = asked[k], n = given[l.a].candidates.length;
+        // This Pokémon's sets that go with some set of the other one that is still possible.
+        const goes = (i) => listedSets.units[l.a === x ? l.b : l.a].fits.some((ok, j) => ok && listedSets.pairs[k][l.a === x ? i + n * j : j + n * i]);
+        return { ...c, assumed: false, fits: t.candidates.map((cand, i) => ({ id: cand.id, ok: goes(i) })) };
+      });
+      return { unit: t, side: t.side, species: t.species, form: t.form.name, exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
+    });
   }
 
   // ---------- verdicts per opposing Pokémon ----------
-  const verdicts = [];
-  for (const t of opp.values()) {
+  const verdicts = joint ? jointVerdicts() : [];
+  for (const t of joint ? [] : units.values()) {
     if (!t.checks.length) continue;
     const scored = t.candidates.map((c) => {
       let misses = 0;
@@ -720,7 +1045,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // A nickname the paste explains but the reader did not know: the reader could not place that Pokémon on the
   // field, so its lineups and HP are missing from the log and little of it can be checked.
   const readBlind = [...nicknames].filter(([nick]) => log.some((e) => e.species === nick || e.in === nick || e.out === nick)).map(([nickname, species]) => ({ nickname, species }));
-  return { match, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind };
+  return { match, joint, games: matches.length > 1 ? matches.map((m, i) => m.game ?? i + 1) : null, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind };
 }
 
 function fmtRange([lo, hi], f) {
@@ -733,7 +1058,47 @@ function fmtRange([lo, hi], f) {
 // "item, ability and nature"
 const listed = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
 
+// How a broadcast's side is named: its player, or where it stands on the screen.
+export const sideName = (review, side) => review.match.players?.[side] ?? (side === 'you' ? 'the near side' : 'the far side');
+
+// One reading of a broadcast in words.
+function linkText(review, c) {
+  const who = (t) => `${sideName(review, t.side)}'s ${t.species}`;
+  const turn = `${review.games ? `G${review.games[c.game]} ` : ''}T${c.turn}`;
+  const d = c.said;
+  const text = c.kind === 'item' ? c.text
+    : c.kind === 'speed' ? `${who(d.first)} (${d.moves[0]}) moved before ${who(d.second)} (${d.moves[1]})${d.trickRoom ? ' in Trick Room' : ''}`
+    : `${who(d.by)}: ${d.move} did ${d.amount}% to ${who(d.to)} (${d.from}%→${d.left}%${d.ko ? ', KO' : ''}${d.crit ? ', crit' : ''})`;
+  const why = c.unsure ? ' (HP reading unsure)' : '';
+  return `${turn}: ${text}${why}${{ aside: ', set aside: it goes with no listed sets the other readings allow', disputed: ', disagrees with another reading: no listed sets explain both', skipped: ', not used: too much to work out' }[c.state] ?? ''}`;
+}
+
+function formatBroadcast(review) {
+  const lines = [`# Match review: ${sideName(review, 'you')} and ${sideName(review, 'opp')}`, ''];
+  if (review.games) lines.push(`Games ${review.games.join(', ')} of one match, read together: the sets stay the same.`, '');
+  lines.push('Neither player\'s stat points are shown, so both sides are worked out together. % is the chance of a listed set, by ladder use, among those that explain the most readings.', '');
+  if (review.verdicts.some((v) => v.checks.some((c) => ['aside', 'disputed'].includes(c.state)))) lines.push('No listed sets explain every reading: one may be misread, or a set is not a listed one. The readings it is about are marked below.', '');
+  for (const side of ['you', 'opp']) {
+    lines.push(`## Sets of ${sideName(review, side)}`, '');
+    const mine = review.verdicts.filter((v) => v.side === side);
+    if (!mine.length) lines.push('No Speed or damage readings to check.', '');
+    for (const v of mine) {
+      lines.push(`### ${v.species}${v.form === v.species ? '' : ` (${v.form})`}`, '');
+      if (v.exact) { lines.push('Your pasted set.', ''); continue; }
+      if (v.sheet.length) lines.push(`${listed(v.sheet)} from the open team sheet.`, '');
+      lines.push(`${v.fitting.length} of ${v.total} listed sets fit. Most likely:`, '');
+      for (const c of v.fitting.slice(0, 5)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%)`);
+      const any = anySpread(v.search);
+      if (any) lines.push('', any);
+      lines.push('', 'Based on:', '', ...v.checks.map((c) => `- ${linkText(review, c)}`), '');
+    }
+  }
+  if (review.turnNotes.size) lines.push('## Not checked', '', ...[...review.turnNotes].flatMap(([turn, notes]) => notes.map((n) => `- ${turn}: ${n}`)), '');
+  return lines.join('\n');
+}
+
 export function formatReview(review) {
+  if (review.joint) return formatBroadcast(review);
   const lines = [];
   const { match } = review;
   lines.push(`# Match review${match.players?.opp ? ` vs ${match.players.opp}` : ''}`, '');
@@ -820,6 +1185,50 @@ export function splitMatches(events) {
   return games;
 }
 
+// The games of one broadcast match, for the game at `index`: a best-of-three keeps its teams and stat points, so its
+// games are read together. Neighbours belong together when a player's name or a team sheet says so, nothing (a name, a
+// sheet) says otherwise, and no side would have had more than six Pokémon. Answers their indexes.
+export function sameMatch(ctx, games, index) {
+  const info = games.map((g) => {
+    const match = g.find((e) => e.type === 'match') ?? {};
+    const used = { you: new Set(), opp: new Set() };
+    const add = (side, name) => { const entry = typeof name === 'string' ? ctx.pokemonLookup.get(normalizeId(name)) : null; if (entry) used[side].add(normalizeId(entry.baseSpecies ?? entry.name)); };
+    for (const e of g) {
+      if (e.type === 'turn') for (const side of ['you', 'opp']) for (const x of Object.values(e.active?.[side] ?? {})) add(side, x?.species);
+      else if (used[e.side]) for (const name of [e.species, e.in, e.out]) add(e.side, name);
+    }
+    return { match, used, winner: g.find((e) => e.type === 'end')?.winner, broadcast: isBroadcast(match, g) };
+  });
+  // A best-of-three is over once a player has won two games. The log numbers a recording's games, not a match's.
+  const over = (all) => all.length === 3 || ['you', 'opp'].some((side) => all.filter((g) => g.winner === side).length === 2);
+  const joins = (all, next) => {
+    if (over(all)) return false;
+    let evidence = false;
+    for (const side of ['you', 'opp']) {
+      if (new Set([...all, next].flatMap((g) => [...g.used[side]])).size > 6) return false;
+      const sheet = side === 'you' ? 'yourTeam' : 'oppSheet';
+      let named = false;
+      // The team first: a team sheet and the battle text can name one player differently ("LIAM" there, "Liam" here).
+      for (const of of [(g) => g.match[sheet], (g) => g.match.players?.[side]?.toLowerCase()]) {
+        if (named) break;
+        const known = all.map(of).filter(Boolean), it = of(next);
+        if (!it || !known.length) continue;
+        if (known.some((x) => x !== it)) return false;
+        evidence = named = true;
+      }
+      // Nobody says who plays this side: the same player brings some of the same Pokémon again.
+      if (!named && [...next.used[side]].filter((x) => all.some((g) => g.used[side].has(x))).length < 2) return false;
+    }
+    return evidence;
+  };
+  // From the first game on, so that each game of a match answers the same games.
+  let from = 0;
+  for (let i = 1; i <= index; i++) if (!info[i].broadcast || !info[i - 1].broadcast || !joins(info.slice(from, i), info[i])) from = i;
+  let to = index;
+  while (to < info.length - 1 && info[to].broadcast && info[to + 1].broadcast && joins(info.slice(from, to + 1), info[to + 1])) to++;
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
 // ---------- CLI ----------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -838,7 +1247,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const teamPath = opt('--team');
   const ctx = loadContext();
   const teamPaste = teamPath ? readFileSync(teamPath, 'utf8') : '';
-  const games = splitMatches(events);
+  const single = splitMatches(events), games = [];
+  for (let i = 0; i < single.length;) {
+    const together = sameMatch(ctx, single, i);
+    games.push(together.flatMap((k) => single[k]));
+    i = together.at(-1) + 1;
+  }
   const reviews = games.map((g) => reviewLog(ctx, g, { teamPaste }));
   const md = reviews.map((r, i) => {
     const text = formatReview(r);
@@ -848,7 +1262,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   else process.stdout.write(md);
   const jsonPath = opt('--json');
   if (jsonPath) {
-    const slim = (review) => ({ ...review, turnNotes: Object.fromEntries(review.turnNotes), own: review.own.map(({ state, ...o }) => o), verdicts: review.verdicts.map((v) => ({ ...v, fitting: v.fitting.map(({ state, ...c }) => c), best: v.best.map(({ state, ...c }) => c), ruledOut: v.ruledOut.map(({ state, ...c }) => c), candidates: undefined })) });
+    const slim = (review) => ({ ...review, turnNotes: Object.fromEntries(review.turnNotes), own: review.own.map(({ state, ...o }) => o), verdicts: review.verdicts.map((v) => ({ ...v, fitting: v.fitting.map(({ state, ...c }) => c), best: v.best.map(({ state, ...c }) => c), ruledOut: v.ruledOut.map(({ state, ...c }) => c), candidates: undefined, unit: undefined, checks: v.checks.map(({ said, ...c }) => ({ ...c, said: said?.by ? { ...said, by: said.by.species, to: said.to.species } : said?.first ? { ...said, first: said.first.species, second: said.second.species } : said })) })) });
     writeFileSync(jsonPath, JSON.stringify(reviews.length > 1 ? reviews.map(slim) : slim(reviews[0]), null, 1));
   }
 }

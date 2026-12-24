@@ -1,4 +1,5 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
+import { isBroadcast } from './broadcast.mjs';
 import { buildReplay, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
@@ -171,12 +172,12 @@ function render() {
     state.field.weather ? el('span', { className: 'pill selected', textContent: `${FIELD.weather(state.field.weather)}${state.field.weatherTurns ? ` · ${state.field.weatherTurns}` : ''}` }) : null,
     state.field.terrain ? el('span', { className: 'pill good', textContent: FIELD.terrain(state.field.terrain) }) : null,
     state.field.trickRoom ? el('span', { className: 'pill selected', textContent: t('Trick Room') }) : null,
-    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: t(s === 'you' ? '{what}: yours' : '{what}: theirs', { what: nameOf('move', 'Tailwind') }) })),
-    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: t(s === 'you' ? '{what}: yours' : '{what}: theirs', { what: nameOf('move', x) }) }))),
+    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', 'Tailwind')) })),
+    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', x)) }))),
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
   $('[data-message]').textContent = messageOf(step);
-  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? t('Their {name}', { name: nameOf('pokemon', b.species) }) : nameOf('pokemon', b.species)} · ${b.fainted ? t('fainted') : hpLabel(b)}` })));
+  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${broadcast() ? t('{side}: {name}', { side: sideNames()[side], name: nameOf('pokemon', b.species) }) : side === 'opp' ? t('Their {name}', { name: nameOf('pokemon', b.species) }) : nameOf('pokemon', b.species)} · ${b.fainted ? t('fainted') : hpLabel(b)}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: t('Bench') }), ...bench] : []));
 
   const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
@@ -362,9 +363,10 @@ function gameLabels() {
   picker.replaceChildren(...games.map((g, i) => {
     const b = el('button', { type: 'button', textContent: label(g, i) });
     b.setAttribute('aria-pressed', String(i === gameIndex));
-    b.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.set('game', String(i + 1)); history.replaceState(null, '', u); showGame(i); });
+    b.addEventListener('click', () => selectGame(i));
     return b;
   }));
+  nameSides();
   showTeam(games[gameIndex].match);
   $('[data-title]').textContent = `${log.title}, ${label(games[gameIndex], gameIndex)}`;
 }
@@ -382,9 +384,32 @@ function showGame(index, stepIndex = 0) {
   render();
 }
 
+// A game picked on the page, also kept in its address.
+function selectGame(index) {
+  const u = new URL(location.href);
+  u.searchParams.set('game', String(index + 1));
+  history.replaceState(null, '', u);
+  showGame(index);
+}
+
+// A broadcast has no side of yours: its sides go by their players' names, or by where they stand.
+const broadcast = () => Boolean(games?.[gameIndex]) && isBroadcast(games[gameIndex].match, games[gameIndex].events);
+function sideNames() {
+  if (!broadcast()) return { you: t('Your side'), opp: t('Their side') };
+  const { you, opp } = games[gameIndex].match?.players ?? {};
+  return { you: you ?? t('Near side'), opp: opp ?? t('Far side') };
+}
+function nameSides() {
+  const names = sideNames();
+  for (const label of document.querySelectorAll('[data-side-label]')) label.textContent = names[label.dataset.sideLabel];
+  $('[data-panel="sets"]').textContent = t(broadcast() ? 'Sets' : 'Their sets');
+}
+// What stands on one side of the field: Tailwind, a screen.
+const ofSide = (side, what) => (broadcast() ? t('{what}: {side}', { what, side: sideNames()[side] }) : t(side === 'you' ? '{what}: yours' : '{what}: theirs', { what }));
+
 // The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
 let panel = 'steps';
-const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info) => sprite('sets', species, info), go: (index) => go(index) });
+const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
 function showPanel() {
   const on = panel === 'sets' && !live() && !editing;
   $('[data-panel-tabs]').hidden = live();
@@ -660,6 +685,7 @@ function nameThePage() {
 // What this page's script drew, again in the other language: the same step, and a correction's form as it was filled in.
 onLocaleChange(() => {
   nameThePage();
+  nameSides();
   drawPicker?.();
   if (!log) return;
   sets.relabel();
@@ -673,3 +699,4 @@ onLocaleChange(() => {
   draft = null;
 });
 nameThePage();
+nameSides();

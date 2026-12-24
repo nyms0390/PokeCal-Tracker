@@ -42,25 +42,18 @@ test('without your stat points it says whose are missing and counts nothing', ()
   assert.ok(v.cards.filter((c) => c.state !== 'unread').every((c) => c.state === 'waiting' && !c.readings.length));
 });
 
-test('on a broadcast whose team sheets were read no paste is asked for; without one it is', () => {
+test('on a broadcast no paste is asked for, with team sheets read or not; in your own view it is', () => {
   const [events] = games('floette-window2').slice(-1);
   const [match, ...rest] = events;
   assert.equal(match.type, 'match');
   const sheet = ['Floette-Eternal @ Floettite\nAbility: Flower Veil', 'Incineroar @ Sitrus Berry\nAbility: Intimidate', 'Rillaboom @ Miracle Seed\nAbility: Grassy Surge', 'Sneasler @ Grassy Seed\nAbility: Unburden']
     .map((s) => `${s}\nLevel: 50\nAdamant Nature\n- Protect`).join('\n\n');
-  const read = view([{ ...match, yourTeam: sheet }, ...rest]);
-  assert.deepEqual([read.openSheet, read.missing], [true, []]);
-  assert.ok(read.cards.some((c) => c.state === 'waiting')); // still nothing to work damage out from
-  // The same text from your own team menu, whose stat points did not settle: those are still asked for.
-  assert.ok(view([{ ...match, yourTeam: sheet }, ...rest], '', { ownSheet: true }).missing.length > 0);
-  // Only the other player's sheet was read: still a broadcast.
-  assert.deepEqual(view([{ ...match, oppSheet: sheet }, ...rest]).missing, []);
-  const unread = view([match, ...rest]);
-  assert.equal(unread.openSheet, false);
-  assert.ok(unread.missing.length > 0);
-  // Your own team menu with one set's stat points not settled: that one is still asked for.
-  const own = sheet.replace(/^Adamant Nature$/gm, 'SPs: 32 HP\nAdamant Nature').replace('SPs: 32 HP\n', '');
-  assert.equal(view([{ ...match, yourTeam: own }, ...rest]).openSheet, false);
+  for (const read of [{ yourTeam: sheet }, { oppSheet: sheet }, {}]) {
+    const v = view([{ ...match, ...read }, ...rest]);
+    assert.deepEqual([v.broadcast, v.missing], [true, []]);
+  }
+  // Your own team menu, its stat points not settled: those are asked for.
+  assert.ok(view([{ ...match, profile: 'player-zh', yourTeam: sheet }, ...rest]).missing.length > 0);
 });
 
 test('when no listed set fits, the card has what the other legal spreads leave and the items they allow', () => {
@@ -102,6 +95,31 @@ test('an unsure reading that fits no listed set is shown as set aside, not as na
 
 test('a Pokémon that Mega Evolves has one card, with its stone', () => {
   const [events] = games('floette-window2').filter((g) => g.some((e) => e.type === 'mega' && e.side === 'opp'));
-  const floette = view(events, '').cards.filter((c) => c.species.startsWith('Floette'));
+  const own = events.map((e) => (e.type === 'match' ? { ...e, profile: 'player-zh' } : e));
+  const floette = view(own, '').cards.filter((c) => c.species.startsWith('Floette'));
   assert.deepEqual(floette.map((c) => [c.species, c.items]), [['Floette', [{ name: 'Floettite', share: 1, seen: true }]]]);
+});
+
+test("a broadcast shows both players' sets, the far side first, and a reading says which game and step it was made on", () => {
+  const [, two, three] = games('floette-window2');
+  const events = [...two, ...three];
+  const v = reviewView(ctx, reviewLog(ctx, events), events, { numbers: [2, 3], names: [1, 2] });
+  assert.deepEqual(v.sides.map((s) => [s.side, s.name, s.cards.map((c) => c.species).sort()]), [
+    ['opp', 'Liam', ['Floette', 'Glimmora', 'Indeedee', 'Whimsicott']], ['you', null, ['Floette', 'Incineroar', 'Rillaboom', 'Sneasler']]]);
+  assert.deepEqual(v.games, [2, 3]);
+  assert.deepEqual(v.gameNames, [1, 2]); // a log that starts in the middle of a match numbers its games otherwise
+  // Its item was shown, one listed spread is left, and each reading leads to its hit on Whimsicott in its own game.
+  const [whimsicott] = v.sides[0].cards;
+  assert.deepEqual([whimsicott.species, whimsicott.items, whimsicott.fits], ['Whimsicott', [{ name: 'Occa Berry', share: 1, seen: true }], 1]);
+  const one = whimsicott.readings.filter((r) => r.fits === 1);
+  assert.deepEqual(one.map((r) => [r.game, r.gameName, r.text]), [[2, 1, 'Took 86% from Floette’s Dazzling Gleam'], [3, 2, 'Took 59% from Incineroar’s Flare Blitz']]);
+  assert.deepEqual(one.map((r) => { const e = (r.game === 2 ? two : three)[r.step + 1]; return [e.type, e.species]; }), [['hp', 'Whimsicott'], ['hp', 'Whimsicott']]);
+});
+
+test('readings of a broadcast that disagree are marked, and make the cards unsure', () => {
+  const events = [{ type: 'match', profile: 'broadcast-en', players: {}, yourTeam: 'Incineroar @ Charcoal\nAbility: Intimidate\nLevel: 50\nAdamant Nature', oppSheet: 'Milotic @ Leftovers\nAbility: Competitive\nLevel: 50\nBold Nature' },
+    ...[20, 45].flatMap((n, i) => [{ type: 'turn', n: i + 1, field: {}, active: { you: { left: { species: 'Incineroar', hp: { pct: 100 } } }, opp: { left: { species: 'Milotic', hp: { pct: 100 } } } } },
+      { type: 'move', side: 'you', slot: 'left', species: 'Incineroar', move: 'Flare Blitz', targets: ['opp.left'], conf: 'sure' }, { type: 'hp', side: 'opp', slot: 'left', species: 'Milotic', from: 100, to: 100 - n, unit: 'pct', cause: 'move', conf: 'sure' }])];
+  const cards = reviewView(ctx, reviewLog(ctx, events), events).sides.flatMap((s) => s.cards);
+  assert.deepEqual(cards.map((c) => [c.species, c.unsure, c.readings.map((r) => [r.disputed, r.aside])]), ['Milotic', 'Incineroar'].map((name) => [name, true, [[true, true], [true, true]]]));
 });

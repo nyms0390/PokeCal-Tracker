@@ -90,7 +90,7 @@ export const MESSAGES = {
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
   'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', '% = chance, by ladder usage of the listed sets that still fit': '% = 機率，依仍符合的常見配置在天梯的使用率計算',
   'No opposing Pokémon was read in this game.': '這一場沒有讀到對手的寶可夢。', 'Change your team': '更換我的隊伍', 'Your stat points are needed': '需要你的能力點數', 'Check their sets': '分析對手配置',
-  'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍', 'Stat points not shown': '未顯示能力點數',
+  'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍',
   'Damage and Speed are worked out from your own sets. Not known: {names}.': '傷害與速度是依你自己的配置計算的。尚缺：{names}。',
   'Damage and Speed are worked out from your own sets. A set pasted here replaces the one of the same Pokémon.': '傷害與速度是依你自己的配置計算的。在這裡貼上的配置會取代同一隻寶可夢原本的配置。',
   'Next time, open your team’s two tabs in the game while recording and this is filled in for you.': '下次錄影時，在遊戲中打開隊伍的兩個分頁，這裡就會自動填好。',
@@ -99,6 +99,11 @@ export const MESSAGES = {
   'Any legal spread': '所有合法分配', 'only with an unread crit': '須有未讀到的擊中要害', 'natures nobody lists': '不常見的性格', 'chance of the nature': '性格機率', '+{n} rarer nature': '另有 {n} 種少見性格', '+{n} rarer natures': '另有 {n} 種少見性格',
   '{n} reading not used here': '有 {n} 筆讀取未用於此處', '{n} readings not used here': '有 {n} 筆讀取未用於此處', '{some} of {n} reading narrowed it': '{n} 筆讀取中有 {some} 筆縮小了範圍', '{some} of {n} readings narrowed it': '{n} 筆讀取中有 {some} 筆縮小了範圍',
   'sets that fit': '符合的配置', 'of {total}': '共 {total}', Damage: '傷害', Item: '道具', 'HP unsure, not counted': 'HP 不確定，未計入', 'HP reading unsure': 'HP 讀取不確定',
+
+  // Battle: a broadcast's two players
+  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{what}: {side}': '{what}：{side}', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
+  'Pasted set': '貼上的配置', 'All {n} set fit': '{n} 組都符合', 'All {n} sets fit': '{n} 組都符合', '% = chance, by ladder usage': '% = 機率，依天梯使用率計算', 'games {first}–{last} together': '第 {first} 至 {last} 場一起計算',
+  'No Pokémon was read in this game.': '這一場沒有讀到寶可夢。', 'disagrees with another reading': '與另一筆讀取矛盾', 'not counted': '未計入',
 
   // Battle: corrections (ui/public/edit.js, the fields of ui/log-edit.mjs)
   'No time': '無時間', 'this one': '這一步', Save: '儲存', Add: '新增', Back: '返回', 'New step after {time}': '在 {time} 之後新增步驟', 'Kind of step': '步驟種類',
@@ -170,6 +175,13 @@ export const TOLD = {
   '{move:move} did {n:number} HP to your {name:pokemon}': '{move}對我方{name}造成 {n} HP 傷害', '{move:move} did {n:number} HP to your {name:pokemon} (critical hit)': '{move}對我方{name}造成 {n} HP 傷害（擊中要害）',
   'Knocked out by {move:move} from your {name:pokemon}': '被我方{name}的{move}擊倒', 'Knocked out by {move:move} from your {name:pokemon} (critical hit)': '被我方{name}的{move}擊倒（擊中要害）', 'Knocked out by {move:move}': '被{move}擊倒', 'Knocked out by {move:move} (critical hit)': '被{move}擊倒（擊中要害）',
   'Took {n:number}% from {move:move} of your {name:pokemon}': '受到我方{name}的{move}，損失 {n}%', 'Took {n:number}% from {move:move} of your {name:pokemon} (critical hit)': '受到我方{name}的{move}，損失 {n}%（擊中要害）', 'Took {n:number}% from {move:move}': '受到{move}，損失 {n}%', 'Took {n:number}% from {move:move} (critical hit)': '受到{move}，損失 {n}%（擊中要害）',
+
+  // the review of a broadcast, where neither side is yours
+  'Moved before {name:pokemon}': '比{name}先行動', 'Moved after {name:pokemon}': '比{name}後行動', 'Moved before {name:pokemon} in Trick Room': '在戲法空間中比{name}先行動', 'Moved after {name:pokemon} in Trick Room': '在戲法空間中比{name}後行動',
+  '{move:move} knocked out {name:pokemon} from {n:number}%': '{move}擊倒剩下 {n}% 的{name}', '{move:move} knocked out {name:pokemon} from {n:number}% (critical hit)': '{move}擊倒剩下 {n}% 的{name}（擊中要害）',
+  '{move:move} did {n:number}% to {name:pokemon}': '{move}對{name}造成 {n}% 傷害', '{move:move} did {n:number}% to {name:pokemon} (critical hit)': '{move}對{name}造成 {n}% 傷害（擊中要害）',
+  'Knocked out from {n:number}% by {name:pokemon}’s {move:move}': '剩下 {n}% 時被{name}的{move}擊倒', 'Knocked out from {n:number}% by {name:pokemon}’s {move:move} (critical hit)': '剩下 {n}% 時被{name}的{move}擊倒（擊中要害）',
+  'Took {n:number}% from {name:pokemon}’s {move:move}': '受到{name}的{move}，損失 {n}%', 'Took {n:number}% from {name:pokemon}’s {move:move} (critical hit)': '受到{name}的{move}，損失 {n}%（擊中要害）',
 
   // what the parser notes for a step no message told (parse.mjs)
   'not on the next choose screen; {line:any}': '不在下一個選擇畫面上；{line}', 'choose-screen diff': '由選擇畫面的差異推得', 'choose-screen diff after {move:move}': '由{move}之後選擇畫面的差異推得', 'no result line after {move:move}': '{move}之後沒有讀到結果訊息', 'HP plate after {move:move}': '讀自{move}之後的 HP 欄', 'HP plate': '讀自 HP 欄',

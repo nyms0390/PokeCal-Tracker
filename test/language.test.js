@@ -81,7 +81,7 @@ function textsIn(source) {
 
 test('every text of the pages has a Chinese one', () => {
   // Written by a script, which translates them itself.
-  const SCRIPTED = /data-(intro|setup-title|live-start|title|live|live-stop-text|act="play")( |$)/;
+  const SCRIPTED = /data-(intro|setup-title|live-start|title|live|live-stop-text|side-label="\w+"|panel="sets"|act="play")( |$)/;
   const missing = new Set(), seen = [];
   const check = (text, where) => { seen.push(text); if (!Object.hasOwn(MESSAGES, text)) missing.add(`${where}: ${text}`); };
   for (const file of readdirSync(new URL('../ui/public/', import.meta.url))) {
@@ -99,8 +99,8 @@ test('every text of the pages has a Chinese one', () => {
   for (const fields of Object.values(FIELDS)) for (const f of fields) check(f.label, 'FIELDS');
   for (const text of Object.values(STEP_NAME)) check(text, 'STEP_NAME');
   // The tables of words the pages keep beside their code: const NAME = { key: 'Word', … }.
-  for (const file of ['replay.js', 'edit.js']) {
-    for (const table of read(`ui/public/${file}`).matchAll(/^const (?:STATUS|STAGE|SOURCE|OPTION_LABEL|STAT_LABEL|STATUS_LABEL|PLACE) = (\{[^}]*\})/gm)) {
+  for (const file of ['replay.js', 'edit.js', 'their-sets.js']) {
+    for (const table of read(`ui/public/${file}`).matchAll(/^const (?:STATUS|STAGE|SOURCE|OPTION_LABEL|STAT_LABEL|STATUS_LABEL|PLACE|SIDES) = (\{[^}]*\})/gm)) {
       for (const m of table[1].matchAll(new RegExp(`: ${STRING}`, 'g'))) check(m[1], file);
     }
   }
@@ -175,6 +175,22 @@ test('the readings of a review read in Chinese, with no English left', () => {
   }
   assert.ok(readings.length > 3, `only ${readings.length} readings`);
   assert.deepEqual(readings.filter(([, zh, kind]) => /[a-z]{2}/i.test(`${zh}${kind}`.replace(/\bHP\b/g, ''))), []);
+});
+
+test("a broadcast's readings read in Chinese, whoever's card they are on", () => {
+  const ctx = loadContext(), games = splitMatches(log('floette-window2'));
+  const view = reviewView(ctx, reviewLog(ctx, games.at(-1)), games.at(-1));
+  assert.equal(view.broadcast, true);
+  const texts = view.sides.flatMap((s) => s.cards).flatMap((c) => c.readings.map((r) => r.text));
+  assert.ok(texts.length > 0);
+  setLocale('zh-TW');
+  assert.deepEqual(texts.map(told).filter((x) => /[a-z]{2}|[’%] ?from/i.test(x)), []);
+  assert.equal(told('Moved before Sneasler'), '比大狃拉先行動');
+  assert.equal(told('Moved after Sneasler in Trick Room'), '在戲法空間中比大狃拉後行動');
+  assert.equal(told('Close Combat did 45% to Incineroar (critical hit)'), '近身戰對熾焰咆哮虎造成 45% 傷害（擊中要害）');
+  assert.equal(told('Close Combat knocked out Incineroar from 45%'), '近身戰擊倒剩下 45% 的熾焰咆哮虎');
+  assert.equal(told('Knocked out from 45% by Sneasler’s Close Combat'), '剩下 45% 時被大狃拉的近身戰擊倒');
+  assert.equal(told('Took 45% from Sneasler’s Close Combat'), '受到大狃拉的近身戰，損失 45%');
 });
 
 test('a screen is named in the language of the page', () => {

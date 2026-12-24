@@ -198,7 +198,7 @@ test('a sheet the app looked at stands in for the live reader, and never outvote
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the parser puts each player\'s sheet on every game of a broadcast, and changes nothing else', () => {
+test('the parser puts each player\'s sheet and name on every game of a broadcast, and changes nothing else', () => {
   const rows = readFileSync(join(trackerDir, 'fixtures', 'floette-window2', 'ocr.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   // The fixture's own side used Floette, Incineroar, Rillaboom and Sneasler; its opponent Glimmora, Whimsicott,
   // Floette and Indeedee. The sheets are shown once, before game 2.
@@ -218,7 +218,11 @@ test('the parser puts each player\'s sheet on every game of a broadcast, and cha
       assert.equal(m.yourTeam, jude);
       assert.equal(m.oppSheet, liam);
     }
-    const strip = ({ yourTeam, oppSheet, video, ...e }) => e;
+    // Each player's name too, where the battle text gave none.
+    const read = saved.filter((e) => e.type === 'match').map((m) => m.players);
+    assert.deepEqual(matches.map((m) => m.players), read.map((p) => ({ you: p.you ?? JUDE.player, opp: p.opp ?? LIAM.player })));
+    assert.ok(read.some((p) => p.opp) && read.some((p) => !p.opp));
+    const strip = ({ yourTeam, oppSheet, video, players, ...e }) => e;
     assert.deepEqual(log.map(strip), saved.map(strip));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -263,7 +267,7 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
 
 test('the review says which of your fields came from your open team sheet, and that its stat points are assumed', () => {
   const log = [
-    { type: 'match', conf: 'sure', players: {}, yourTeam: 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n- Scald' },
+    { type: 'match', conf: 'sure', profile: 'player-zh', players: {}, yourTeam: 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n- Scald' },
     { type: 'turn', n: 1, conf: 'sure', field: {}, active: { you: { left: { species: 'Politoed', hp: { pct: 100 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
     { type: 'move', conf: 'sure', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['you.left'] },
     { type: 'move', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', move: 'Scald', targets: ['opp.left'] },
