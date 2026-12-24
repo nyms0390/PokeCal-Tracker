@@ -42,6 +42,23 @@ test('without your stat points it says whose are missing and counts nothing', ()
   assert.ok(v.cards.filter((c) => c.state !== 'unread').every((c) => c.state === 'waiting' && !c.readings.length));
 });
 
+test('on a broadcast whose team sheets were read no paste is asked for; without one it is', () => {
+  const [events] = games('floette-window2').slice(-1);
+  const [match, ...rest] = events;
+  assert.equal(match.type, 'match');
+  const sheet = ['Floette-Eternal @ Floettite\nAbility: Flower Veil', 'Incineroar @ Sitrus Berry\nAbility: Intimidate', 'Rillaboom @ Miracle Seed\nAbility: Grassy Surge', 'Sneasler @ Grassy Seed\nAbility: Unburden']
+    .map((s) => `${s}\nLevel: 50\nAdamant Nature\n- Protect`).join('\n\n');
+  const read = view([{ ...match, yourTeam: sheet }, ...rest]);
+  assert.deepEqual([read.openSheet, read.missing], [true, []]);
+  assert.ok(read.cards.some((c) => c.state === 'waiting')); // still nothing to work damage out from
+  const unread = view([match, ...rest]);
+  assert.equal(unread.openSheet, false);
+  assert.ok(unread.missing.length > 0);
+  // Your own team menu with one set's stat points not settled: that one is still asked for.
+  const own = sheet.replace(/^Adamant Nature$/gm, 'SPs: 32 HP\nAdamant Nature').replace('SPs: 32 HP\n', '');
+  assert.equal(view([{ ...match, yourTeam: own }, ...rest]).openSheet, false);
+});
+
 test('when no listed set fits, the card has what the other legal spreads leave and the items they allow', () => {
   const politoed = 'Politoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 30 Spe\nModest Nature\n';
   const event = (e) => ({ conf: 'sure', ...e });

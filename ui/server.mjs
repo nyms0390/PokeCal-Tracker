@@ -215,6 +215,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     // The pictures open only with this key, which goes to the reader on its command line and into no answer of the app.
     const key = shared ? randomBytes(16).toString('hex') : null;
     const source = shared ? { url: `http://127.0.0.1:${server.address().port}/api/logs/${encodeURIComponent(m.id)}/frames?key=${key}` } : choice.source;
+    // The teams its window showed before the capture started belong to it, and so does one still being looked at.
+    if (shared && data.share && data.share === seen.share) { sessions.addTeamsSeen(m.id, seen.teams); seen = { share: data.share, teams: [], log: m.id }; }
     jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { key });
     return status(m.id);
   }
@@ -232,22 +234,33 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   }
 
   // Where the game is in a picture of the shared window, and which screen it is. `also`: the area in use, as
-  // "x,y,w,h" in fractions of the picture, tried first; `first`: the screen in use.
+  // "x,y,w,h" in fractions of the picture, tried first; `first`: the screen in use; `share`: the page's name for this share.
   async function find(url, req) {
     const jpeg = await bytes(req, MAX_FRAME);
     if (!(jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new HttpError(400, 'Expected a JPEG picture.');
     const [x, y, w, h] = (url.searchParams.get('also') ?? '').split(',').map(Number);
     const also = [x, y, w, h].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) && w > 0 && h > 0 ? [{ x, y, w, h }] : [];
-    const answer = await locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
+    const at = Date.now() / 1000;
+    const { team, ...answer } = await locator.locate(jpeg, { also, first: askedProfile(url.searchParams.get('first')) });
     // Which screens the pictures of a running capture were read as (readAs, below).
     const log = url.searchParams.get('log');
-    // The team menu is no reason to keep a log: it shows before a battle, and its turns are what is weighed.
-    if (log && answer.found && !answer.found.menu && jobs.feed(log)) {
+    if (team) teamSeen({ at, ...team }, log, url.searchParams.get('share'));
+    // A team menu or sheet is no reason to keep a log: it shows before a battle, and its turns are what is weighed.
+    if (log && answer.found && !answer.found.menu && !answer.found.sheet && jobs.feed(log)) {
       for (const id of readIn.keys()) if (!jobs.feed(id)) readIn.delete(id); // captures that ended
       const times = readIn.get(log) ?? new Map();
       readIn.set(log, times.set(answer.found.profile, (times.get(answer.found.profile) ?? 0) + 1));
     }
     return answer;
+  }
+  // The teams a shared window showed (its team menu, a broadcast's sheets) before its capture runs, for the last share
+  // that showed one; `log`: its capture, once started. A running capture's go to its folder at once.
+  let seen = { share: null, teams: [], log: null };
+  const TEAMS_KEPT = 200;
+  function teamSeen(row, log, share) {
+    if (share && share !== seen.share && !log) seen = { share, teams: [], log: null };
+    const id = log ?? (share && share === seen.share ? seen.log : null);
+    if (id) { if (jobs.feed(id)) sessions.addTeamsSeen(id, [row]); } else if (share) seen.teams = [...seen.teams, row].slice(-TEAMS_KEPT);
   }
   // Capture -> how often its shared picture was read as each screen. Twice counts as read: a change of screen asks
   // for two looks too, and one false read must not outweigh them.

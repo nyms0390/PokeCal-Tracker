@@ -35,7 +35,7 @@ export function createLocator({ worker = WORKER, idleMs = IDLE_MS } = {}) {
   return {
     // -> { found: { area, profile } | null, guess: { area, ratio } | null }, areas as { x, y, w, h } in fractions of the
     // picture: what could be read, and the likeliest rectangle by its lines. { skipped: true } for a picture a newer
-    // one overtook. `also`: areas to try first (the one in use), `first`: the profile to prefer among equals.
+    // one overtook. `team`: the team the picture shows, as read (teamIn in reader/locate.mjs). `also`: areas to try first (the one in use), `first`: the profile to prefer among equals.
     locate(jpeg, { also = [], first = null } = {}) {
       return new Promise((res, rej) => {
         waiting?.res({ skipped: true });

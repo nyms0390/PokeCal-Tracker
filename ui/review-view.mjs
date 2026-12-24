@@ -1,6 +1,7 @@
 // A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon.
-//   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
-// missing: your Pokémon whose stat points a reading needed and nothing gave; notes: where your team does not match the game.
+//   reviewView(ctx, review, events) -> { missing, openSheet, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
+// missing: your Pokémon whose stat points a reading needed and nothing gave, to ask for; none when your side is a
+// broadcast's open team sheet (openSheet): it was read, and nobody watching knows the stat points it leaves out; notes: where your team does not match the game.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)
@@ -18,6 +19,7 @@ import { normalizeId } from 'pokecal/src/identifiers.js';
 import { SP_MAX } from '../spread-search.mjs';
 import { megaStone, sheetSets } from '../review.mjs';
 import { baseOf } from './replay-model.mjs';
+import { isOpenSheet } from './team-view.mjs';
 
 const KIND = { attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
 
@@ -90,8 +92,10 @@ export function reviewView(ctx, review, events) {
     if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
+  const openSheet = isOpenSheet(events.find((e) => e.type === 'match')?.yourTeam);
   return {
-    missing: review.verdicts.some((v) => v.checks.some((c) => c.assumed)) ? [...new Set(review.own.filter((o) => o.source !== 'paste').map((o) => baseOf(o.species)))] : [],
+    openSheet,
+    missing: !openSheet && review.verdicts.some((v) => v.checks.some((c) => c.assumed)) ? [...new Set(review.own.filter((o) => o.source !== 'paste').map((o) => baseOf(o.species)))] : [],
     notes: review.own.filter((o) => o.note).map((o) => `${o.species}: ${o.note}`),
     cards: cards.map((c, i) => [c, i]).sort(([a, i], [b, j]) => rank[a.state] - rank[b.state] || i - j).map(([c]) => c),
   };

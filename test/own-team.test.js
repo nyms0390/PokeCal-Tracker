@@ -401,6 +401,28 @@ test('the parser puts your team, read from the team sheet, on the game, and chan
   }
 });
 
+test('a tab the app saw before the live reader was up makes the team with the one the reader read', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const line = (teamScreen, t) => ({ frame: `x${t}`, i: 0, t, choose: false, regions: {}, teamScreen });
+  const garbled = { ...LADDER_STATUS, mons: LADDER_STATUS.mons.map((m) => ({ ...m, up: null, down: null })) };
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  const parsed = (read, seen) => {
+    const inPath = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl'), teams = join(dir, 'teams-seen.jsonl');
+    writeFileSync(inPath, [{ ...rows[0], liveStart: 5000 }, ...read, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    writeFileSync(teams, seen.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    execFileSync(process.execPath, ['parse.mjs', inPath, out, '--teams', teams], { cwd: trackerDir, stdio: 'pipe' });
+    return readLog(out)[0].yourTeam;
+  };
+  try {
+    const whole = teamPaste(teamsFromReads(lex, [{ ...LADDER_ABILITY, t: 0 }, { ...LADDER_STATUS, t: 1 }])[0]);
+    assert.match(whole, /^SPs:/m);
+    assert.equal(parsed([], [{ at: 4990, teamScreen: LADDER_ABILITY }, { at: 4992, teamScreen: LADDER_STATUS }]), whole);
+    assert.equal(parsed([line(LADDER_STATUS, 0.05)], [{ at: 4990, teamScreen: LADDER_ABILITY }]), whole);
+    // Where both have a tab, the reader's stands: it read it steady.
+    assert.equal(parsed([line(LADDER_STATUS, 0.05)], [{ at: 4990, teamScreen: LADDER_ABILITY }, { at: 4999, teamScreen: garbled }]), whole);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('names on your side that are no Pokémon\'s (nicknames nothing identified) do not keep your team sheet off the game', () => {
   // Three of your Pokémon called by nicknames in the battle text and the ability banner; the team preview keeps the species.
   const nick = { 雷丘: '小雷電', 幽尾玄魚: '阿幽', 具甲武者: '甲甲' };

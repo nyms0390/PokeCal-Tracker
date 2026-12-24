@@ -4,11 +4,13 @@
 //      edges). Lines alone cannot tell the game from a bar's own line or from a panel inside the game.
 //   2. reads(): what a profile reads in a candidate, at the places the game draws its HP, its names and the word on
 //      the choose screen. The candidate and profile that read are the game and its screen (locate()).
-//      Your own team menu (team-screen.mjs), opened before a battle, tells it too, by its tabs and cards.
+//      Your own team menu (team-screen.mjs), opened before a battle, tells it too, by its tabs and cards, and so does
+//      a broadcast's open team sheet (sheet.mjs).
 // Until one of these shows there is nothing to read, and locate() gives its best guess from the lines.
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
-import { menuFit, teamArea, teamTab } from './team-screen.mjs';
+import { menuFit, readTeamTab, teamArea, teamTab } from './team-screen.mjs';
+import { readSheet, sheetSide } from './sheet.mjs';
 
 const LOOK_WIDTH = 960; // lines are looked for on a picture this wide
 const STEP = 5; // two neighbours this far apart in brightness lie on different sides of a line
@@ -149,10 +151,16 @@ const inBox = (frame, [cx, cy, cw, ch]) => ({ ...frame, cx, cy, cw, ch });
 
 // What profile `P` reads in `box`: 2 points for the choose screen's word, 1 for each HP in its place and form, half a
 // point for each name in the profile's script. -> { points, label, hp, names, sure }
-// Your own team menu, where the profile has it, is enough too (`menu`); locate() takes its box by other rules.
+// Your own team menu, where the profile has it, is enough too (`menu`); locate() takes its box by other rules. So is an
+// open team sheet on a broadcast (`sheet`).
 // The HP is read first, and the rest only where two of them stand: most candidates end there.
-export async function reads(rec, P, frame, box) {
-  if (P.teamScreen && teamTab(teamArea(P, inBox(frame, box)))) return { points: 4, label: false, hp: 0, names: 0, sure: true, menu: true };
+export const reads = async (rec, P, frame, box) => teamShown(P, frame, box) ?? battleReads(rec, P, frame, box);
+function teamShown(P, frame, box) {
+  const seen = { points: 4, label: false, hp: 0, names: 0, sure: true };
+  if (P.teamScreen && teamTab(teamArea(P, inBox(frame, box)))) return { ...seen, menu: true };
+  return P.sheet && sheetSide(inBox(frame, box)) ? { ...seen, sheet: true } : null;
+}
+async function battleReads(rec, P, frame, box) {
   const lines = (name, b) => { const g = cut(frame, b, P, box); return regionLines({ singleLine: P.singleLine }, g, name, [0, 0, g.width, g.height]); };
   const read = async (jobs) => {
     const all = jobs.flatMap(([, ls]) => ls);
@@ -181,7 +189,7 @@ export async function reads(rec, P, frame, box) {
 
 // The game in `frame`: which box and which of `profiles` read. `also`: boxes to try besides the ones found (the box in
 // use, one set by hand), `first`: the name of the profile to prefer among equals.
-// -> { found: { box, profile, points, menu? } | null, guess: { box, ratio } | null }
+// -> { found: { box, profile, points, menu?, sheet? } | null, guess: { box, ratio } | null }
 // `found` is what could be read; `guess` is the likeliest rectangle by its lines alone, for when nothing can.
 export async function locate({ rec, profiles, frame, also = [], first = null, limit = 6 }) {
   const ratios = [...new Set(profiles.map((p) => p.aspect))];
@@ -202,11 +210,17 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   // The likeliest by its lines stays unless another reads clearly more, or more of the HP: a border just inside the game's edge reads
   // as well as the game, give or take a name.
   let best = null;
-  const menus = [];
+  // A team menu or sheet first: it is told by colours alone, no battle shows beside it, and its tabs can be up for only a
+  // second or two each, so nothing is read before it is known. Of a sheet's boxes the first: the one in use, else the
+  // likeliest.
+  const shown = tries.flatMap((c) => profiles.filter((p) => p.aspect === c.ratio).map((P) => ({ ...c, P, r: teamShown(P, frame, c.box) })));
+  const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points })), frame);
+  if (menu) return { found: menu, guess };
+  const sheet = shown.find(({ r }) => r?.sheet);
+  if (sheet) return { found: { box: sheet.box, profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess };
   for (const c of tries) {
     for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
-      const r = await reads(rec, P, frame, c.box);
-      if (r.menu) { menus.push({ ...c, P, points: r.points }); continue; }
+      const r = await battleReads(rec, P, frame, c.box);
       if (r.sure && (!best || r.points > best.points + 1 || r.hp > best.hp)) best = { box: c.box, profile: P.name, points: r.points, hp: r.hp };
       if (r.hp >= 4) break; // no other screen has its HP in these four places
     }
@@ -215,8 +229,22 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
     if (best?.hp >= 4) break;
   }
   if (best) delete best.hp;
-  else best = menuBox(menus, frame);
   return { found: best, guess };
+}
+
+// The team the picture shows where locate() found the game: a tab of your own team menu or a broadcast's team sheet, as
+// the reader writes them to ocr.jsonl. -> { teamScreen } | { sheet } | null
+export async function teamIn(rec, profiles, frame, found) {
+  const P = found && profiles.find((p) => p.name === found.profile);
+  if (found?.menu) {
+    const area = teamArea(P, inBox(frame, found.box)), tab = teamTab(area);
+    return tab ? { teamScreen: await readTeamTab(rec, area, tab) } : null;
+  }
+  if (found?.sheet) {
+    const area = inBox(frame, found.box);
+    return { sheet: await readSheet(rec, area, sheetSide(area)) };
+  }
+  return null;
 }
 
 // The team menu says which screen it is, but its box only roughly: its colours still match in a box a few percent off,
@@ -225,11 +253,16 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
 // finds a box no line gives (a window whose own border is a few pixels wide).
 // The iPad's menu is the Switch's in the middle of a taller screen, so there both screens show it, at one place: then
 // the taller is the game. How well each one's box fitted does not count, since the menu they show is the same.
+// Another screen can have the tabs' and cards' colours by chance in a box that is off (the iPad's team list with its pop-up
+// open, the screen before the menu). No border stands where a card's should there: measured 0.4 against 45 to 54 on
+// real menus, and 20 on a menu whose box is 3% off.
+const BORDERED = 10;
 const STRAY = 0.03; // a screen whose box was this far (of its width) from the one that follows did not show this menu
 function menuBox(menus, frame) {
   if (!menus.length) return null;
   const place = ({ P, box }) => { const { cx, cy, cw, ch } = teamArea(P, inBox(frame, box)); return [cx, cy, cw, ch]; };
   const [x, y, w] = snap(menus.map(place), (box) => menuFit(inBox(frame, box)), frame);
+  if (menuFit(inBox(frame, [x, y, w, Math.round((w * 9) / 16)])) < BORDERED) return null;
   const games = [];
   for (const m of menus) {
     const [mx, my, mw] = m.P.teamScreen, k = w / mw, gw = Math.min(frame.width, Math.round(m.P.refW * k)), gh = Math.min(frame.height, Math.round(gw / m.ratio));

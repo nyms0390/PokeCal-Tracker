@@ -521,6 +521,7 @@ function useLive(next) {
   const grew = !log || next.rev !== log.rev;
   const was = replay && { game: gameIndex, event: replay.steps[at].event, at, following: atNewest() };
   log = next;
+  if (feedingThis()) share.readerReads(!!log.picture);
   if (!live() && share.feeding()) share.endShare(); // the reader is gone, so nothing takes the pictures
   // Pictures still come although this page's share is long gone: another tab feeds the capture now, and closing this
   // one must not end it.

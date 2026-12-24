@@ -1,11 +1,11 @@
 // Finds the game in pictures the app sends (reader/locate.mjs), in a process of its own so that the app keeps
 // answering while the recogniser works. Started by ui/locator.mjs; one picture at a time.
 //   in:  { id, jpeg, also: [area], first }      out: { id, found: { area, profile } | null, guess: { area, ratio } | null }
-//        or { id, error }. An area is { x, y, w, h } in fractions of the picture, as the page has it.
+//        or { id, error }. With `team` when the picture shows one (teamIn in locate.mjs). An area is { x, y, w, h } in fractions of the picture, as the page has it.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { allProfiles } from './gates.mjs';
-import { locate, jpegSize, areaToBox, boxToArea } from './locate.mjs';
+import { locate, teamIn, jpegSize, areaToBox, boxToArea } from './locate.mjs';
 import { FFMPEG } from './source.mjs';
 import { loadRecognizer } from './rec.mjs';
 import { modelFiles } from './models.mjs';
@@ -35,7 +35,8 @@ process.on('message', async ({ id, jpeg, also = [], first = null }) => {
     const frame = await decode(Buffer.from(jpeg));
     rec ??= await loadRecognizer({ ...(await modelFiles('ppocrv6-small', {})), threads: 2 });
     const { found, guess } = await locate({ rec, profiles, frame, also: also.map((a) => areaToBox(a, frame)), first });
-    process.send({ id, found: found && { area: boxToArea(found.box, frame), profile: found.profile, ...(found.menu ? { menu: true } : {}) }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
+    const team = await teamIn(rec, profiles, frame, found);
+    process.send({ id, ...(team ? { team } : {}), found: found && { area: boxToArea(found.box, frame), profile: found.profile, ...(found.menu ? { menu: true } : {}), ...(found.sheet ? { sheet: true } : {}) }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
   } catch (e) { process.send({ id, error: e.message }); }
 });
 process.on('disconnect', () => process.exit(0));

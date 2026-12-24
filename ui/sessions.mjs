@@ -1,10 +1,12 @@
 // The sessions folder: one folder per import.
-//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, ocr.jsonl?, source.<ext>?, …}
+//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, ocr.jsonl?, teams-seen.jsonl?, source.<ext>?, …}
 // turn-log.original.jsonl is the turn log as it was before the first correction. The log counts as corrected
 // while it differs from that copy; undoing the corrections removes the copy.
 // team.txt is your team as pasted on the Battle page, for a recording that does not show your stat points.
+// teams-seen.jsonl holds the teams a live capture showed while its reader was not reading: { at, teamScreen | sheet } a
+// line, `at` in seconds since 1970 (parse.mjs --teams).
 // session.json holds { id, title, source, created, error? }. Nothing here knows about running work (ui/jobs.mjs).
-import { closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { splitGames } from './replay-model.mjs';
@@ -118,6 +120,14 @@ export function createSessions(sessionsDir) {
     // Your pasted team ('' when there is none).
     team: (id) => (existsSync(file(id, 'team.txt')) ? readFileSync(file(id, 'team.txt'), 'utf8') : ''),
     saveTeam: (id, text) => writeFileSync(file(id, 'team.txt'), text),
+
+    addTeamsSeen(id, rows) { if (rows.length && existsSync(dir(id))) appendFileSync(file(id, 'teams-seen.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join('')); },
+    // The teams in ocr.jsonl, kept before another reader starts that file anew.
+    keepTeamsRead(id) {
+      let rows; try { rows = readFileSync(file(id, 'ocr.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return; } // nothing was read
+      const start = rows[0]?.liveStart;
+      if (start != null) this.addTeamsSeen(id, rows.flatMap(({ t, teamScreen, sheet }) => (teamScreen ? [{ at: start + t, teamScreen }] : sheet ? [{ at: start + t, sheet }] : [])));
+    },
 
     remove(id) {
       summaries.delete(id);
