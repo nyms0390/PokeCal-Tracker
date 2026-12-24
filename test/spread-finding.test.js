@@ -6,7 +6,7 @@ import { calculateDamage } from 'pokecal/src/engine/damage.js';
 import { createField } from 'pokecal/src/engine/field.js';
 import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { sideState } from 'pokecal/src/data/strategy-tools.js';
-import { formsOf, loadContext, opponentCandidates, reviewLog } from '../review.mjs';
+import { formatReview, formsOf, loadContext, opponentCandidates, reviewLog } from '../review.mjs';
 
 const ctx = loadContext();
 const POLITOED = 'Politoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';
@@ -160,12 +160,17 @@ test('many good readings do not hide two bad ones, and three bad ones still leav
 });
 
 test('an unsure reading never rules against a sure one, however many there are', () => {
-  // One sure hit and three unsure ones of another size: the sets go by the sure one.
-  const sure = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, after)], 'Kingambit');
-  const unsure = [2, 3, 4].flatMap((n) => [lead('Kingambit', n), mine('Hydro Pump'), hurt('Kingambit', 100, 5, { conf: 'unsure' })]);
-  const v = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, after), ...unsure], 'Kingambit');
+  // The smallest and the largest Hydro Pump any listed Kingambit can take: no listed set explains both.
+  const all = opponentCandidates(ctx, 'Kingambit').map((c) => rolls('Hydro Pump', c.state));
+  const small = Math.max(...all.map((r) => shown(r.rolls[0], r.hp))), large = Math.min(...all.map((r) => shown(r.rolls[15], r.hp)));
+  const alone = (to) => verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, to)], 'Kingambit').fitting.map((c) => c.id);
+  const [bulky, frail] = [alone(small), alone(large)];
+  assert.ok(bulky.length > 0 && frail.length > 0 && !bulky.some((id) => frail.includes(id)));
+  // The small one read surely once, the large one unsurely three times: the sets go by the sure one.
+  const unsure = [2, 3, 4].flatMap((n) => [lead('Kingambit', n), mine('Hydro Pump'), hurt('Kingambit', 100, large, { conf: 'unsure' })]);
+  const v = verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, small), ...unsure], 'Kingambit');
   assert.deepEqual(v.checks.map((c) => c.state), ['used', 'aside', 'aside', 'aside']);
-  assert.deepEqual(v.fitting.map((c) => c.id).sort(), sure.fitting.map((c) => c.id).sort());
+  assert.deepEqual(v.fitting.map((c) => c.id).sort(), [...bulky].sort());
 });
 
 test('what its own play says of its item is never the reading that is set aside', () => {
@@ -178,6 +183,24 @@ test('what its own play says of its item is never the reading that is set aside'
   assert.equal(v.fitting.length, 0);
   assert.equal(v.unlisted, true);
   assert.equal(v.search, null); // an item nobody lists: nothing can be said of its stat points
+  assert.doesNotMatch(formatReview(review([match(), lead('Krookodile'), mine('Protect'), theirs('Krookodile', 'Protect'), lead('Krookodile', 2), mine('Protect'), theirs('Krookodile', 'Earthquake')])), /but a legal spread does/);
+});
+
+test('an item rule stands against any number of other readings', () => {
+  // Garchomp moves before a Jolly Weavile with full Speed on three turns, which only its Choice Scarf sets do, but
+  // with two different moves, which no Choice item allows. The Speed readings give way, not the rule.
+  const WEAVILE = 'Weavile @ Black Glasses\nAbility: Pressure\nSPs: 32 Atk / 32 Spe\nJolly Nature\n- Night Slash\n';
+  const turn = (n, move) => [
+    event({ type: 'turn', n, field: {}, active: { you: { left: { species: 'Weavile', hp: { cur: 145, max: 145 } } }, opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } }),
+    theirs('Garchomp', move), event({ type: 'move', side: 'you', slot: 'left', species: 'Weavile', move: 'Night Slash', targets: ['opp.left'] }),
+  ];
+  for (const moves of [['Earthquake', 'Rock Slide'], ['Earthquake', 'Rock Slide', 'Rock Slide'], ['Earthquake', 'Rock Slide', 'Earthquake', 'Rock Slide']]) {
+    const v = verdict([match(), ...moves.flatMap((move, i) => turn(i + 1, move))], 'Garchomp', WEAVILE);
+    const rules = v.checks.filter((c) => c.kind === 'item');
+    assert.ok(rules.length > 0 && v.checks.some((c) => c.kind === 'speed'));
+    assert.deepEqual(rules.map((c) => c.state), rules.map(() => 'used'), `${moves.length} turns`);
+    assert.deepEqual(v.fitting.filter((c) => /^Choice /.test(c.item)), [], `${moves.length} turns`);
+  }
 });
 
 test('a reading the search cannot work with proves no unlisted spread: a hit no listed set explains is set aside', () => {

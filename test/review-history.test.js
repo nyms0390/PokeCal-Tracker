@@ -142,15 +142,15 @@ const EFFECTS = {
   },
   glaiveRush: () => {
     const after = (before) => reckoned('Baxcalibur', [...before, yours('Politoed', 'Water Gun'), onFoe('Baxcalibur')]);
-    return [after([foes('Baxcalibur', 'Glaive Rush'), onYou('Politoed')]) / after([]), 2, after([foes('Baxcalibur', 'Glaive Rush')]) / after([])]; // blocked or missed: no hit read
+    return [after([foes('Baxcalibur', 'Glaive Rush'), onYou('Politoed')]) / after([]), 2, after([yours('Politoed', 'Protect', null), foes('Baxcalibur', 'Glaive Rush'), field(2, 'Baxcalibur')]) / after([])]; // blocked
   },
   burnup: () => {
     const after = (before) => reckoned('Typhlosion', [...before, yours('Politoed', 'Water Gun'), onFoe('Typhlosion')]);
-    return [after([foes('Typhlosion', 'Burn Up'), onYou('Politoed')]) / after([]), 0.5, after([foes('Typhlosion', 'Burn Up')]) / after([])];
+    return [after([foes('Typhlosion', 'Burn Up'), onYou('Politoed')]) / after([]), 0.5, after([yours('Politoed', 'Protect', null), foes('Typhlosion', 'Burn Up'), field(2, 'Typhlosion')]) / after([])];
   },
   doubleshock: () => {
     const after = (before) => reckoned('Raichu', [...before, yours('Politoed', 'Mud Shot'), onFoe('Raichu')]);
-    return [after([foes('Raichu', 'Double Shock'), onYou('Politoed')]) / after([]), 0.5, after([foes('Raichu', 'Double Shock')]) / after([])];
+    return [after([foes('Raichu', 'Double Shock'), onYou('Politoed')]) / after([]), 0.5, after([yours('Politoed', 'Protect', null), foes('Raichu', 'Double Shock'), field(2, 'Raichu')]) / after([])];
   },
   roost: () => {
     const after = (before) => reckoned('Staraptor', [...before, yours('Politoed', 'Ice Beam'), onFoe('Staraptor')]);
@@ -237,6 +237,48 @@ test('each followed effect changes the hit by what the game\'s rules say, and no
     assert.ok(Math.abs(withIt / expected - 1) < 0.06, `${id}: ${withIt} times, expected ${expected}`);
     assert.ok(Math.abs(without - 1) < 0.06, `${id} when it does not hold: ${without} times`);
   }
+});
+
+test('what a move leaves on its user by hitting: a knock-out is a hit, and with no hit read the next one is left open', () => {
+  const log = (between) => [event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }), field(1, 'Baxcalibur'), foes('Baxcalibur', 'Glaive Rush'), ...between, yours('Weavile', 'Ice Punch'), onFoe('Baxcalibur')];
+  const read = (between) => reviewLog(ctx, log(between), { teamPaste: TEAM() });
+  const high = (between) => read(between).verdicts.find((v) => v.species === 'Baxcalibur').checks.find((c) => c.kind === 'defense')?.fits[0].range[1];
+  const landed = high([onYou('Politoed')]);
+  // Knocked out, with the HP before it not read.
+  assert.equal(high([event({ type: 'hp', side: 'you', slot: 'left', species: 'Politoed', from: null, to: 0, unit: 'hp', cause: 'move' }), event({ type: 'faint', side: 'you', slot: 'left', species: 'Politoed' })]), landed);
+  // Nothing read of it: it may have hit or missed, so Ice Punch proves nothing.
+  assert.equal(high([]), undefined);
+  assert.match([...read([]).turnNotes.values()].flat().join('\n'), /Ice Punch on Baxcalibur: not checked, no hit of a move it used before was read/);
+});
+
+test('a status move before it leaves Stomping Tantrum open as well: it may have failed', () => {
+  const next = field(2, 'Garchomp');
+  const log = (first) => [event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }), field(1, 'Garchomp'), yours('Weavile', first, 'opp.right'), next, yours('Weavile', 'Stomping Tantrum', 'opp.right'), event({ type: 'hp', side: 'opp', slot: 'right', species: 'Milotic', from: 100, to: 99, unit: 'pct', cause: 'move' })];
+  const notes = [...reviewLog(ctx, log('Taunt'), { teamPaste: TEAM() }).turnNotes.values()].flat().join('\n');
+  assert.match(notes, /Stomping Tantrum on Milotic: not checked, its power goes by whether the move before it failed/);
+});
+
+test('a Pokémon that is back with no switch line read starts afresh: Supreme Overlord counts who fell while it was away', () => {
+  const KINGAMBIT = 'Kingambit @ Black Glasses\nAbility: Supreme Overlord\nSPs: 32 HP / 32 Atk\nAdamant Nature\n- Sucker Punch\n\nPolitoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP\nModest Nature\n- Water Gun\n\nWeavile @ Black Glasses\nAbility: Pressure\nSPs: 32 Atk\nJolly Nature\n- Night Slash\n';
+  const you = (left, right) => ({ ...(left ? { left: { species: left, hp: { cur: 100, max: 100 } } } : {}), ...(right ? { right: { species: right, hp: { cur: 100, max: 100 } } } : {}) });
+  const turn = (n, left, right) => event({ type: 'turn', n, field: {}, active: { you: you(left, right), opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } });
+  const high = (back, fall = true) => {
+    const log = [
+      event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }),
+      turn(1, 'Kingambit', 'Weavile'),
+      event({ type: 'switch', side: 'you', slot: 'left', out: 'Kingambit', in: 'Politoed' }),
+      turn(2, 'Politoed', 'Weavile'),
+      ...(fall ? [event({ type: 'faint', side: 'you', slot: 'right', species: 'Weavile' }), event({ type: 'faint', side: 'you', slot: 'left', species: 'Politoed' })] : []),
+      ...back,
+      turn(3, 'Kingambit'),
+      event({ type: 'move', side: 'you', slot: 'left', species: 'Kingambit', move: 'Sucker Punch', targets: ['opp.left'] }),
+      event({ type: 'hp', side: 'opp', slot: 'left', species: 'Garchomp', from: 100, to: 99, unit: 'pct', cause: 'move' }),
+    ];
+    return reviewLog(ctx, log, { teamPaste: KINGAMBIT }).verdicts.find((v) => v.species === 'Garchomp').checks.find((c) => c.kind === 'defense').fits[0].range[1];
+  };
+  const line = [event({ type: 'switch', side: 'you', slot: 'left', in: 'Kingambit' })];
+  assert.equal(high([]), high(line));
+  assert.ok(high(line) > high(line, false) * 1.15); // two fallen allies are in it
 });
 
 test('a Pokémon one lineup lacks keeps what it carries: Supreme Overlord is counted when it came in', () => {

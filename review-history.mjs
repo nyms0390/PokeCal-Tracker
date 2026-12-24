@@ -61,10 +61,15 @@ export class History {
     for (const [id, x] of this.left) this.left.set(id, { ...x, effects: x.effects.filter((e) => !ONE_TURN.includes(e)) });
   }
   // Who stands on the field when a turn begins; one that came in with no line read counts as come in now. One that a
-  // lineup lacks has not left: only a line that brings it in again ends what it carries, as with its stat stages.
+  // lineup lacks has left only when that lineup shows both places of its side held by others: a lineup that was not
+  // read takes nothing away.
   onField(ids, faintedOn) {
+    const held = (side) => ids.filter((id) => id.startsWith(`${side}:`)).length;
+    for (const id of [...this.left.keys()]) if (!ids.includes(id) && held(id.split(':')[0]) >= 2) this.left.delete(id);
     for (const id of ids) if (!this.left.has(id)) this.left.set(id, { effects: [], fallen: faintedOn(id) });
   }
+  // It was switched out or fainted: what it carried ends.
+  leaves(id) { this.left.delete(id); }
   comesIn(id, fallen) { this.left.set(id, { effects: ['switchedIn'], fallen }); }
   get(id) { return this.left.get(id) ?? { effects: [], fallen: 0 }; }
   add(id, effect) { const x = this.get(id); this.left.set(id, { ...x, effects: [...x.effects.filter((e) => e !== effect), effect] }); }
@@ -79,15 +84,21 @@ export class History {
     if (ON_USER[move.id]) this.add(id, ON_USER[move.id]);
     if (UNKNOWN_AFTER.has(move.id)) this.add(id, 'unknown');
     if (ON_TARGET[move.id]) for (const x of targets) if (!shielded(x)) this.add(x, ON_TARGET[move.id]);
-    this.left.set(id, { ...this.get(id), missed: true }); // until a hit of it is read
+    // Until a hit of it is read. What a move leaves on its user by hitting is open until then, unless every target
+    // was behind Protect.
+    const open = ON_USER_BY_A_HIT[move.id] && !(targets.length && targets.every((x) => shielded(x))) ? ON_USER_BY_A_HIT[move.id] : this.get(id).open === 'glaiveRush' ? null : this.get(id).open;
+    this.left.set(id, { ...this.get(id), missed: true, open });
     // Protean and Libero change its type once while it stays in, by its first move.
     if (!this.get(id).type && move.id !== 'struggle') this.left.set(id, { ...this.get(id), type: move.type });
   }
   // An HP event of a move: whether it was a hit, and what it was hit with.
   hit(id, by, move, e) {
-    if (e.effect === 'immune') { if (move?.type === 'Fire') this.add(id, 'flashFireActive'); return; }
-    // The log also has an attack that may have missed (no result line, no HP lost): that is no hit.
-    if (!(e.effect || e.crit || (e.from != null && e.to != null && e.to < e.from))) return;
+    const settled = () => { if (this.left.has(by) && this.left.get(by).open === ON_USER_BY_A_HIT[move?.id]) this.left.set(by, { ...this.left.get(by), open: null }); };
+    if (e.effect === 'immune') { if (move?.type === 'Fire') this.add(id, 'flashFireActive'); settled(); return; }
+    // The log also has an attack that may have missed (no result line, no HP lost): that is no hit. A knock-out is
+    // one, whatever was read of the HP before it.
+    if (!(e.effect || e.crit || e.to === 0 || (e.from != null && e.to != null && e.to < e.from))) return;
+    settled();
     this.hurt.add(id);
     this.hurtBy.add(`${id}<${by}`);
     this.add(id, 'struck');
@@ -113,6 +124,9 @@ export function withHistory(past, id, state) {
   if (type && TYPE_CHANGERS.has(ability)) s = { ...s, typeChangeUsed: true, typeChangeType: type };
   return typeEffectIds(s).length || s.smackedDown ? effectStateForCalc(s) : s;
 }
+// What a move may have left on its user, when no hit of it was read: 'glaiveRush' (it takes double damage), or
+// 'burnup' / 'doubleshock' (it lost a type). Until that is known, a hit it is in cannot be worked out.
+export const openEffect = (past, id) => past.left.get(id)?.open ?? null;
 export const mayHaveFailed = (past, id) => Boolean(past.left.get(id)?.missed);
 export const unknownTypes = (past, id) => Boolean(past.left.get(id)?.effects.includes('unknown'));
 

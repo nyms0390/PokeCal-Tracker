@@ -21,7 +21,7 @@ import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
 import { CRIT, jointListed, jointSearch } from './joint-sets.mjs';
-import { AFTER_A_FAILURE, History, historyOptions, mayHaveFailed, unknownTypes, withHistory } from './review-history.mjs';
+import { AFTER_A_FAILURE, History, historyOptions, mayHaveFailed, openEffect, unknownTypes, withHistory } from './review-history.mjs';
 import { isBroadcast } from './broadcast.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
@@ -561,6 +561,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       continue;
     }
     if (e.type === 'switch') {
+      if (e.out) history.leaves(ref(e.side, e.out));
       if (e.in) {
         active.set(key(e.side, e.slot), e.in);
         stages.delete(`${e.side}:${baseId(e.in)}`);
@@ -580,6 +581,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (e.type === 'faint') {
       active.delete(key(e.side, e.slot));
       fainted.add(ref(e.side, e.species));
+      history.leaves(ref(e.side, e.species));
       continue;
     }
     if (e.type === 'stat') {
@@ -805,6 +807,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (m.moveEntry.id === 'knockoff' && hp.from > hp.to && hp.to > 0 && !megaOf.has(ref(hp.side, hp.species))) consumed.add(ref(hp.side, hp.species));
     const why = unsettled(m, m.side, m.species) || unsettled(m, hp.side, hp.species) || statusOpen(m, hp)
       || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '')
+      || (openEffect(m.board.past, ref(hp.side, hp.species)) || ['burnup', 'doubleshock'].includes(openEffect(m.board.past, ref(m.side, m.species))) ? 'no hit of a move it used before was read, and what that move leaves on it goes by whether it hit' : '')
       || (AFTER_A_FAILURE.has(m.moveEntry.id) && mayHaveFailed(m.board.past, ref(m.side, m.species)) ? 'its power goes by whether the move before it failed' : '');
     if (why) {
       addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} on ${hp.side === 'you' ? 'your ' : ''}${hp.species}: not checked, ${why}`);
@@ -1102,12 +1105,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const left = () => counted.filter((c) => state.get(c) === 'used');
     const missed = (i, checks) => checks.filter((c) => misses(c, i)).length;
     let fits = t.candidates.map(() => false);
-    if (!unlisted) {
-      const costs = t.candidates.map((_, i) => [missed(i, left().filter((c) => !c.unsure)), missed(i, left().filter((c) => c.unsure))]);
+    // What its own play says of its item rules a set out whatever else is read: such a rule is never weighed.
+    const rules = counted.filter((c) => c.kind === 'item');
+    const allowed = t.candidates.map((_, i) => !rules.some((c) => misses(c, i)));
+    if (!unlisted && allowed.some(Boolean)) {
+      const costs = t.candidates.map((_, i) => allowed[i] ? [missed(i, left().filter((c) => !c.unsure)), missed(i, left().filter((c) => c.unsure))] : [Infinity, Infinity]);
       const fewest = Math.min(...costs.map((c) => c[0])), best = [fewest, Math.min(...costs.filter((c) => c[0] === fewest).map((c) => c[1]))];
       fits = costs.map((c) => c[0] === best[0] && c[1] === best[1]);
       // What the best explanations leave unexplained.
-      if (best[0] + best[1] > 0) for (const c of left()) {
+      if (best[0] + best[1] > 0) for (const c of left().filter((x) => x.kind !== 'item')) {
         const held = t.candidates.filter((_, i) => fits[i] && !misses(c, i)).length;
         if (!held) state.set(c, 'aside'); else if (held < fits.filter(Boolean).length) state.set(c, 'disputed');
       }
