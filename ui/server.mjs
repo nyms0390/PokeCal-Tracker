@@ -12,7 +12,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
-import { baseOf } from './replay-model.mjs';
+import { baseOf, splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
@@ -29,8 +29,9 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
+const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
 const MAX_UPLOAD = 8 * 1024 ** 3; // a dropped video, copied to disk; --max-upload-gb changes it
 
@@ -66,6 +67,17 @@ async function pokemonInfo(names) {
   for (const n of names) { const hit = map.get(n) ?? map.get(baseOf(n)); if (hit) out[n] = hit; }
   return out;
 }
+
+// The review (review.mjs) and its catalogs, loaded when a page first asks for them.
+let reviewer;
+const loadReviewer = () => (reviewer ??= (async () => {
+  const [review, { reviewView }] = await Promise.all([import('../review.mjs'), import('./review-view.mjs')]);
+  const { itemSpritePosition } = await import(pathToFileURL(join(POKECAL_DIR, 'src/ui/components.js')));
+  // Only the web catalog has the items' places in the sprite sheet.
+  const json = JSON.parse(readFileSync(join(POKECAL_DIR, 'public/web/items.json'), 'utf8'));
+  const icons = new Map((Array.isArray(json) ? json : Object.values(json)[0]).filter((i) => Number.isInteger(i.spritenum)).map((i) => [i.name, itemSpritePosition(i)]));
+  return { ...review, reviewView, ctx: review.loadContext(), icons };
+})().catch((e) => { reviewer = undefined; throw e; }));
 
 // Every Pokémon name a turn log mentions, for the pictures and types the Replay page asks for.
 function speciesIn(events) {
@@ -292,6 +304,33 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return full(id);
   }
 
+  // What one game says of the opposing sets (ui/review-view.mjs). game: its number on the Battle page, from 1.
+  async function review(id, game) {
+    finished(id);
+    const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
+    const g = games[Number(game ?? 1) - 1];
+    if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
+    const { ctx, reviewLog, reviewView, icons } = await loadReviewer();
+    const events = [g.match, ...g.events].filter(Boolean), teamPaste = sessions.team(id);
+    const view = reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events);
+    for (const card of view.cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
+    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(view.cards.map((c) => c.species)) };
+  }
+
+  // Your team, pasted because the recording does not show its stat points. Kept with the turn log, for all its games.
+  async function saveTeam(id, text) {
+    finished(id);
+    const { ctx, parseTeamPaste } = await loadReviewer();
+    // A set without stat points would be taken as exact with a usual spread, so only those that have them are kept.
+    const known = text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter((set) => /^\s*(SPs|EVs):/mi.test(set)).join('\n\n');
+    if (!parseTeamPaste(ctx, known).size) throw new HttpError(400, 'No set with stat points was found. Paste the team as PokéCal or Showdown exports it, with its "SPs:" lines.');
+    // The page asks for the sets that are missing, so those pasted before stay unless pasted again.
+    const given = parseTeamPaste(ctx, known);
+    const before = sessions.team(id).split('\n\n').filter((set) => ![...parseTeamPaste(ctx, set).keys()].some((species) => given.has(species)));
+    sessions.saveTeam(id, [...before, known].join('\n\n'));
+    return { ok: true };
+  }
+
   async function remove(id) {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
     await jobs.stop(id);
@@ -321,6 +360,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       return { feed };
     }
     if (req.method === 'POST' && p === '/api/locate') return { json: await find(url, req) };
+    const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team)$/);
+    if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
+    if (sets && sets[2] === 'team' && req.method === 'POST') return { json: await saveTeam(decodeId(sets[1]), (await bytes(req, MAX_TEAM)).toString('utf8')) };
     const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);

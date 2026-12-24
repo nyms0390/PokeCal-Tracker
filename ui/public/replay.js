@@ -6,6 +6,7 @@ import { editor } from './edit.js';
 
 import { $, el, say, api, clock } from './shared.js';
 import * as share from './share.js';
+import { theirSets } from './their-sets.js';
 import { areaEditor, showArea } from './game-area.js';
 import { screenText } from './screens.mjs';
 
@@ -16,6 +17,10 @@ const FIELD = { weather: (v) => ({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', 
 const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
 const LABEL_EDGE_PX = 90; // keeps the move label inside the field
+const ARROW_GAP_PX = 6; // between a card's edge and the arrow
+// A move on a partner: how far its line goes into the field before it turns, how round the turns are, and how far past the
+// line the move's name stands.
+const PARTNER_DEPTH_PX = 28, CORNER_PX = 10, NAME_OFFSET_PX = 26;
 const SVG = 'http://www.w3.org/2000/svg';
 
 const params = new URLSearchParams(location.search);
@@ -25,13 +30,13 @@ let log, games, replay, gameIndex = 0, at = 0, playing = false, speed = 1, timer
 // stepping never asks for the picture again. Per side, because both sides can field the same species, and
 // an element can only stand in one card.
 const sprites = new Map();
-function sprite(side, species) {
+function sprite(side, species, info = log.pokemon[species]) {
   const key = `${side}.${species}`;
   if (sprites.has(key)) return sprites.get(key);
   // The initial shows until the sprite has loaded, and stays if it can't be fetched.
   const box = el('span', { className: 'sprite', textContent: species.slice(0, 1) });
   sprites.set(key, box);
-  const id = log.pokemon[species]?.spriteId;
+  const id = info?.spriteId;
   if (!id) return box;
   const img = el('img', { alt: '' });
   img.addEventListener('load', () => box.replaceChildren(img), { once: true });
@@ -64,29 +69,44 @@ function monCard(mon, ref, focus) {
   return card;
 }
 
+// From one edge straight into the field to `turnY`, along it, and straight to the other edge.
+function squarePath(from, to, turnY) {
+  const r = Math.min(CORNER_PX, Math.abs(to.x - from.x) / 2), side = Math.sign(to.x - from.x);
+  const before = turnY - Math.sign(turnY - from.y) * r, after = turnY + Math.sign(to.y - turnY) * r;
+  return `M${from.x} ${from.y} V${before} Q${from.x} ${turnY} ${from.x + side * r} ${turnY} H${to.x - side * r} Q${to.x} ${turnY} ${to.x} ${after} V${to.y}`;
+}
+
 function drawArrow(focus) {
   const svg = $('[data-arrow]'), label = $('[data-move-label]'), stage = $('[data-stage]');
-  for (const line of svg.querySelectorAll('line')) line.remove(); // the arrowhead marker in replay.html stays
+  for (const line of svg.querySelectorAll('.move-line')) line.remove(); // the arrowhead marker in replay.html stays
   label.hidden = true;
   if (!focus.move || $('[data-field-view]').hidden) return;
   const box = stage.getBoundingClientRect();
-  const centre = (ref) => { const r = stage.querySelector(`[data-ref="${ref}"]`)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top, h: r.height, w: r.width } : null; };
-  const from = focus.actor ? centre(focus.actor) : null;
-  const points = [];
-  for (const t of focus.targets) {
-    const to = centre(t);
-    if (!from || !to || t === focus.actor) continue;
-    // Stop the line at the cards' edges so it never covers their text.
-    const dy = to.y - from.y, dx = to.x - from.x;
-    const edge = (p) => Math.min(Math.abs(dx) > 1 ? (p.w / 2 + 6) / Math.abs(dx) : Infinity, Math.abs(dy) > 1 ? (p.h / 2 + 6) / Math.abs(dy) : Infinity);
-    const ka = Math.min(edge(from), 0.45), kb = Math.min(edge(to), 0.45);
-    const a = { x: from.x + dx * ka, y: from.y + dy * ka }, b = { x: to.x - dx * kb, y: to.y - dy * kb };
-    const line = document.createElementNS(SVG, 'line');
-    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y], ['marker-end', 'url(#arrow-head)']]) line.setAttribute(k, v);
+  // Where a move leaves or meets a card: the middle of the edge that faces the other side of the field, never a left or
+  // right edge. `inward` is the way from that edge to the middle of the field (their cards stand above yours).
+  const edge = (ref) => {
+    const r = stage.querySelector(`[data-ref="${ref}"]`)?.getBoundingClientRect();
+    if (!r) return null;
+    const inward = ref.startsWith('opp.') ? 1 : -1;
+    return { x: r.left + r.width / 2 - box.left, y: (inward > 0 ? r.bottom : r.top) - box.top + inward * ARROW_GAP_PX, inward };
+  };
+  const from = focus.actor ? edge(focus.actor) : null;
+  const targets = from ? focus.targets.filter((t) => t !== focus.actor).map(edge).filter(Boolean) : [];
+  // A partner stands in the same row, so that line goes into the field, along it and back. When the move hits the other
+  // side too, all its lines share that path and branch off to each target.
+  const partner = targets.find((to) => to.inward === from.inward);
+  const turnY = partner ? from.y + from.inward * PARTNER_DEPTH_PX : null;
+  for (const to of targets) {
+    const line = document.createElementNS(SVG, 'path');
+    line.setAttribute('class', 'move-line');
+    line.setAttribute('d', partner ? squarePath(from, to, turnY) : `M${from.x} ${from.y} L${to.x} ${to.y}`);
+    line.setAttribute('marker-end', 'url(#arrow-head)');
     svg.append(line);
-    points.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   }
-  const anchor = points[0] ?? (from ? { x: from.x, y: from.y + (from.y < box.height / 2 ? 1 : -1) * (from.h / 2 + 22) } : null);
+  // The name stands on the line across the field, but beside a partner's line, which it would hide; else by the Pokémon.
+  const anchor = partner ? { x: (from.x + partner.x) / 2, y: turnY + from.inward * NAME_OFFSET_PX }
+    : targets.length ? { x: (from.x + targets[0].x) / 2, y: (from.y + targets[0].y) / 2 }
+      : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
   if (!anchor) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
@@ -179,6 +199,7 @@ function render() {
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
   renderLive();
+  showPanel();
   // Last, because the parts above set how high the list is.
   const current = $('[data-steps] [aria-current], [data-steps] .editor');
   if (current) keepInList(current);
@@ -322,6 +343,19 @@ function showGame(index, stepIndex = 0) {
   $('[data-replay]').hidden = false;
   render();
 }
+
+// The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
+let panel = 'steps';
+const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info) => sprite('sets', species, info), go: (index) => go(index) });
+function showPanel() {
+  const on = panel === 'sets' && !live() && !editing;
+  $('[data-panel-tabs]').hidden = live();
+  $('[data-steps-panel]').hidden = on;
+  $('[data-sets-panel]').hidden = !on;
+  for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String((b.dataset.panel === 'sets') === on));
+  if (on) sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
+}
+for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; render(); });
 
 const LIVE_POLL_MS = 1000;
 let liveTimer;

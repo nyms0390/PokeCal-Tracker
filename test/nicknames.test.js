@@ -172,7 +172,7 @@ const nicknamedLog = (name) => [
 test('a team paste header "Nickname (Species)" lets review check a Pokémon the log only knows by nickname', () => {
   const byName = reviewLog(ctx, nicknamedLog('Politoed'), { teamPaste: `Politoed @ ${SET}` });
   const byNick = reviewLog(ctx, nicknamedLog('呱呱'), { teamPaste: `呱呱 (Politoed) (M) @ ${SET}` });
-  const blastoise = byNick.verdicts.find((v) => v.species === 'Blastoise-Mega');
+  const blastoise = byNick.verdicts.find((v) => v.species === 'Blastoise');
   assert.ok(blastoise, 'the hit on the nicknamed Pokémon is checked');
   assert.equal(blastoise.checks[0].assumed, false);
   assert.equal(blastoise.fitting.length, byName.verdicts[0].fitting.length);

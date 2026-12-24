@@ -228,7 +228,7 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
   const mega = [...log(null)].map((e) => (e.species === 'Sneasler' ? { ...e, species: 'Kangaskhan-Mega' } : e.active?.opp ? { ...e, active: { ...e.active, opp: { left: { species: 'Kangaskhan-Mega', hp: { pct: 100 } } } } } : e));
   mega[0] = { ...mega[0], oppSheet: 'Kangaskhan @ Kangaskhanite\nAbility: Scrappy\nLevel: 50\nAdamant Nature\n- Fake Out' };
   mega[2] = { ...mega[2], move: 'Double-Edge' };
-  const kanga = reviewLog(ctx, mega, { teamPaste: team }).verdicts.find((x) => x.species === 'Kangaskhan-Mega');
+  const kanga = reviewLog(ctx, mega, { teamPaste: team }).verdicts.find((x) => x.species === 'Kangaskhan');
   assert.deepEqual(kanga.sheet, ['nature']);
   assert.ok([...kanga.fitting, ...kanga.best].every((c) => c.state.ability?.name === 'Parental Bond' && c.spread.startsWith('Adamant:')));
   // Other forms are on the sheet as themselves: item, ability and nature all hold.

@@ -372,3 +372,43 @@ test('a correction interrupted before the log was replaced does not count as a c
   assert.equal((await (await fetch(`${base}/api/logs/${made.id}`)).json()).edited, false);
   await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
 });
+
+test('the review of a game needs your stat points once, then follows the corrected log', async () => {
+  const { id } = await (await post('/api/import/file?name=ladder.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
+  const review = async (query = '') => (await fetch(`${base}/api/logs/${id}/review${query}`)).json();
+  const card = (v, species) => v.cards.find((c) => c.species === species);
+  const before = await review();
+  assert.ok(before.missing.includes('Annihilape'));
+  assert.equal(before.team, false);
+
+  const refused = await post(`/api/logs/${id}/team`, 'Garchomp @ Life Orb\nJolly Nature');
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /stat points/);
+
+  // A set pasted without stat points is not taken as exact.
+  const team = fixture('live-1', 'team.txt');
+  const partly = team.split(/\n\s*\n/).map((set) => (/^Annihilape/.test(set.trim()) ? set.replace(/^SPs:.*\n/m, '') : set)).join('\n\n');
+  assert.notEqual(partly, team);
+  assert.equal((await post(`/api/logs/${id}/team`, partly)).status, 200);
+  assert.deepEqual((await review()).missing, ['Annihilape']);
+
+  // Pasting only what is missing keeps the sets pasted before.
+  const annihilape = team.replaceAll('\r\n', '\n').split(/\n\s*\n/).find((set) => /^Annihilape/.test(set.trim()));
+  assert.equal((await post(`/api/logs/${id}/team`, annihilape.replaceAll('\n', '\r\n'))).status, 200);
+  const after = await review('?game=1');
+  assert.deepEqual([after.missing, after.team], [[], true]);
+  assert.equal(card(after, 'Garchomp').state, 'narrowed');
+  assert.match(card(after, 'Garchomp').items[0].icon, /^-?\d+px -?\d+px$/);
+  assert.equal(after.pokemon.Garchomp.spriteId, 'garchomp');
+
+  // Removing the hit removes what it said.
+  const log = await (await fetch(`${base}/api/logs/${id}`)).json();
+  const step = card(after, 'Garchomp').readings[0].step;
+  const edited = await post(`/api/logs/${id}/edit`, JSON.stringify({ rev: log.rev, op: 'delete', index: step + 1 }));
+  assert.equal(edited.status, 200);
+  assert.equal(card(await review(), 'Garchomp').state, 'open');
+
+  assert.equal((await fetch(`${base}/api/logs/${id}/review?game=2`)).status, 404);
+  assert.equal((await fetch(`${base}/api/logs/nothing/review`)).status, 404);
+  await fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
+});

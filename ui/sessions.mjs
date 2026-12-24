@@ -1,7 +1,8 @@
 // The sessions folder: one folder per import.
-//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, ocr.jsonl?, source.<ext>?, …}
+//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, ocr.jsonl?, source.<ext>?, …}
 // turn-log.original.jsonl is the turn log as it was before the first correction. The log counts as corrected
 // while it differs from that copy; undoing the corrections removes the copy.
+// team.txt is your team as pasted on the Battle page, for a recording that does not show your stat points.
 // session.json holds { id, title, source, created, error? }. Nothing here knows about running work (ui/jobs.mjs).
 import { closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -113,6 +114,10 @@ export function createSessions(sessionsDir) {
       if (!edited(id)) throw new HttpError(400, 'This turn log has no corrections to undo.');
       renameSync(file(id, 'turn-log.original.jsonl'), file(id, 'turn-log.jsonl'));
     },
+
+    // Your pasted team ('' when there is none).
+    team: (id) => (existsSync(file(id, 'team.txt')) ? readFileSync(file(id, 'team.txt'), 'utf8') : ''),
+    saveTeam: (id, text) => writeFileSync(file(id, 'team.txt'), text),
 
     remove(id) {
       summaries.delete(id);

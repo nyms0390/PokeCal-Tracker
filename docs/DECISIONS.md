@@ -245,3 +245,24 @@ The owner asked why the parser keeps meeting edge cases, then to try the alterna
 - **The last turn** has no next choose screen and goes by the lines alone, as before. A plate shown during a turn can stand in the other slot, so it does not tell places.
 - **Measured.** One or two place-bearing sentences taken away at a time, counting how often the log of the full readings comes back: on the four fixtures 100 of 148 (the old pass 42); on three 25 minute stretches of a player-view broadcast the pass was not tuned on, 130 of 174 (the old pass 33), and no case only the old pass got. On those stretches as read, the two differed in 9 places and the plates sided with the new pass each time. Not checked against the video.
 
+## The review reads the item from how a Pokémon played (2026-12-24)
+
+The owner: "Can we build the review layer now?" The calculation comes first; the review on the Battle page waits for his OK on a sketch.
+
+- `review.mjs` also rules out items by play: a Choice item after two different moves without leaving the field, an Assault Vest after a status move, a Focus Sash after a KO from full HP by one hit. A Focus Sash now also explains a hit that leaves 1%, which used to fit no set. The Choice and Assault Vest rules hold without your own sets; the Focus Sash ones compare damage, so they need them.
+- Not used where the item may have changed (Trick, Switcheroo, Thief, Covet, Bestow, Fling, Knock Off, Corrosive Gas), for a move another move used that turn (Sleep Talk itself was picked), a dance of a Pokémon that can have Dancer, or on a move read as unsure.
+- Each reading carries `at`, the line of the event in its match's log, so the app can show it at its step.
+- Not used: a message that did not come (no Leftovers, no Life Orb line), since the reader can miss a line.
+- After review M-20261224-07: Sturdy counts against a KO only where the ability is known (sheet, seen, or the only one), and otherwise only explains a hit that leaves 1%. Knock Off and Thief meet the item they take. Trick without a target read leaves the partner's item unknown too. A hit that leaves 1 on a Pokémon that used Endure that turn is not checked. A move that the item it was shown to hold does not allow is reported as a likely misread and not counted. Not handled: Magic Room, which the log does not have.
+
+## Every legal spread is searched, and Their sets on the Battle page (2026-12-24)
+
+The owner, on the sketch of the review: "The listed spread is narrow. Maybe need a boarder search. Agree with the layout." Before that he found bars and long texts wrong for it, asked for PokéCal's own way of showing a spread, and asked whether the % is a chance or a usage rate, so the page says it.
+
+- Smogon lists six spreads a Pokémon, which cover about a third of Kingambit's use and half of Garchomp's. `spread-search.mjs` now tests every legal one: 0 to 32 in each stat, 66 in all, with each nature the ladder uses, and every nature when none of those fits. A reading depends on one or two stats, so each is solved by itself and the answers are joined under the budget; a match takes well under a second (about two at worst, when many hits fit nothing). A reading that hangs on more (Gyro Ball) is left out of the search and only checks the listed sets.
+- It answers with a range per stat and nature ("Adamant, Spe 25+"), not with a chance: nobody knows how often an unlisted spread is used. The chances stay with the listed sets.
+- A range is what one stat can be with some choice of the others and of the item, so two ends of two ranges need not go together.
+- A hit is taken as no critical hit unless the log says so; only when nothing else fits is an unread one allowed, and that is said.
+- Items are still those with at least 2% use, and where the ability is not known, the usual one is assumed.
+- After review M-20261224-09: an unsure HP reading limits no stat in the search. It still narrows the listed sets, which are marked unsure; when it would leave none of them, it is set aside instead.
+- A Pokémon that Mega Evolves in the game is one Pokémon: one card, under the name it starts with, judged against the listed sets of its Mega form with the stone, and each reading with the form it had then. A log's "Floette" is Floette-Eternal, the one this game has.
