@@ -32,7 +32,12 @@ export function searchSpreads({ items, natures, readings, fixed = false }) {
       const possible = new Set();
       for (const nature of pool) {
         const stats = new Map(STAT_KEYS.map((k) => [k, new Set()]));
-        for (const item of items) if (join(solved, { ...item.state, nature: nature.name }, item.name, allowCrit, stats)) possible.add(item.name);
+        const answers = new Map(); // items no reading tells apart have the same answer
+        for (const item of items) {
+          const kind = solved.map((s) => s.itemKind?.(item.state) ?? item.name).join();
+          if (!answers.has(kind)) answers.set(kind, join(solved, { ...item.state, nature: nature.name }, item.name, allowCrit, stats));
+          if (answers.get(kind)) possible.add(item.name);
+        }
         if (stats.get('hp').size) found.push({ ...nature, stats: Object.fromEntries([...stats].map(([k, set]) => [k, [Math.min(...set), Math.max(...set)]])) });
       }
       if (!found.length) continue;
@@ -94,9 +99,9 @@ function solver(reading, items) {
   const stats = STAT_KEYS.filter((k) => depends.has(k));
   if (stats.length > 2 || (stats.length === 2 && stats[0] !== 'hp')) return null;
   const value = (state, k, sp) => calculateStat({ base: state.pokemon.baseStats[k], stat: k, sp, nature: state.nature });
-  const measured = new Map();
+  const measured = new Map(), judged = new Map();
   return {
-    stats,
+    stats, itemKind: reading.itemKind,
     fits(candidate, item, sp, allowCrit) {
       const state = reading.as ? reading.as(candidate) : candidate;
       // A hit's size mostly does not change with the target's HP points, only what share of its HP that is.
@@ -104,10 +109,14 @@ function solver(reading, items) {
       const own = stats.filter((k) => !(k === 'hp' && swapHp));
       const id = `${allowCrit}|${item}|${own.map((k) => value(state, k, sp[k])).join('/')}`;
       if (!measured.has(id)) measured.set(id, reading.measure({ ...state, sp: { ...EMPTY, ...Object.fromEntries(own.map((k) => [k, sp[k]])) } }, { allowCrit }));
-      let m = measured.get(id);
+      const m = measured.get(id);
       if (!m) return true;
-      if (swapHp) m = { ...m, defenderHp: value(state, 'hp', sp.hp) };
-      return reading.judge(m, state);
+      if (!swapHp) return reading.judge(m, state);
+      const hp = value(state, 'hp', sp.hp);
+      let answers = judged.get(id);
+      if (!answers) judged.set(id, answers = new Map());
+      if (!answers.has(hp)) answers.set(hp, reading.judge({ ...m, defenderHp: hp }, state));
+      return answers.get(hp);
     },
   };
 }

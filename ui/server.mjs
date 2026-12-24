@@ -304,17 +304,25 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return full(id);
   }
 
+  let reviewed = null; // the last review worked out: { asked, view }
   // What one game says of the opposing sets (ui/review-view.mjs). game: its number on the Battle page, from 1.
   async function review(id, game) {
     finished(id);
     const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
     const g = games[Number(game ?? 1) - 1];
     if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
-    const { ctx, reviewLog, reviewView, icons } = await loadReviewer();
-    const events = [g.match, ...g.events].filter(Boolean), teamPaste = sessions.team(id);
-    const view = reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events);
-    for (const card of view.cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
-    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(view.cards.map((c) => c.species)) };
+    const { ctx, reviewLog, reviewView, sameMatch, icons } = await loadReviewer();
+    const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
+    // A broadcast's best-of-three is read together.
+    const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
+    const events = together.flatMap((i) => eventsOf(games[i])), teamPaste = sessions.team(id);
+    // Reading both sides of a broadcast takes seconds when no team sheet was shown, and its games share the answer.
+    const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste]);
+    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { numbers: together.map((i) => i + 1) }) };
+    const { view } = reviewed;
+    const cards = view.sides?.flatMap((s) => s.cards) ?? view.cards;
+    for (const card of cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
+    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(cards.map((c) => c.species)) };
   }
 
   // Your team, pasted because the recording does not show its stat points. Kept with the turn log, for all its games.

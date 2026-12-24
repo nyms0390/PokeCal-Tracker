@@ -48,16 +48,20 @@ function itemIcon({ name, share, seen, icon }, state) {
     seen ? span('pill good', 'seen') : span('', share === 1 && listed ? 'listed' : percent(share)));
 }
 
+const SIDES = { you: 'Near side', opp: 'Far side' };
 const SAYS = {
+  known: () => 'Pasted set',
   narrowed: (c) => `${c.fits} of ${c.total} sets fit`,
   none: (c) => `None of ${c.total} listed sets fit`,
-  open: (c) => `Not narrowed · all ${plural(c.total, 'set')} fit`,
+  open: (c, brief) => brief ? `All ${plural(c.total, 'set')} fit` : `Not narrowed · all ${plural(c.total, 'set')} fit`,
   unread: () => 'Spread unknown',
   waiting: () => '',
 };
 
-// theirSets({ host, sprite, go }): sprite(species, info) gives a picture, go(step) moves the field.
+// theirSets({ host, sprite, go }): sprite(species, info, side) gives a picture, go(step) moves the field.
 export function theirSets({ host, sprite, go }) {
+  // A broadcast has no side of yours: both players' cards, in the order the field has them.
+  const cardsShown = () => data.sides?.flatMap((s) => s.cards.map((c) => ({ ...c, side: s.side }))) ?? data.cards;
   let key = null, data = null, error = null, selected = null, allSpreads = false, step = 0, pasting = false, draft = '';
   let drawn = null, about = null;
 
@@ -72,6 +76,12 @@ export function theirSets({ host, sprite, go }) {
   }
 
   function show(next) {
+    // Games read together show the same sets: going from one to the other keeps the cards as they are.
+    if (data?.games?.includes(next.game) && about.id === next.id && about.rev === next.rev && about.game !== next.game) {
+      about = next; step = next.step; drawn = key = `${next.id} ${next.rev} ${next.game}`;
+      draw(true);
+      return;
+    }
     about = next; step = next.step;
     const nextKey = `${next.id} ${next.rev} ${next.game}`;
     if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; draw(true); load(); } else draw(false);
@@ -104,12 +114,17 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: error })];
     if (!data) return [el('p', { className: 'supporting', textContent: 'Checking their sets…' })];
     const parts = [];
-    if (data.cards.some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: '% = chance, by ladder usage of the listed sets that still fit' }));
-    const cards = data.cards.map(card);
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: data.broadcast ? `% = chance, by ladder usage${data.games ? ` · games ${data.games[0]}–${data.games.at(-1)} together` : ''}` : '% = chance, by ladder usage of the listed sets that still fit' }));
+    const cards = cardsShown().map(card);
+    if (data.broadcast) {
+      let first = 0;
+      const heads = data.sides.map((s) => { const at = first; first += s.cards.length; return [at, el('h4', { className: 'set-player', textContent: s.name ?? SIDES[s.side] })]; });
+      for (const [at, head] of heads.reverse()) cards.splice(at, 0, head);
+    }
     if (data.missing.length || pasting) cards.unshift(teamForm());
-    else if (data.team) cards.push(el('button', { type: 'button', className: 'link', textContent: 'Change your team', onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
+    else if (data.team && !data.broadcast) cards.push(el('button', { type: 'button', className: 'link', textContent: 'Change your team', onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
     for (const note of data.notes) cards.unshift(el('p', { className: 'sets-note', textContent: `Your ${note}` }));
-    if (!data.cards.length) cards.push(el('p', { className: 'supporting', textContent: 'No opposing Pokémon was read in this game.' }));
+    if (!cardsShown().length) cards.push(el('p', { className: 'supporting', textContent: data.broadcast ? 'No Pokémon was read in this game.' : 'No opposing Pokémon was read in this game.' }));
     parts.push(el('div', { className: 'set-cards' }, ...cards));
     return parts;
   }
@@ -139,10 +154,10 @@ export function theirSets({ host, sprite, go }) {
   }
 
   function card(c, index) {
-    const on = selected === index, folded = selected != null && !on;
+    const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
     const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1;
-    const picture = sprite(c.species, data.pokemon[c.species]);
-    const meta = SAYS[c.state](c);
+    const picture = sprite(c.species, data.pokemon[c.species], c.side);
+    const meta = SAYS[c.state](c, Boolean(data.broadcast));
     const head = el(opens ? 'button' : 'div', { className: 'set-head' }, picture,
       el('span', { className: 'set-name' }, el('strong', { textContent: c.species }),
         el('span', { className: 'set-meta' }, meta, c.unsure ? span('pill warning', 'unsure') : null)),
@@ -153,7 +168,7 @@ export function theirSets({ host, sprite, go }) {
       head.setAttribute('aria-expanded', String(on));
       head.addEventListener('click', () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); });
     }
-    return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}` }, head, ...(on ? details(c) : folded ? [] : [summary(c)]));
+    return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
   }
 
   // At rest: the likeliest listed spread, or what is possible when none of them fits.
@@ -190,11 +205,11 @@ export function theirSets({ host, sprite, go }) {
       out.push(el('div', { className: 'set-part' },
         el('h4', {}, span('', `${c.readings.filter((r) => !r.aside).length} of ${plural(c.counted, 'reading')} narrowed it`), c.readings.length ? span('', 'sets that fit') : null),
         ...c.readings.map((r) => {
-          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `T${r.turn}`),
+          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `G${r.game} ` : ''}T${r.turn}`),
             el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.unsure ? span('pill warning', r.aside ? 'HP unsure, not counted' : 'HP reading unsure') : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: `of ${r.total}` })));
-          b.dataset.step = r.step;
-          b.addEventListener('click', () => { b.blur(); go(r.step); });
+          if (!r.game || r.game === about.game) b.dataset.step = r.step;
+          b.addEventListener('click', () => { b.blur(); go(r.step, r.game); });
           return b;
         })));
     }

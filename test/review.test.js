@@ -156,7 +156,7 @@ const hitFrom100 = (species, move, to, { weather, first = [] } = {}) => reviewLo
   ...first,
   event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move, targets: ['opp.left'] }),
   event({ type: 'hp', side: 'opp', slot: 'left', species, from: 100, to, unit: 'pct', cause: 'move' }),
-], { teamPaste: POLITOED }).verdicts[0].fitting;
+], { teamPaste: POLITOED }).verdicts[0]?.fitting;
 const itemSet = (fitting) => new Set(fitting.map((c) => c.item));
 
 test('Focus Sash: a KO from full HP rules it out, and a hit that leaves 1% can be explained by it', () => {
@@ -173,9 +173,9 @@ test('Focus Sash: the same holds where only a crit reaches the KO', () => {
   assert.ok(left1.every((c) => c.crits === 1));
 });
 
-test('Focus Sash: a KO says nothing of a Sash that was Tricked away before it', () => {
+test('a hit on a Pokémon whose item was Tricked away before it is not checked: what it holds now is not known', () => {
   const trick = event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Trick', targets: ['opp.left'] });
-  assert.ok(itemSet(hitFrom100('Arcanine-Hisui', 'Hydro Pump', 0, { weather: 'rain', first: [trick] })).has('Focus Sash'));
+  assert.equal(hitFrom100('Arcanine-Hisui', 'Hydro Pump', 0, { weather: 'rain', first: [trick] }), undefined);
 });
 
 // How many item readings Weavile's moves give: one list of moves a turn.

@@ -1,4 +1,5 @@
-// A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon.
+// A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon. On a
+// broadcast ("Sets") both players' Pokémon have one, see broadcastView.
 //   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
 // missing: your Pokémon whose stat points a reading needed and nothing gave; notes: where your team does not match the game.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
@@ -19,10 +20,10 @@ import { SP_MAX } from '../spread-search.mjs';
 import { megaStone, sheetSets } from '../review.mjs';
 import { baseOf } from './replay-model.mjs';
 
-const KIND = { attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
+const KIND = { hit: 'Damage', attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
 
-// Every opposing Pokémon the game names, in the order it appears, with the item it showed. A Mega form shows its stone.
-function opponents(ctx, events) {
+// Every Pokémon of a side (the opponent's, if not said) the game names, in the order it appears, with the item it showed. A Mega form shows its stone.
+function opponents(ctx, events, side = 'opp') {
   const seen = new Map();
   const add = (species, item) => {
     if (!species) return;
@@ -33,10 +34,10 @@ function opponents(ctx, events) {
     seen.set(key, known);
   };
   for (const e of events) {
-    if (e.type === 'turn') for (const slot of ['left', 'right']) add(e.active?.opp?.[slot]?.species);
-    if (e.side === 'opp') add(e.type === 'switch' ? e.in : e.form ?? e.species, e.type === 'reveal' ? e.item : null);
+    if (e.type === 'turn') for (const slot of ['left', 'right']) add(e.active?.[side]?.[slot]?.species);
+    if (e.side === side) add(e.type === 'switch' ? e.in : e.form ?? e.species, e.type === 'reveal' ? e.item : null);
   }
-  const sheet = sheetSets(ctx, events.find((e) => e.type === 'match')?.oppSheet);
+  const sheet = sheetSets(ctx, events.map((e) => e.type === 'match' && e[side === 'opp' ? 'oppSheet' : 'yourTeam']).find(Boolean));
   for (const o of seen.values()) o.item = o.stone ?? o.item ?? sheet.get(normalizeId(o.species))?.item ?? null;
   return seen;
 }
@@ -47,6 +48,15 @@ function sharesBy(sets, field) {
   const sums = new Map();
   for (const c of sets) sums.set(c[field], (sums.get(c[field]) ?? 0) + c.share);
   return [...sums].map(([name, sum]) => ({ name, share: total ? sum / total : 0 })).sort((a, b) => b.share - a.share);
+}
+
+// A broadcast's reading, on the card of one of its two Pokémon (v).
+function pairText({ kind, said }, v) {
+  const other = (t) => t.species;
+  if (kind === 'speed') return `Moved ${said.first === v.unit ? `before ${other(said.second)}` : `after ${other(said.first)}`}${said.trickRoom ? ' in Trick Room' : ''}`;
+  const crit = said.crit ? ' (critical hit)' : '';
+  if (said.by === v.unit) return `${said.move} ${said.ko ? `knocked out ${other(said.to)} from ${said.from}%` : `did ${said.amount}% to ${other(said.to)}`}${crit}`;
+  return said.ko ? `Knocked out from ${said.from}% by ${other(said.by)}’s ${said.move}${crit}` : `Took ${said.amount}% from ${other(said.by)}’s ${said.move}${crit}`;
 }
 
 function readingText({ kind, rule, said }) {
@@ -61,13 +71,13 @@ function readingText({ kind, rule, said }) {
 
 const bounded = ({ stats }) => Object.values(stats).some(([low, high]) => low > 0 || high < SP_MAX);
 
-function card(v, shown, offset) {
+function card(v, shown, stepOf) {
   const counted = v.checks.filter((c) => !c.assumed);
   const readings = counted.map((c) => {
     const known = c.fits.filter((f) => f.ok !== null);
-    return { step: c.at - offset, turn: c.turn, kind: KIND[c.kind], text: readingText(c), unsure: Boolean(c.unsure), aside: Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
+    return { ...stepOf(c), turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
   }).filter((r) => r.fits < r.total);
-  const state = !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
+  const state = v.exact ? 'known' : !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
   const any = !v.search ? [] : !natures.length ? null : natures.some(bounded) ? natures.map(({ name, share, stats }) => ({ nature: name, share, stats })) : [];
   let items = sharesBy(v.fitting, 'item');
@@ -81,13 +91,37 @@ function card(v, shown, offset) {
   };
 }
 
-export function reviewView(ctx, review, events) {
+// A broadcast (review.joint): { broadcast: true, games, sides: [{ side, name, cards }], notes }, the far side first, as on the field; name
+// is the player's, null when it was not read. games: the numbers of the games read together, null for one alone; a
+// reading then carries the `game` it was made in and the step there.
+function broadcastView(ctx, review, events, numbers) {
+  const starts = events.flatMap((e, i) => (e.type === 'match' ? [i + 1] : []));
+  const stepOf = (c) => ({ game: numbers?.[c.game] ?? null, step: c.at - (starts[c.game] ?? 0) });
+  const rank = { narrowed: 0, open: 1, unread: 2, known: 3 };
+  return {
+    broadcast: true, games: numbers?.length > 1 ? numbers : null, missing: [], notes: [],
+    sides: ['opp', 'you'].map((side) => {
+      const all = opponents(ctx, events, side);
+      const mine = review.verdicts.filter((v) => v.side === side);
+      const cards = mine.map((v) => card(v, all.get(v.species)?.item ?? null, stepOf));
+      const done = new Set(mine.map((v) => baseOf(v.species)));
+      for (const o of all.values()) if (!done.has(o.species)) cards.push(unread(o));
+      return { side, name: review.match.players?.[side] ?? null, cards: cards.sort((a, b) => rank[a.state] - rank[b.state] || a.fits / a.total - b.fits / b.total) };
+    }),
+  };
+}
+
+const unread = (o) => ({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
+
+// numbers: for a broadcast's games read together, each one's number on the Battle page.
+export function reviewView(ctx, review, events, { numbers = null } = {}) {
+  if (review.joint) return broadcastView(ctx, review, events, numbers);
   const offset = events[0]?.type === 'match' ? 1 : 0;
   const all = opponents(ctx, events);
-  const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, offset));
+  const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, (c) => ({ step: c.at - offset })));
   const done = new Set(review.verdicts.map((v) => baseOf(v.species)));
   for (const o of all.values()) {
-    if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
+    if (!done.has(o.species)) cards.push(unread(o));
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
   return {

@@ -8,6 +8,7 @@
 // links: [{ a, b, unsure, forA(bState), forB(aState) }]: a and b are indexes of units; forA(bState) is the reading as a
 //   question about a's set with b's given (hitReading and its like in review.mjs), forB the other way round.
 import { NATURES } from 'pokecal/src/engine/natures.js';
+import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { STAT_KEYS, SP_MAX, searchSpreads } from './spread-search.mjs';
 
 const MISS = 2; // what a reading nobody explains costs; an unsure one costs half
@@ -172,16 +173,28 @@ function readingFor(link, side, self, other, box) {
   const against = side === 'a' ? link.forA : link.forB;
   const probe = self.items[0].state;
   const groups = [];
+  // The stats of the other's that the reading depends on; those of a move order are known.
+  const matter = link.kind === 'speed' ? ['spe'] : side === 'a' ? link.takes : link.deals;
+  // Items the reading makes no difference between are one.
+  const kinds = new Set(), kindOf = side === 'a' ? link.itemB : link.itemA;
   for (const item of other.items.filter((i) => box.items.includes(i.name))) {
+    const kind = kindOf(item.state);
+    if (kinds.has(kind)) continue;
+    kinds.add(kind);
     let low = null, high = null;
+    const seen = new Set();
     for (const n of box.natures) {
       const size = (sp) => { const r = against({ ...item.state, nature: n.name, sp }); const m = r.measure(probe, {}); return { r, value: m ? r.size(m) : null }; };
       const least = Object.fromEntries(STAT_KEYS.map((k) => [k, n.stats[k][0]]));
+      // Natures that leave these stats' ends alike need no second look.
+      const id = matter.map((k) => n.stats[k].map((sp) => calculateStat({ base: item.state.pokemon.baseStats[k], stat: k, sp, nature: n.name })).join('-')).join();
+      if (seen.has(id)) continue;
+      seen.add(id);
       const base = size(least);
       if (base.value === null) return null;
       // Each stat's end that makes the measure smaller, and the one that makes it larger.
       const down = { ...least }, up = { ...least };
-      for (const k of STAT_KEYS) {
+      for (const k of matter) {
         const [from, to] = n.stats[k];
         if (from === to) continue;
         const moved = size({ ...least, [k]: to }).value;
@@ -198,7 +211,7 @@ function readingFor(link, side, self, other, box) {
   const shared = side === 'b' && link.kind === 'hit';
   const as = groups[0][0].as;
   return {
-    as,
+    as, itemKind: side === 'a' ? link.itemA : link.itemB,
     hpMatters: (state) => groups.some((g) => g.some((r) => r.hpMatters?.(state))),
     measure(state, options) {
       const out = {};
@@ -229,8 +242,9 @@ function readingFor(link, side, self, other, box) {
 
 // Answers per unit { natures: [{ name, share, stats: { hp: [low, high], ... } }], items: [name], crit, skipped }, as
 // searchSpreads does; natures is empty when a unit's readings contradict each other.
-// use: which links to go by. Each unit is solved against the ranges of the others, again until none gets narrower.
-export function jointSearch(units, links, { rounds = 6 } = {}) {
+// Each unit is solved against the ranges of the others, then once more against what that left. Stopping there keeps a match
+// without team sheets to seconds, and is safe: a range that could be narrower still holds everything possible.
+export function jointSearch(units, links, { rounds = 2 } = {}) {
   const prepared = units.map((u) => {
     const items = new Map();
     u.candidates.forEach((c, i) => { if ((u.rules ?? []).every((r) => r.ok[i]) && !items.has(c.item)) items.set(c.item, { name: c.item, state: c.state }); });

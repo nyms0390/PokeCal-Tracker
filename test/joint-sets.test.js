@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculateDamage } from 'pokecal/src/engine/damage.js';
 import { createField } from 'pokecal/src/engine/field.js';
+import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { sideState } from 'pokecal/src/data/strategy-tools.js';
 import { jointListed } from '../joint-sets.mjs';
 import { formatReview, loadContext, reviewLog, sameMatch, splitMatches } from '../review.mjs';
@@ -118,4 +119,69 @@ test("the report names both sides, and a player's own view still asks for the te
   assert.match(formatReview(reviewLog(ctx, fixture[1])), /## Sets of the near side[\s\S]*## Sets of Liam/);
   const own = fixture[1].map((e) => (e.type === 'match' ? { ...e, profile: 'player-zh' } : e));
   assert.match(formatReview(reviewLog(ctx, own)), /Pass `--team`/);
+});
+
+test('move order never leaves out the Speed a game was made with, in Trick Room too', () => {
+  let seed = 5;
+  const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const cast = [['Garchomp', 'Rocky Helmet', 'Rough Skin', 'Adamant'], ['Rillaboom', 'Miracle Seed', 'Grassy Surge', 'Adamant'], ['Milotic', 'Leftovers', 'Competitive', 'Bold'], ['Dragonite', 'Life Orb', 'Multiscale', 'Adamant']];
+  let narrowed = 0;
+  for (let run = 0; run < 12; run++) {
+    const made = cast.map(([species, item, ability, nature]) => ({ ...sideState(ctx, species, { spread: `${nature}:0/0/0/0/0/0`, item, ability }), sp: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: pick(33) } }));
+    const trickRoom = run % 2 === 1;
+    const log = [match({ yourTeam: cast.slice(0, 2).map((c) => sheet(...c)).join('\n\n'), oppSheet: cast.slice(2).map((c) => sheet(...c)).join('\n\n') })];
+    [[0, 2], [1, 3], [0, 3], [1, 2]].forEach((pair, n) => {
+      const speed = (i) => finalSpeed(made[i], createField({}));
+      const [first, second] = (speed(pair[0]) >= speed(pair[1])) !== trickRoom ? pair : [pair[1], pair[0]];
+      log.push(turn(n + 1, [[cast[pair[0]][0]]], [[cast[pair[1]][0]]], trickRoom ? { trickRoom: true } : {}), ...[first, second].map((i) => move(i < 2 ? 'you' : 'opp', cast[i][0], 'Rock Slide')));
+    });
+    const review = reviewLog(ctx, log);
+    cast.forEach(([species], i) => {
+      const [low, high] = of(review, i < 2 ? 'you' : 'opp', species).search.natures[0].stats.spe;
+      assert.ok(low <= made[i].sp.spe && made[i].sp.spe <= high, `${species} ${made[i].sp.spe} in ${low}–${high}`);
+      if (low > 0 || high < 32) narrowed++;
+    });
+  }
+  assert.ok(narrowed > 0);
+});
+
+// What the checks of one hit by Incineroar's Flare Blitz on Milotic say, with `before` earlier in the turn.
+const blitz = (amount, { before = [], field = {}, after = {}, status = null, item = 'Charcoal' } = {}) => {
+  const lineup = turn(2, [['Sneasler'], ['Incineroar']], [['Milotic'], ['Whimsicott']], after);
+  if (status) lineup.active.you.right.status = status;
+  return reviewLog(ctx, [match({ yourTeam: `${sheet('Incineroar', item, 'Intimidate', 'Adamant')}\n\n${sheet('Sneasler', 'White Herb', 'Unburden', 'Adamant')}`, oppSheet: `${sheet('Milotic', 'Leftovers', 'Competitive', 'Bold')}\n\n${sheet('Whimsicott', 'Occa Berry', 'Prankster', 'Timid')}` }),
+    turn(1, [['Sneasler'], ['Incineroar']], [['Milotic'], ['Whimsicott']], field), ...before,
+    move('you', 'Incineroar', 'Flare Blitz', ['opp.left'], 'right'), hp('opp', 'Milotic', 100, 100 - amount), lineup]);
+};
+const needsCrit = (review) => of(review, 'opp', 'Milotic').search.crit;
+const hits = (review) => of(review, 'opp', 'Milotic')?.checks.filter((c) => c.kind === 'hit' && c.said.move === 'Flare Blitz').map((c) => [c.state, c.possible]) ?? [];
+
+test('a screen halves a hit until it is broken', () => {
+  const amount = 40; // through Reflect only a critical hit does this much to a Bold Milotic
+  const reflect = { screens: { opp: ['Reflect'] } };
+  const broken = [move('you', 'Sneasler', 'Brick Break', ['opp.left'])];
+  assert.equal(needsCrit(blitz(amount, { field: reflect, after: reflect })), true);
+  assert.equal(needsCrit(blitz(amount, { field: reflect, before: broken })), false);
+});
+
+test('a hit is not checked when the log does not say whether a burn came before it, or what the attacker holds', () => {
+  assert.equal(hits(blitz(20)).length, 1);
+  assert.deepEqual(hits(blitz(20, { status: 'brn' })), []);
+  assert.deepEqual(hits(blitz(20, { before: [move('opp', 'Whimsicott', 'Switcheroo', ['you.right'], 'right')] })), []);
+});
+
+test('Fairy Aura counts only once its Pokémon has Mega Evolved', () => {
+  const log = (later) => [match(), turn(1, [['Garchomp'], ['Floette']], [['Whimsicott']]), move('opp', 'Whimsicott', 'Moonblast', ['you.left']), hp('you', 'Garchomp', 100, 50),
+    turn(2, [['Garchomp', 50], ['Floette']], [['Whimsicott']]), ...later];
+  const fits = (later) => of(reviewLog(ctx, log(later)), 'opp', 'Whimsicott').fitting.map((c) => [c.id, c.share.toFixed(6)]);
+  const mega = [event({ type: 'mega', side: 'you', slot: 'right', species: 'Floette', form: 'Floette-Mega' }), event({ type: 'reveal', side: 'you', species: 'Floette', ability: 'Fairy Aura' })];
+  assert.deepEqual(fits(mega), fits([]));
+});
+
+test('two Pokémon with unread names, or a move repeated by Instruct, are no replay', () => {
+  const hit = [move('you', 'Incineroar', 'Flare Blitz', ['opp.left'], 'right'), hp('opp', 'Milotic', 100, 80)];
+  const count = (...before) => hits(reviewLog(ctx, [match(), turn(1, [['Sneasler'], ['Incineroar']], [['Milotic']]), ...before, ...hit])).length;
+  assert.equal(count(move('opp', 'Bubbles', 'Protect'), move('opp', 'Pudding', 'Fake Out')), 1);
+  assert.equal(count(move('you', 'Sneasler', 'Dire Claw'), move('opp', 'Milotic', 'Instruct', ['you.left']), move('you', 'Sneasler', 'Dire Claw')), 1);
+  assert.equal(count(move('you', 'Sneasler', 'Dire Claw'), move('you', 'Sneasler', 'Dire Claw')), 0);
 });

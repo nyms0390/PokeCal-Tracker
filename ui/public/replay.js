@@ -146,12 +146,12 @@ function render() {
     state.field.weather ? el('span', { className: 'pill selected', textContent: `${FIELD.weather(state.field.weather)}${state.field.weatherTurns ? ` · ${state.field.weatherTurns}` : ''}` }) : null,
     state.field.terrain ? el('span', { className: 'pill good', textContent: FIELD.terrain(state.field.terrain) }) : null,
     state.field.trickRoom ? el('span', { className: 'pill selected', textContent: 'Trick Room' }) : null,
-    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: `Tailwind: ${s === 'you' ? 'yours' : 'theirs'}` })),
-    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: `${x}: ${s === 'you' ? 'yours' : 'theirs'}` }))),
+    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: `Tailwind: ${broadcast() ? sideNames()[s] : s === 'you' ? 'yours' : 'theirs'}` })),
+    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: `${x}: ${broadcast() ? sideNames()[s] : s === 'you' ? 'yours' : 'theirs'}` }))),
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
   $('[data-message]').textContent = messageOf(step);
-  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
+  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${broadcast() ? `${sideNames()[side]}: ` : side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
   $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
 
   const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
@@ -332,9 +332,10 @@ function showGame(index, stepIndex = 0) {
   picker.replaceChildren(...games.map((g, i) => {
     const b = el('button', { type: 'button', textContent: label(g, i) });
     b.setAttribute('aria-pressed', String(i === index));
-    b.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.set('game', String(i + 1)); history.replaceState(null, '', u); showGame(i); });
+    b.addEventListener('click', () => selectGame(i));
     return b;
   }));
+  nameSides();
   showTeam(games[index].match);
   $('[data-title]').textContent = `${log.title}, ${label(games[index], index)}`;
   document.title = `${log.title} · Battle · PokéCal Tracker`;
@@ -344,9 +345,30 @@ function showGame(index, stepIndex = 0) {
   render();
 }
 
+// A game picked on the page, also kept in its address.
+function selectGame(index) {
+  const u = new URL(location.href);
+  u.searchParams.set('game', String(index + 1));
+  history.replaceState(null, '', u);
+  showGame(index);
+}
+
+// A broadcast has no side of yours: its sides go by their players' names, or by where they stand.
+const broadcast = () => /^broadcast/.test(games[gameIndex]?.match?.profile ?? '');
+function sideNames() {
+  if (!broadcast()) return { you: 'Your side', opp: 'Their side' };
+  const { you, opp } = games[gameIndex].match.players ?? {};
+  return { you: you ?? 'Near side', opp: opp ?? 'Far side' };
+}
+function nameSides() {
+  const names = sideNames();
+  for (const label of document.querySelectorAll('[data-side-label]')) label.textContent = names[label.dataset.sideLabel];
+  $('[data-panel="sets"]').textContent = broadcast() ? 'Sets' : 'Their sets';
+}
+
 // The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
 let panel = 'steps';
-const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info) => sprite('sets', species, info), go: (index) => go(index) });
+const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
 function showPanel() {
   const on = panel === 'sets' && !live() && !editing;
   $('[data-panel-tabs]').hidden = live();

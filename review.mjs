@@ -36,6 +36,11 @@ const SCREEN_MOVES = { reflect: 'Reflect', lightscreen: 'Light Screen', aurorave
 // Abilities that change the hits of everyone on the field.
 const FIELD_ABILITIES = new Set(['fairyaura', 'darkaura', 'swordofruin', 'beadsofruin', 'tabletsofruin', 'vesselofruin']);
 const STATUS = { brn: 'burn', par: 'paralysis', psn: 'poison', tox: 'toxic', slp: 'sleep', frz: 'freeze' };
+// Moves that end a screen on the other side, or the terrain; and those whose power goes by the user's own HP.
+const BREAKS_SCREENS = new Set(['brickbreak', 'psychicfangs', 'ragingbull', 'defog']);
+const ENDS_TERRAIN = new Set(['icespinner', 'steelroller', 'defog']);
+const POWER_BY_HP = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
+const FRISKED = /frisk|察覺/i; // a berry another Pokémon's Frisk shows is still held
 const NO_STAGES = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 const MIN_ITEM_PERCENT = 2;
 const MAX_SPREADS = 14;
@@ -375,6 +380,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const fieldAbility = new Map(); // "side:id" -> its ability, where it is sure
   let field = {};
   let nextField = null; // the field the next choose screen shows: whether a Tailwind or Trick Room of this turn took hold
+  let coming = new Map(); // "side:id" -> a status the next choose screen shows and this one did not: taken some time this turn
   let helped = new Set(); // "side:id" of each Pokémon given a Helping Hand this turn
   let turn = 0;
   let game = 0;
@@ -389,7 +395,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   };
   const ref = (side, species) => `${side}:${baseId(species)}`;
   // Everything a move meets: what changes during its turn, also by the move itself, must not reach back to it.
-  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active) });
+  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemUnknown: new Set(itemUnknown) });
   const stateFor = (board, side, species, base) => {
     const id = ref(side, species);
     const gone = board.consumed.has(id);
@@ -407,13 +413,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!entry) return '';
     if (isMega(entry)) return normalizeId(entry.abilities?.[0]);
     const sheet = side === 'opp' ? oppSheet : ownSheet;
-    return normalizeId(fieldAbility.get(ref(side, species)) ?? sheet.get(entry.id)?.ability ?? reveals.get(`${side}:${entry.id}`)?.ability ?? (entry.abilities?.length === 1 ? entry.abilities[0] : ''));
+    // The log gives a Mega's ability under its first name too, so only one this form can have is taken.
+    const can = (entry.abilities ?? []).map(normalizeId);
+    return [fieldAbility.get(ref(side, species)), sheet.get(entry.id)?.ability, reveals.get(`${side}:${entry.id}`)?.ability, can.length === 1 ? can[0] : ''].map(normalizeId).find((a) => can.includes(a)) ?? '';
   };
   // The field for a hit, or for who moves first when no attacker is given.
   const fieldFor = (board, attacker = null, target = null) => {
     const f = board.field;
     const on = [...board.active].map(([slot, species]) => [slot.split('.')[0], species]);
-    const screens = target ? f.screens?.[target.side] ?? [] : [];
+    const screens = target && !BREAKS_SCREENS.has(attacker.moveEntry?.id) ? f.screens?.[target.side] ?? [] : [];
     return createField({
       format: 'doubles', weather: f.weather ?? '', terrain: f.terrain ?? '', trickRoom: Boolean(f.trickRoom),
       attackerSide: { helpingHand: Boolean(attacker && board.helped.has(ref(attacker.side, attacker.species))) },
@@ -457,7 +465,9 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       replayed = false;
       turn = e.n;
       field = e.field ?? {};
-      nextField = events.slice(index + 1).find((x) => x.type === 'turn' || x.type === 'match' || x.type === 'end')?.field ?? null;
+      const next = events.slice(index + 1).find((x) => x.type === 'turn' || x.type === 'match' || x.type === 'end');
+      nextField = next?.field ?? null;
+      coming = new Map(['you', 'opp'].flatMap((side) => Object.values(next?.active?.[side] ?? {}).filter((a) => STATUS[a?.status]).map((a) => [ref(side, a.species), STATUS[a.status]])));
       moves = [];
       turnMoves = [];
       lastMove = null;
@@ -468,6 +478,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
           const share = a.hp?.pct ?? (a.hp?.max ? a.hp.cur / a.hp.max * 100 : null);
           if (share != null) hpShare.set(ref(side, a.species), share);
           if (STATUS[a.status]) statuses.set(ref(side, a.species), STATUS[a.status]); else statuses.delete(ref(side, a.species));
+          if (coming.get(ref(side, a.species)) === STATUS[a.status]) coming.delete(ref(side, a.species));
+          fainted.delete(ref(side, a.species));
         }
       }
       const there = [...active].map(([slot, species]) => ref(slot.split('.')[0], species));
@@ -500,7 +512,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       stages.set(id, s);
       continue;
     }
-    if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item)) {
+    if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item) && !FRISKED.test(e.raw ?? '')) {
       consumed.add(`${e.side}:${baseId(e.species)}`);
       continue;
     }
@@ -509,7 +521,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       comesIn(e.side, e.species);
       continue;
     }
-    if (joint && e.type === 'move' && !replayed) {
+    if (joint && e.type === 'move' && !replayed && entryOf(ctx, e.species)) {
       const id = ref(e.side, e.species);
       const again = moves.some((m) => ref(m.side, m.species) === id) && !called.has(id) && !ctx.moveLookup.get(normalizeId(e.move))?.flags?.dance;
       // A Pokémon that has fainted, or has moved already, is seen in a highlight (or in a turn whose start was not read).
@@ -523,8 +535,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       lastMove = m;
       turnMoves.push(m);
       if (turn > 0) {
-        for (const earlier of moves) checkOrder(earlier, m);
-        moves.push(m);
+        // A second move in one turn (Instruct, Dancer) says nothing of the order.
+        if (!moves.some((x) => x.side === m.side && x.species === m.species)) {
+          for (const earlier of moves) checkOrder(earlier, m);
+          moves.push(m);
+        }
       }
       checkItem(m);
       if (move) changesField(m, move);
@@ -540,7 +555,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   }
 
   function setHp(e) {
-    if (e.to == null) return;
+    if (e.to == null) { hpShare.set(ref(e.side, e.species), null); return; }
     const max = e.unit === 'hp' ? observedMaxHp.get(baseId(e.species)) : 100;
     if (max) hpShare.set(ref(e.side, e.species), e.to / max * 100);
   }
@@ -548,11 +563,25 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // A Tailwind, a Trick Room or a screen counts from the move on when the next choose screen has it (or there is none).
   function changesField(m, move) {
     const holds = (test) => !nextField || test(nextField);
+    const other = m.side === 'you' ? 'opp' : 'you';
+    if (BREAKS_SCREENS.has(move.id)) field = { ...field, screens: { ...field.screens, [other]: nextField?.screens?.[other] ?? [] } };
+    if (ENDS_TERRAIN.has(move.id) && nextField?.terrain !== field.terrain) field = { ...field, terrain: '' };
     if (MOVE_FIELD[move.id]) field = { ...field, ...MOVE_FIELD[move.id] };
     if (move.id === 'tailwind' && holds((f) => f.tailwind?.[m.side])) field = { ...field, tailwind: { ...field.tailwind, [m.side]: true } };
     if (move.id === 'trickroom' && holds((f) => Boolean(f.trickRoom) !== Boolean(field.trickRoom))) field = { ...field, trickRoom: !field.trickRoom };
     if (SCREEN_MOVES[move.id] && holds((f) => f.screens?.[m.side]?.includes(SCREEN_MOVES[move.id]))) field = { ...field, screens: { ...field.screens, [m.side]: [...field.screens?.[m.side] ?? [], SCREEN_MOVES[move.id]] } };
     if (move.id === 'helpinghand') for (const [slot, species] of active) if (slot.startsWith(`${m.side}.`) && slot !== key(m.side, m.slot)) helped.add(ref(m.side, species));
+  }
+
+
+  // Why a reading of this Pokémon can't be worked out at this move, or '': something about it changed that turn and the
+  // log does not say when, or what it holds now. stat: 'spe', or the kind of hit it deals.
+  function unsettled(m, side, species, stat) {
+    const id = ref(side, species);
+    if (m.board.itemUnknown.has(id) && !m.board.consumed.has(id)) return 'its item may have changed hands';
+    if (stat === 'spe' && coming.get(id) === 'paralysis') return 'it was paralyzed some time this turn';
+    if (stat === 'Physical' && coming.get(id) === 'burn') return 'it was burned some time this turn';
+    return '';
   }
 
   // Priority that depends on the field or an ability is not knowable from the log alone, so
@@ -573,6 +602,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   function checkItem(m) {
     const move = m.moveEntry;
     if (!move) return;
+    if (move.id === 'instruct') for (const slot of m.targets?.length ? m.targets : active.keys()) called.add(ref(slot.split('.')[0], active.get(slot)));
+    if (move.id === 'revivalblessing') for (const id of fainted) if (id.startsWith(`${m.side}:`)) fainted.delete(id);
     if (move.id === 'endure') enduring.add(`${m.side}:${baseId(m.species)}`);
     if (m.side === 'opp' || joint) checkPick(m, move);
     if (CHANGES_OWN_ITEM.has(move.id)) itemUnknown.add(`${m.side}:${baseId(m.species)}`);
@@ -612,9 +643,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   }
 
   function checkOrder(first, second) {
-    if (first.side === second.side) return;
+    if (first.side === second.side && !joint) return; // your own two say nothing of the opponent
     if (!priorityKnown(first) || !priorityKnown(second)) return;
     if (first.priority !== second.priority) return;
+    if ([first, second].some((m) => unsettled(first, m.side, m.species, 'spe'))) return;
     // The order is settled when the first of the two moves: what that move does (Icy Wind, Tailwind) comes after.
     const board = first.board;
     const trickRoom = Boolean(board.field.trickRoom);
@@ -656,6 +688,14 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     // Endure leaves 1 HP whatever the hit would have done.
     if (hp.to > 0 && hp.to <= 1 && enduring.has(`${hp.side}:${baseId(hp.species)}`)) {
       addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} left ${hp.side === 'you' ? 'your ' : ''}${hp.species} at 1: not checked, it used Endure`);
+      return;
+    }
+    // Knock Off takes the item it hits: from here on the target holds none.
+    if (m.moveEntry.id === 'knockoff' && hp.from > hp.to && hp.to > 0 && !megaOf.has(ref(hp.side, hp.species))) consumed.add(ref(hp.side, hp.species));
+    const why = unsettled(m, m.side, m.species, m.moveEntry.category) || unsettled(m, hp.side, hp.species, '')
+      || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '');
+    if (why) {
+      addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} on ${hp.side === 'you' ? 'your ' : ''}${hp.species}: not checked, ${why}`);
       return;
     }
     // A spread move is weaker when it has more than one target, also one it missed or that protected itself.
@@ -727,15 +767,17 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (!a || !b) return;
     const [nowA, nowB] = [nowOf(a, first.species, board), nowOf(b, second.species, board)];
     const speed = (now, state) => finalSpeed(now(state), f);
+    // The item, if it changes the Speed.
+    const speedItem = (now, state) => (speed(now, state) === speed(now, { ...state, item: null }) ? '' : state.item?.id ?? '');
     // The first is the faster one, or the slower one in Trick Room; a tie goes either way.
     const holds = (x, y) => x === y || (x > y) !== trickRoom;
     const against = (now, other, order) => {
       const judge = (m) => order(m.speed, other);
       const measure = (state) => ({ speed: speed(now, state) });
-      return { as: now, measure, judge, size: (m) => m.speed, between: () => false, fit: (state) => ({ ok: judge(measure(state)) }) };
+      return { as: now, measure, judge, size: () => other, between: () => false, fit: (state) => ({ ok: judge(measure(state)) }) };
     };
     addLink(a, b, {
-      kind: 'speed', unsure: false,
+      kind: 'speed', unsure: false, itemA: (state) => speedItem(nowA, state), itemB: (state) => speedItem(nowB, state),
       forA: (state) => { const y = speed(nowB, state); return against(nowA, y, holds); },
       forB: (state) => { const x = speed(nowA, state); return against(nowB, x, (y, other) => holds(other, y)); },
     }, { kind: 'speed', unsure: false, said: { first: a, second: b, moves: [first.move, second.move], trickRoom } });
@@ -749,8 +791,28 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const nowA = nowOf(a, m.species, board);
     const nowB = nowOf(b, hp.species, board, { ...(sturdy ? { ability: sturdy.other } : {}), currentHpFraction: Math.min(1, Math.max(hp.from, 1) / 100) });
     const given = { move: m.moveEntry, f, moveOptions, observed, ko, unit: 'pct', from: hp.from, holder: ref(hp.side, hp.species), crit: hp.crit, sturdy: sturdy?.sturdy };
+    // The hit only depends on some stats of each side; the same final values give the same hit, so it is worked out once.
+    const size = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: false, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}` : ''; };
+    const [x0, y0] = [nowA(a.candidates[0].state), nowB(b.candidates[0].state)];
+    const at = (state, sp) => ({ ...state, sp: { ...Object.fromEntries(STAT_KEYS.map((k) => [k, 0])), ...sp } });
+    const base = size(at(x0), at(y0));
+    const moves = (test) => STAT_KEYS.filter((k) => test({ [k]: SP_MAX }) !== base);
+    const deals = moves((sp) => size(at(x0, sp), at(y0))), takes = ['hp', ...moves((sp) => size(at(x0), at(y0, sp))).filter((k) => k !== 'hp')];
+    // An item that does nothing to the hardest hit there can be, from the most to the least trained, does nothing to any:
+    // items multiply a hit or, like a Focus Sash, stop one that would knock out. Those count as no item.
+    const hard = { ...at(x0, Object.fromEntries(deals.map((k) => [k, SP_MAX]))), nature: deals.includes('spa') ? 'Modest' : deals.includes('def') ? 'Impish' : 'Adamant' };
+    const soft = { ...at(y0), nature: takes.includes('spd') ? 'Naughty' : 'Lonely' };
+    const does = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: true, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}/${survivalEndureSource(r)}` : ''; };
+    const idle = new Map();
+    const itemId = (s, end) => {
+      const id = `${end},${s.item?.id ?? ''}`;
+      if (!idle.has(id)) idle.set(id, end ? does(hard, { ...soft, item: s.item }) === does(hard, { ...soft, item: null }) : does({ ...hard, item: s.item }, soft) === does({ ...hard, item: null }, soft));
+      return idle.get(id) ? '' : s.item?.id ?? '';
+    };
+    given.cache = new Map();
+    given.keyOf = (x, y) => [[x, deals], [y, takes]].map(([s, stats], end) => `${itemId(s, end)},${s.ability?.id ?? ''},${stats.map((k) => calculateStat({ base: s.pokemon.baseStats[k], stat: k, sp: s.sp[k] ?? 0, nature: s.nature })).join(',')}`).join('|');
     addLink(a, b, {
-      kind: 'hit', unsure: Boolean(unsure),
+      deals, takes, itemA: (state) => itemId(nowA(state), 0), itemB: (state) => itemId(nowB(state), 1), kind: 'hit', unsure: Boolean(unsure),
       forA: (state) => { const defender = nowB(state); return hitReading({ ...given, as: nowA, sides: (s) => ({ attacker: nowA(s), defender }) }); },
       forB: (state) => { const attacker = nowA(state); return hitReading({ ...given, as: nowB, sides: (s) => ({ attacker, defender: nowB(s) }) }); },
     }, { kind: 'hit', unsure: Boolean(unsure), said: { by: a, to: b, move: m.move, amount: observed, from: hp.from, left: hp.to, ko, crit: Boolean(hp.crit) } });
@@ -765,13 +827,17 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
   // One hit read from the log, to be tested against any set of the opposing Pokémon. sides(state): both sides of the
   // hit with that set in it; as(state): the set in the form it had then; sturdy: the ability, for a target that may have it. fit(state): whether it explains the reading; measure and judge: the same in two halves.
-  function hitReading({ as, sides, move, f, moveOptions, observed, ko, unit, from, holder, crit: wasCrit, sturdy = null }) {
+  function hitReading({ as, sides, move, f, moveOptions, observed, ko, unit, from, holder, crit: wasCrit, sturdy = null, cache = null, keyOf = null }) {
     // A Sash that may have changed hands by this hit says nothing either way.
     const sashKnown = !itemUnknown.has(holder);
     const calc = (state, critical, ability = null) => {
       const { attacker, defender: target } = sides(state);
       const defender = ability ? { ...target, ability } : target;
-      return calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move, attackerState: attacker, defenderState: defender, field: f, critical, moveOptions });
+      const id = cache && `${critical}|${keyOf(attacker, defender)}`;
+      if (cache?.has(id)) return cache.get(id);
+      const r = calculateDamage({ attacker: attacker.pokemon, defender: defender.pokemon, move, attackerState: attacker, defenderState: defender, field: f, critical, moveOptions });
+      cache?.set(id, r);
+      return r;
     };
     // Focus Sash or Sturdy at full HP: the hit leaves 1 HP (shown as 1%) whatever it would have done, and never KOs.
     const endures = (r) => {
@@ -891,7 +957,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         const goes = (i) => listedSets.units[l.a === x ? l.b : l.a].fits.some((ok, j) => ok && listedSets.pairs[k][l.a === x ? i + n * j : j + n * i]);
         return { ...c, assumed: false, fits: t.candidates.map((cand, i) => ({ id: cand.id, ok: goes(i) })) };
       });
-      return { side: t.side, species: t.species, form: t.form.name, exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
+      return { unit: t, side: t.side, species: t.species, form: t.form.name, exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
     });
   }
 
@@ -1143,7 +1209,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   else process.stdout.write(md);
   const jsonPath = opt('--json');
   if (jsonPath) {
-    const slim = (review) => ({ ...review, turnNotes: Object.fromEntries(review.turnNotes), own: review.own.map(({ state, ...o }) => o), verdicts: review.verdicts.map((v) => ({ ...v, fitting: v.fitting.map(({ state, ...c }) => c), best: v.best.map(({ state, ...c }) => c), ruledOut: v.ruledOut.map(({ state, ...c }) => c), candidates: undefined, checks: v.checks.map(({ said, ...c }) => ({ ...c, said: said?.by ? { ...said, by: said.by.species, to: said.to.species } : said?.first ? { ...said, first: said.first.species, second: said.second.species } : said })) })) });
+    const slim = (review) => ({ ...review, turnNotes: Object.fromEntries(review.turnNotes), own: review.own.map(({ state, ...o }) => o), verdicts: review.verdicts.map((v) => ({ ...v, fitting: v.fitting.map(({ state, ...c }) => c), best: v.best.map(({ state, ...c }) => c), ruledOut: v.ruledOut.map(({ state, ...c }) => c), candidates: undefined, unit: undefined, checks: v.checks.map(({ said, ...c }) => ({ ...c, said: said?.by ? { ...said, by: said.by.species, to: said.to.species } : said?.first ? { ...said, first: said.first.species, second: said.second.species } : said })) })) });
     writeFileSync(jsonPath, JSON.stringify(reviews.length > 1 ? reviews.map(slim) : slim(reviews[0]), null, 1));
   }
 }

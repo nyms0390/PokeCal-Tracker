@@ -266,3 +266,15 @@ The owner, on the sketch of the review: "The listed spread is narrow. Maybe need
 - Items are still those with at least 2% use, and where the ability is not known, the usual one is assumed.
 - After review M-20261224-09: an unsure HP reading limits no stat in the search. It still narrows the listed sets, which are marked unsure; when it would leave none of them, it is set aside instead.
 - A Pokémon that Mega Evolves in the game is one Pokémon: one card, under the name it starts with, judged against the listed sets of its Mega form with the stone, and each reading with the form it had then. A log's "Floette" is Floette-Eternal, the one this game has.
+
+## A broadcast is reviewed for both sides at once (2026-12-24)
+
+The owner asked for the review of broadcasts. A broadcast shows neither player's stat points, not even with open team sheets, so until now every reading rested on an assumed set and none counted.
+
+- **Pairs of sets.** On a broadcast a hit or a move order is a question about two sets: which pairs explain it. `joint-sets.mjs` answers it for all Pokémon of both sides together. A listed set fits when it is part of some explanation of the most readings, and its % is its share, by ladder use, of all of those; a critical hit nobody read counts one in 24. A reading that no such explanation holds is set aside, since nothing says which of the two is wrong.
+- **Any legal spread.** Each Pokémon is solved against everything the others could still be, then once more against what that left. The ranges can be wider than they must be, never narrower.
+- **A best-of-three is one match.** Neighbouring games are read together when a player's name or a team sheet is the same, neither says otherwise, and no side would have had more than six Pokémon.
+- **Highlights.** From a move of a Pokémon that has fainted, or has already moved that turn, the rest of the turn is not used: it is a replay or another turn.
+- **For every source,** a move now meets the board as it stood when it was used: Tailwind, Trick Room, weather, terrain and screens set or broken earlier in the turn, Helping Hand, Friend Guard, auras, burn and paralysis, the user's own HP, items used up. Where the log does not say (a status taken some time that turn, an item that was Tricked), the reading is skipped. The reviews of both live fixtures did not change.
+- **Measured** on games 2 and 3 of the Gdańsk match, without sheets: Whimsicott goes from six listed spreads to one, which a hit in game 2 and a hit in game 3 each leave by themselves. The others narrow little: a broadcast's percentages say less than your own exact HP.
+- **Limit.** Without team sheets a long match takes some seconds to work out (31 exact hits: about 11 s), and the app waits meanwhile; with sheets under a second.
