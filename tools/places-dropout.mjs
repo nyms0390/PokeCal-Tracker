@@ -43,7 +43,8 @@ for (const ocr of inputs) {
   const per = { n: 0, A: 0, B: 0 };
   for (const tr of trials) {
     const DROP = tr.map((c) => c.t).join(',');
-    const a = diff(ref, key(run(ocr, team, { DROP }, 'a'))), b = diff(ref, key(run(ocr, team, { DROP, PLACES: 'board' }, 'b')));
+    // REF=self: each pass against its own log of the full readings (where the two differ on those).
+    const a = diff(ref, key(run(ocr, team, { DROP }, 'a'))), b = diff(process.env.REF === 'self' ? refB : ref, key(run(ocr, team, { DROP, PLACES: 'board' }, 'b')));
     const okA = !a.missing.length && !a.extra.length, okB = !b.missing.length && !b.extra.length;
     total.n++; per.n++; if (okA) { total.A.ok++; per.A++; } if (okB) { total.B.ok++; per.B++; }
     total.A.miss += a.missing.length; total.A.extra += a.extra.length; total.B.miss += b.missing.length; total.B.extra += b.extra.length;
