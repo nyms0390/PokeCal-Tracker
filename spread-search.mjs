@@ -11,9 +11,10 @@ export const SP_MAX = 32;
 const ALL = Array.from({ length: SP_MAX + 1 }, (_, sp) => sp);
 const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
 
-// readings: { measure(state, { allowCrit }), judge(measured, state), hpMatters(state) }. `measure` gives a flat object of
+// readings: { measure(state, { allowCrit }), judge(measured, state), hpMatters(state), as(state) }. `measure` gives a flat object of
 // numbers, or null when the engine cannot say; `judge` says whether those explain the reading. hpMatters: the Pokémon's
 // own HP changes more than the share a hit takes (a Focus Sash), so it is measured at every HP.
+// as(state): the state in the form the Pokémon had at that reading (before a Mega Evolution), whose stats count there.
 // items: [{ name, state }] the candidate items with the Pokémon's state holding each.
 // natures: [{ name, weight }] by ladder use. When none of them can fit, every nature is tried,
 //   unless `fixed` (a team sheet shows the nature).
@@ -96,7 +97,8 @@ function solver(reading, items) {
   const measured = new Map();
   return {
     stats,
-    fits(state, item, sp, allowCrit) {
+    fits(candidate, item, sp, allowCrit) {
+      const state = reading.as ? reading.as(candidate) : candidate;
       // A hit's size mostly does not change with the target's HP points, only what share of its HP that is.
       const swapHp = depends.has('hp') && !hpMovesDamage && !reading.hpMatters?.(state);
       const own = stats.filter((k) => !(k === 'hp' && swapHp));

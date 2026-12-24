@@ -81,8 +81,12 @@ export function theirSets({ host, sprite, go }) {
   function draw(anew) {
     if (anew || drawn !== key) {
       const top = host.querySelector('.set-cards')?.scrollTop ?? 0;
+      const typing = host.contains(document.activeElement) && document.activeElement.matches('textarea') ? document.activeElement : null;
+      const caret = typing && [typing.selectionStart, typing.selectionEnd];
       host.replaceChildren(...build());
       drawn = key;
+      const box = typing && host.querySelector('textarea');
+      if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(...caret); }
       const cards = host.querySelector('.set-cards');
       if (cards) cards.scrollTop = top;
     }
@@ -160,7 +164,7 @@ export function theirSets({ host, sprite, go }) {
     }
     if (c.state !== 'none') return null;
     if (c.any?.length) return rangeRow(c.any[0], c.any.length > 1 ? `+${c.any.length - 1} more` : null);
-    return el('p', { className: 'supporting', textContent: c.any ? (c.skipped ? 'Spreads nobody lists could not all be checked' : 'Only a spread nobody lists fits') : 'No legal spread fits, so a reading may be wrong' });
+    return el('p', { className: 'supporting', textContent: c.any ? (c.skipped ? 'Spreads nobody lists could not all be checked' : 'Only a spread nobody lists fits') : 'No legal spread fits: a reading may be wrong, or its ability is not the usual one' });
   }
 
   function details(c) {
@@ -177,16 +181,17 @@ export function theirSets({ host, sprite, go }) {
       const common = c.any.filter((n, i) => !i || (n.share ?? 0) >= COMMON_NATURE);
       const rare = c.any.length - common.length;
       out.push(el('div', { className: 'set-part' },
-        el('h4', {}, span('', 'Any legal spread'), span('', c.crit ? 'only with an unread crit' : common[0].share == null ? 'natures nobody lists' : 'nature use')),
+        el('h4', {}, span('', 'Any legal spread'), span('', c.crit ? 'only with an unread crit' : common[0].share == null ? 'natures nobody lists' : 'chance of the nature')),
         ...common.map((n) => rangeRow(n)),
-        rare ? el('p', { className: 'sets-legend', textContent: `+${plural(rare, 'rarer nature')}` }) : null));
+        rare ? el('p', { className: 'sets-legend', textContent: `+${plural(rare, 'rarer nature')}` }) : null,
+        c.skipped ? el('p', { className: 'sets-legend', textContent: `${plural(c.skipped, 'reading')} not used here` }) : null));
     } else if (c.state === 'none') out.push(summary(c));
     if (c.counted) {
       out.push(el('div', { className: 'set-part' },
-        el('h4', {}, span('', `${c.readings.length} of ${plural(c.counted, 'reading')} narrowed it`), c.readings.length ? span('', 'sets that fit') : null),
+        el('h4', {}, span('', `${c.readings.filter((r) => !r.aside).length} of ${plural(c.counted, 'reading')} narrowed it`), c.readings.length ? span('', 'sets that fit') : null),
         ...c.readings.map((r) => {
           const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `T${r.turn}`),
-            el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.unsure ? span('pill warning', 'HP reading unsure') : null)),
+            el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.unsure ? span('pill warning', r.aside ? 'HP unsure, not counted' : 'HP reading unsure') : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: `of ${r.total}` })));
           b.dataset.step = r.step;
           b.addEventListener('click', () => { b.blur(); go(r.step); });

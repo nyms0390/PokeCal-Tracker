@@ -238,9 +238,10 @@ Asked whether to rework the patched parts of the parser into single rules, the o
 The owner: "Can we build the review layer now?" The calculation comes first; the review on the Battle page waits for his OK on a sketch.
 
 - `review.mjs` also rules out items by play: a Choice item after two different moves without leaving the field, an Assault Vest after a status move, a Focus Sash after a KO from full HP by one hit. A Focus Sash now also explains a hit that leaves 1%, which used to fit no set. The Choice and Assault Vest rules hold without your own sets; the Focus Sash ones compare damage, so they need them.
-- Not used where the item may have changed (Trick, Switcheroo, Thief, Covet, Bestow, Fling, Knock Off, Corrosive Gas), after a move that calls another move, for a Pokémon that can have Dancer, or on a move read as unsure.
+- Not used where the item may have changed (Trick, Switcheroo, Thief, Covet, Bestow, Fling, Knock Off, Corrosive Gas), for a move another move used that turn (Sleep Talk itself was picked), a dance of a Pokémon that can have Dancer, or on a move read as unsure.
 - Each reading carries `at`, the line of the event in its match's log, so the app can show it at its step.
 - Not used: a message that did not come (no Leftovers, no Life Orb line), since the reader can miss a line.
+- After review M-20261224-07: Sturdy counts against a KO only where the ability is known (sheet, seen, or the only one), and otherwise only explains a hit that leaves 1%. Knock Off and Thief meet the item they take. Trick without a target read leaves the partner's item unknown too. A hit that leaves 1 on a Pokémon that used Endure that turn is not checked. A move that the item it was shown to hold does not allow is reported as a likely misread and not counted. Not handled: Magic Room, which the log does not have.
 
 ## Every legal spread is searched, and Their sets on the Battle page (2026-12-24)
 
@@ -250,4 +251,6 @@ The owner, on the sketch of the review: "The listed spread is narrow. Maybe need
 - It answers with a range per stat and nature ("Adamant, Spe 25+"), not with a chance: nobody knows how often an unlisted spread is used. The chances stay with the listed sets.
 - A range is what one stat can be with some choice of the others and of the item, so two ends of two ranges need not go together.
 - A hit is taken as no critical hit unless the log says so; only when nothing else fits is an unread one allowed, and that is said.
-- Items are still those with at least 2% use.
+- Items are still those with at least 2% use, and where the ability is not known, the usual one is assumed.
+- After review M-20261224-09: an unsure HP reading limits no stat in the search. It still narrows the listed sets, which are marked unsure; when it would leave none of them, it is set aside instead.
+- A Pokémon that Mega Evolves in the game is one Pokémon: one card, under the name it starts with, judged against the listed sets of its Mega form with the stone, and each reading with the form it had then. A log's "Floette" is Floette-Eternal, the one this game has.

@@ -76,6 +76,47 @@ test('a reading that no spread explains leaves nothing, and readings from an ass
   assert.equal(searchOf(review(log, ''), 'Kingambit'), null);
 });
 
+test('an unsure HP reading limits no stat', () => {
+  const unsure = review([lead('Kingambit'), mine('Water Gun'), hurt('Kingambit', 100, 97, { conf: 'unsure' })]);
+  assert.equal(searchOf(unsure, 'Kingambit'), null);
+  // Next to a sure one, only the sure one counts.
+  const log = [lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, 48)];
+  const more = [lead('Kingambit', 2), mine('Water Gun'), hurt('Kingambit', 48, 45, { conf: 'unsure' })];
+  assert.deepEqual(searchOf(review([...log, ...more]), 'Kingambit').natures, searchOf(review(log), 'Kingambit').natures);
+});
+
+// One move order reading before the Mega Evolution, with Politoed at `spe` Speed points.
+const beforeMega = (name, form, spe, theirsFirst) => {
+  const order = [theirs(name, 'Protect'), mine('Water Gun')].map((e, i) => (i ? e : { ...e, move: 'Tackle' }));
+  return review([lead(name), ...(theirsFirst ? order : order.reverse()), lead(name, 2), event({ type: 'mega', side: 'opp', slot: 'left', species: name, form })], POLITOED.replace('32 HP / 12 Def / 22 SpA', `32 HP / ${spe} Spe`));
+};
+
+test('a reading before the Mega Evolution is solved with the stats it had then', () => {
+  for (const [spe, first] of [[8, false], [8, true], [16, true]]) {
+    const { natures } = searchOf(beforeMega('Metagross', 'Metagross-Mega', spe, first), 'Metagross');
+    const speed = calculateStat({ base: 70, stat: 'spe', sp: spe, nature: 'Modest' });
+    assert.ok(natures.length > 0);
+    for (const n of natures) {
+      const fits = Array.from({ length: 33 }, (_, sp) => sp).filter((sp) => { const s = calculateStat({ base: 70, stat: 'spe', sp, nature: n.name }); return first ? s >= speed : s <= speed; });
+      assert.deepEqual(n.stats.spe, [fits[0], fits.at(-1)], `${n.name}, ${spe} Spe, ${first ? 'before' : 'after'}`);
+    }
+  }
+});
+
+test('the natures tried are those of the Mega form, as in its listed sets', () => {
+  const r = beforeMega('Charizard', 'Charizard-Mega-X', 0, true);
+  const used = ctx.pokemonLookup.get('charizardmegax').champions.usage.natures.map((n) => n.name);
+  const { natures } = searchOf(r, 'Charizard');
+  assert.ok(natures[0].share !== null && natures.every((n) => used.includes(n.name)));
+  assert.equal(natures[0].name, used.find((n) => natures.some((x) => x.name === n)));
+});
+
+test("the log's Floette is read as Floette-Eternal, before its Mega Evolution too", () => {
+  const fits = (name) => reviewLog(ctx, [event({ type: 'match' }), lead(name), { ...theirs(name, 'Moonblast') }, mine('Water Gun'), lead(name, 2), event({ type: 'mega', side: 'opp', slot: 'left', species: name, form: 'Floette-Mega' })], { teamPaste: POLITOED.replace('32 HP / 12 Def / 22 SpA', '2 HP / 32 SpA / 32 Spe').replace('Modest', 'Timid') }).verdicts[0].fitting.map((c) => c.spread);
+  assert.ok(fits('Floette').length > 0);
+  assert.deepEqual(fits('Floette'), fits('Floette-Eternal'));
+});
+
 test('the live match: Kingambit has at least 25 Speed points whatever its spread', () => {
   const dir = new URL('../fixtures/live-1/', import.meta.url);
   const events = readFileSync(new URL('turn-log.jsonl', dir), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

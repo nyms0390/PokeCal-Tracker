@@ -58,12 +58,29 @@ test('when no listed set fits, the card has what the other legal spreads leave a
   assert.equal(garchomp.readings[0].text, 'Moved after your Politoed');
 });
 
-test('an item the sheet shows and a move that rules it out: nothing fits, listed or not', () => {
+test('an item the sheet shows and a move it does not allow: the move is likely misread, so the card says nothing of it', () => {
   const event = (e) => ({ conf: 'sure', ...e });
   const v = view([
     event({ type: 'match', oppSheet: 'Kingambit @ Assault Vest\nAbility: Defiant\nAdamant Nature\n- Iron Head' }),
     event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Kingambit', hp: { pct: 100 } } } } }),
     event({ type: 'move', side: 'opp', slot: 'left', species: 'Kingambit', move: 'Swords Dance', targets: [] }),
   ], '');
-  assert.deepEqual([v.cards[0].state, v.cards[0].any], ['none', null]);
+  assert.equal(v.cards[0].state, 'unread');
+  assert.deepEqual(v.cards[0].items, [{ name: 'Assault Vest', share: 1, seen: true }]);
+});
+
+test('an unsure reading that fits no listed set is shown as set aside, not as narrowing', () => {
+  const event = (e) => ({ conf: 'sure', ...e });
+  const [card] = view([
+    event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Garchomp', hp: { pct: 100 } } } } }),
+    event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Water Gun', targets: ['opp.left'] }),
+    event({ type: 'hp', side: 'opp', slot: 'left', species: 'Garchomp', from: 100, to: 20, unit: 'pct', cause: 'move', conf: 'unsure' }),
+  ], 'Politoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP\nModest Nature\n').cards;
+  assert.deepEqual([card.state, card.unsure, card.readings.map((r) => [r.fits, r.aside])], ['open', false, [[0, true]]]);
+});
+
+test('a Pokémon that Mega Evolves has one card, with its stone', () => {
+  const [events] = games('floette-window2').filter((g) => g.some((e) => e.type === 'mega' && e.side === 'opp'));
+  const floette = view(events, '').cards.filter((c) => c.species.startsWith('Floette'));
+  assert.deepEqual(floette.map((c) => [c.species, c.items]), [['Floette', [{ name: 'Floettite', share: 1, seen: true }]]]);
 });

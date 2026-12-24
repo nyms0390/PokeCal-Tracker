@@ -8,18 +8,20 @@
 //   spreads   [{ nature, sp, share }], likeliest first, the same way
 //   any       [{ nature, share, stats: { hp: [low, high], ... } }] what every legal spread leaves possible, only when it
 //             bounds some stat; null when no legal spread fits either; [] when nothing is bounded
+//             (unsure readings limit nothing here)
 //   skipped   counted readings the search could not use
-//   readings  those that rule out a listed set: { step, turn, kind, text, unsure, fits, total }; step: index in the game's
+//   readings  those that rule out a listed set: { step, turn, kind, text, unsure, aside, fits, total }; aside: an unsure one that
+//             left no listed set, so it was not counted; step: index in the game's
 //             events without its match line, which is the Battle page's step
 import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { SP_MAX } from '../spread-search.mjs';
-import { sheetSets } from '../review.mjs';
+import { megaStone, sheetSets } from '../review.mjs';
 import { baseOf } from './replay-model.mjs';
 
 const KIND = { attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
 
-// Every opposing Pokémon the game names, in the order it appears, with the item it showed.
+// Every opposing Pokémon the game names, in the order it appears, with the item it showed. A Mega form shows its stone.
 function opponents(ctx, events) {
   const seen = new Map();
   const add = (species, item) => {
@@ -27,14 +29,15 @@ function opponents(ctx, events) {
     const key = baseOf(species);
     const known = seen.get(key) ?? { species: key, item: null };
     if (item) known.item = item;
+    if (species !== key) known.stone ??= megaStone(ctx, species);
     seen.set(key, known);
   };
   for (const e of events) {
     if (e.type === 'turn') for (const slot of ['left', 'right']) add(e.active?.opp?.[slot]?.species);
-    if (e.side === 'opp') add(e.type === 'switch' ? e.in : e.species, e.type === 'reveal' ? e.item : null);
+    if (e.side === 'opp') add(e.type === 'switch' ? e.in : e.form ?? e.species, e.type === 'reveal' ? e.item : null);
   }
   const sheet = sheetSets(ctx, events.find((e) => e.type === 'match')?.oppSheet);
-  for (const o of seen.values()) o.item ??= sheet.get(normalizeId(o.species))?.item ?? null;
+  for (const o of seen.values()) o.item = o.stone ?? o.item ?? sheet.get(normalizeId(o.species))?.item ?? null;
   return seen;
 }
 
@@ -62,7 +65,7 @@ function card(v, shown, offset) {
   const counted = v.checks.filter((c) => !c.assumed);
   const readings = counted.map((c) => {
     const known = c.fits.filter((f) => f.ok !== null);
-    return { step: c.at - offset, turn: c.turn, kind: KIND[c.kind], text: readingText(c), unsure: Boolean(c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
+    return { step: c.at - offset, turn: c.turn, kind: KIND[c.kind], text: readingText(c), unsure: Boolean(c.unsure), aside: Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
   }).filter((r) => r.fits < r.total);
   const state = !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
@@ -71,7 +74,7 @@ function card(v, shown, offset) {
   // No listed set fits: the items some legal spread still allows, by nothing but their own ladder use.
   if (state === 'none') items = sharesBy(v.candidates.filter((c) => v.search?.items.includes(c.item)), 'item');
   return {
-    species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => r.unsure),
+    species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => r.unsure && !r.aside),
     items: shown ? [{ name: shown, share: 1, seen: true }] : items.filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false })),
     spreads: sharesBy(v.fitting, 'spread').map(({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; }),
     any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,
@@ -81,7 +84,7 @@ function card(v, shown, offset) {
 export function reviewView(ctx, review, events) {
   const offset = events[0]?.type === 'match' ? 1 : 0;
   const all = opponents(ctx, events);
-  const cards = review.verdicts.map((v) => card(v, v.species === baseOf(v.species) ? all.get(v.species)?.item : null, offset));
+  const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, offset));
   const done = new Set(review.verdicts.map((v) => baseOf(v.species)));
   for (const o of all.values()) {
     if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
