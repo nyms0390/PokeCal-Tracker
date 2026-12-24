@@ -220,7 +220,7 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 /* The video and the field take the same room, so nothing below them moves when one replaces the other. */
 .live-picture, .live .field-view { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
 .live .field-view { min-height: min-content; justify-content: space-between; }
-.live .field-view .divider { margin: 0; }
+.live .field-view .divider { margin: 22px 0 14px; } /* the least room for a move's name */
 .live-picture { display: flex; align-items: center; justify-content: center; background: #e7ece9; border-radius: var(--radius-control); overflow: hidden; }
 .live-picture { container-type: size; }
 .live-picture .area-shot video { max-height: 100cqh; }

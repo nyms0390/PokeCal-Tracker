@@ -16,11 +16,10 @@ const STAGE = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accu
 const FIELD = { weather: (v) => ({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', snow: 'Snow' }[v] ?? v), terrain: (v) => `${v[0].toUpperCase()}${v.slice(1)} Terrain` };
 const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
-const LABEL_EDGE_PX = 90; // keeps the move label inside the field
 const ARROW_GAP_PX = 6; // between a card's edge and the arrow
-// A move on a partner: how far its line goes into the field before it turns, how round the turns are, and how far past the
-// line the move's name stands.
-const PARTNER_DEPTH_PX = 28, CORNER_PX = 10, NAME_OFFSET_PX = 26;
+// A move's line: how round its turns are, how far apart two ends may be to stand on one vertical (the two sides' cards are
+// a few px off each other), how far past the line the move's name stands, and the room between the name and a line beside it.
+const CORNER_PX = 10, SAME_COLUMN_PX = 24, NAME_OFFSET_PX = 26, NAME_GAP_PX = 12;
 const SVG = 'http://www.w3.org/2000/svg';
 
 const params = new URLSearchParams(location.search);
@@ -71,7 +70,7 @@ function monCard(mon, ref, focus) {
 
 // From one edge straight into the field to `turnY`, along it, and straight to the other edge.
 function squarePath(from, to, turnY) {
-  const r = Math.min(CORNER_PX, Math.abs(to.x - from.x) / 2), side = Math.sign(to.x - from.x);
+  const r = Math.min(CORNER_PX, Math.abs(to.x - from.x) / 2, Math.abs(turnY - from.y), Math.abs(turnY - to.y)), side = Math.sign(to.x - from.x);
   const before = turnY - Math.sign(turnY - from.y) * r, after = turnY + Math.sign(to.y - turnY) * r;
   return `M${from.x} ${from.y} V${before} Q${from.x} ${turnY} ${from.x + side * r} ${turnY} H${to.x - side * r} Q${to.x} ${turnY} ${to.x} ${after} V${to.y}`;
 }
@@ -90,29 +89,36 @@ function drawArrow(focus) {
     const inward = ref.startsWith('opp.') ? 1 : -1;
     return { x: r.left + r.width / 2 - box.left, y: (inward > 0 ? r.bottom : r.top) - box.top + inward * ARROW_GAP_PX, inward };
   };
-  const from = focus.actor ? edge(focus.actor) : null;
-  const targets = from ? focus.targets.filter((t) => t !== focus.actor).map(edge).filter(Boolean) : [];
-  // A partner stands in the same row, so that line goes into the field, along it and back. When the move hits the other
-  // side too, all its lines share that path and branch off to each target.
-  const partner = targets.find((to) => to.inward === from.inward);
-  const turnY = partner ? from.y + from.inward * PARTNER_DEPTH_PX : null;
+  let from = focus.actor ? edge(focus.actor) : null;
+  let targets = from ? focus.targets.filter((t) => t !== focus.actor).map(edge).filter(Boolean) : [];
+  const across = targets.filter((to) => to.inward !== from.inward);
+  const inColumn = (p) => ({ ...p, x: across.find((to) => Math.abs(to.x - p.x) <= SAME_COLUMN_PX)?.x ?? p.x });
+  targets = targets.map((to) => (across.includes(to) ? to : inColumn(to)));
+  if (from) from = inColumn(from);
+  // Every line goes straight to the middle of the field, along its divider and straight to its target: back to a partner,
+  // on to the other side. Lines of one move share the way there and branch off.
+  const middle = stage.querySelector('.divider').getBoundingClientRect();
+  const turnY = middle.top + middle.height / 2 - box.top;
   for (const to of targets) {
     const line = document.createElementNS(SVG, 'path');
     line.setAttribute('class', 'move-line');
-    line.setAttribute('d', partner ? squarePath(from, to, turnY) : `M${from.x} ${from.y} L${to.x} ${to.y}`);
+    line.setAttribute('d', squarePath(from, to, turnY));
     line.setAttribute('marker-end', 'url(#arrow-head)');
     svg.append(line);
   }
-  // The name stands on the line across the field, but beside a partner's line, which it would hide; else by the Pokémon.
-  const anchor = partner ? { x: (from.x + partner.x) / 2, y: turnY + from.inward * NAME_OFFSET_PX }
-    : targets.length ? { x: (from.x + targets[0].x) / 2, y: (from.y + targets[0].y) / 2 }
-      : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
+  const anchor = from && (targets.length ? { x: (from.x + targets[0].x) / 2, y: turnY + from.inward * NAME_OFFSET_PX } : { x: from.x, y: from.y + from.inward * 16 });
   if (!anchor) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
-  label.style.left = `${Math.max(LABEL_EDGE_PX, Math.min(box.width - LABEL_EDGE_PX, anchor.x))}px`;
-  label.style.top = `${anchor.y}px`;
   label.hidden = false;
+  // The name stands past the line, in the space between the parts that go on to the other side, nearest to the middle.
+  const half = label.offsetWidth / 2;
+  const crossing = across.map((to) => to.x).sort((a, b) => a - b);
+  const ends = [-NAME_GAP_PX, ...crossing, box.width + NAME_GAP_PX];
+  const spots = ends.slice(1).map((end, i) => [ends[i] + NAME_GAP_PX + half, end - NAME_GAP_PX - half]).filter(([low, high]) => low <= high)
+    .map(([low, high]) => Math.max(low, Math.min(high, anchor.x))).sort((a, b) => Math.abs(a - anchor.x) - Math.abs(b - anchor.x));
+  label.style.left = `${spots[0] ?? anchor.x}px`;
+  label.style.top = `${anchor.y}px`;
 }
 
 // Marks a row of buttons against the current position: those before it are done, the one at it is current.
