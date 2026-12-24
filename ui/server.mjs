@@ -216,7 +216,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const key = shared ? randomBytes(16).toString('hex') : null;
     const source = shared ? { url: `http://127.0.0.1:${server.address().port}/api/logs/${encodeURIComponent(m.id)}/frames?key=${key}` } : choice.source;
     // The teams its window showed before the capture started belong to it, and so does one still being looked at.
-    if (shared && data.share && data.share === seen.share) { sessions.addTeamsSeen(m.id, seen.teams); seen = { share: data.share, teams: [], log: m.id }; }
+    if (shared && data.share) {
+      if (data.share === seen.share) sessions.addTeamsSeen(m.id, seen.teams);
+      seen = { share: data.share, teams: [], log: m.id };
+    }
     jobs.capture(m, captures.args(source, sessions.dir(m.id)), profile, { key });
     return status(m.id);
   }
@@ -256,11 +259,17 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   // The teams a shared window showed (its team menu, a broadcast's sheets) before its capture runs, for the last share
   // that showed one; `log`: its capture, once started. A running capture's go to its folder at once.
   let seen = { share: null, teams: [], log: null };
-  const TEAMS_KEPT = 200;
+  // A tab or sheet left open is looked at again and again: after the first few looks one in a while is kept, as the reader
+  // reads it (reader/sheet.mjs).
+  const LOOKS_KEPT = 5, KEEP_EVERY_S = 20;
+  const showing = (r) => r.teamScreen?.tab ?? `${r.sheet.side} ${r.sheet.player}`;
   function teamSeen(row, log, share) {
     if (share && share !== seen.share && !log) seen = { share, teams: [], log: null };
     const id = log ?? (share && share === seen.share ? seen.log : null);
-    if (id) { if (jobs.feed(id)) sessions.addTeamsSeen(id, [row]); } else if (share) seen.teams = [...seen.teams, row].slice(-TEAMS_KEPT);
+    if (id) { if (jobs.feed(id)) sessions.addTeamsSeen(id, [row]); } else if (share) {
+      const before = seen.teams.slice(-LOOKS_KEPT), many = before.length === LOOKS_KEPT && before.every((r) => showing(r) === showing(row));
+      if (!many || row.at - before.at(-1).at >= KEEP_EVERY_S) seen.teams.push(row);
+    }
   }
   // Capture -> how often its shared picture was read as each screen. Twice counts as read: a change of screen asks
   // for two looks too, and one false read must not outweigh them.
@@ -325,7 +334,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
     const { ctx, reviewLog, reviewView, icons } = await loadReviewer();
     const events = [g.match, ...g.events].filter(Boolean), teamPaste = sessions.team(id);
-    const view = reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events);
+    // A screen that reads your own team menu: what it lacks can be pasted, unlike what a broadcast's sheet leaves out.
+    const screen = g.match?.profile ?? sessions.readAs(id) ?? sessions.meta(id).source.profile;
+    const ownSheet = profiles().some((p) => p.name === screen && p.teamScreen);
+    const view = reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { ownSheet });
     for (const card of view.cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
     return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(view.cards.map((c) => c.species)) };
   }

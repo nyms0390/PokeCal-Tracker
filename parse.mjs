@@ -9,7 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexico
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
-import { MENU_VISIT, teamPaste, teamsFromReads } from './own-team.mjs';
+import { MENU_VISIT, sameTab, teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -1910,10 +1910,11 @@ function usedIn(r) {
 }
 // Teams the app saw in a live capture's picture while its reader was not up yet, or read another screen (--teams: lines of
 // { at, teamScreen | sheet }, `at` in seconds since 1970). They get the recording's own times, before 0 for what was seen
-// before it. A tab the reader itself read in that visit to the menu is the reader's: it saw it steady, and more often.
+// before it. A look at a tab the reader itself read in that visit to the menu, of the same team, gives way to
+// it: the reader saw it steady. Of another team it stays, so that own-team.mjs sees that the two do not agree.
 const liveStart = rows[0]?.liveStart, teamsPath = opt('--teams', null);
 const lookedAt = teamsPath && liveStart != null ? readFileSync(teamsPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).map(({ at, ...r }) => ({ ...r, t: +(at - liveStart).toFixed(2) })) : [];
-const readTab = (r) => rows.some((x) => x.teamScreen?.tab === r.teamScreen.tab && Math.abs(x.t - r.t) <= MENU_VISIT);
+const readTab = (r) => rows.some((x) => x.teamScreen && Math.abs(x.t - r.t) <= MENU_VISIT && sameTab(x.teamScreen, r.teamScreen));
 const teamRows = [...lookedAt.filter((r) => r.sheet || !readTab(r)), ...rows.filter((r) => r.sheet || r.teamScreen)].sort((a, b) => a.t - b.t);
 // Open team sheets (broadcasts): every read of the recording, merged per player, then placed in each game by the
 // species each side used there. A best-of-three shows the sheets once, before game 1, and keeps the teams.

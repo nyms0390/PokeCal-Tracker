@@ -420,6 +420,9 @@ test('a tab the app saw before the live reader was up makes the team with the on
     assert.equal(parsed([line(LADDER_STATUS, 0.05)], [{ at: 4990, teamScreen: LADDER_ABILITY }]), whole);
     // Where both have a tab, the reader's stands: it read it steady.
     assert.equal(parsed([line(LADDER_STATUS, 0.05)], [{ at: 4990, teamScreen: LADDER_ABILITY }, { at: 4999, teamScreen: garbled }]), whole);
+    // The app saw another team's two tabs first, the wrong one opened: nothing of it is put on this one.
+    const other = parsed([line(LADDER_ABILITY, 0.05)], [{ at: 4990, teamScreen: ABILITY }, { at: 4992, teamScreen: STATUS }]);
+    assert.doesNotMatch(other, / Nature$|^SPs:/m);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

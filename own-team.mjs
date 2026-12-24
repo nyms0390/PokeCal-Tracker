@@ -37,6 +37,12 @@ const near = (m) => m && m.conf !== 'unsure';
 // tab between them. A tab held open is read again every 20 s (track.mjs), and those reads join its vote.
 // One visit to the team menu: tab reads each within MENU_VISIT s of the one before (you flip between the two tabs).
 export const MENU_VISIT = 60;
+// Two reads of one tab that show one team: most cards have the same name (能力) or HP (狀態), as read.
+const SAME_TEAM = 4;
+export const sameTab = (a, b) => a.tab === b.tab && a.mons.filter((m, i) => {
+  const of = (x) => (a.tab === 'ability' ? clean(x?.species) : num(x?.stats?.hp?.value));
+  return of(m) && of(m) === of(b.mons[i]);
+}).length >= SAME_TEAM;
 
 function showings(reads) {
   const out = [];

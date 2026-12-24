@@ -8,7 +8,7 @@ import { reviewView } from '../ui/review-view.mjs';
 const ctx = loadContext();
 const fixture = (name, file) => readFileSync(new URL(`../fixtures/${name}/${file}`, import.meta.url), 'utf8');
 const games = (name) => splitMatches(fixture(name, 'turn-log.jsonl').trim().split('\n').map((l) => JSON.parse(l)));
-const view = (events, teamPaste) => reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events);
+const view = (events, teamPaste, options) => reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, options);
 
 test('one card for each opposing Pokémon: narrowed ones first, then those nothing was read of, then those every set fits', () => {
   const v = view(games('live-1')[0], fixture('live-1', 'team.txt'));
@@ -51,6 +51,8 @@ test('on a broadcast whose team sheets were read no paste is asked for; without 
   const read = view([{ ...match, yourTeam: sheet }, ...rest]);
   assert.deepEqual([read.openSheet, read.missing], [true, []]);
   assert.ok(read.cards.some((c) => c.state === 'waiting')); // still nothing to work damage out from
+  // The same text from your own team menu, whose stat points did not settle: those are still asked for.
+  assert.ok(view([{ ...match, yourTeam: sheet }, ...rest], '', { ownSheet: true }).missing.length > 0);
   const unread = view([match, ...rest]);
   assert.equal(unread.openSheet, false);
   assert.ok(unread.missing.length > 0);

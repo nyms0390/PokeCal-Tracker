@@ -1,7 +1,8 @@
 // A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon.
-//   reviewView(ctx, review, events) -> { missing, openSheet, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
+//   reviewView(ctx, review, events, { ownSheet }) -> { missing, openSheet, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
 // missing: your Pokémon whose stat points a reading needed and nothing gave, to ask for; none when your side is a
 // broadcast's open team sheet (openSheet): it was read, and nobody watching knows the stat points it leaves out; notes: where your team does not match the game.
+// ownSheet: the game's screen reads your own team menu, so its team is never a broadcast's sheet.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)
@@ -83,7 +84,7 @@ function card(v, shown, offset) {
   };
 }
 
-export function reviewView(ctx, review, events) {
+export function reviewView(ctx, review, events, { ownSheet = false } = {}) {
   const offset = events[0]?.type === 'match' ? 1 : 0;
   const all = opponents(ctx, events);
   const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, offset));
@@ -92,7 +93,7 @@ export function reviewView(ctx, review, events) {
     if (!done.has(o.species)) cards.push({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
-  const openSheet = isOpenSheet(events.find((e) => e.type === 'match')?.yourTeam);
+  const openSheet = !ownSheet && isOpenSheet(events.find((e) => e.type === 'match')?.yourTeam);
   return {
     openSheet,
     missing: !openSheet && review.verdicts.some((v) => v.checks.some((c) => c.assumed)) ? [...new Set(review.own.filter((o) => o.source !== 'paste').map((o) => baseOf(o.species)))] : [],

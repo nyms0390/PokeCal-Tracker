@@ -169,10 +169,20 @@ test('a team the window showed before the capture started, or before a reader re
     await a.stop(id);
     await look(`share=mine&log=${id}`);
     assert.equal(kept(id).length, 3, 'nothing is added to a capture that ended');
-    // Another share starts with none of it.
+    // Another share starts with none of it. Its first team is still being looked at when its capture starts.
     const next = await begin('other');
     assert.deepEqual(kept(next), []);
+    await look('share=other');
+    assert.equal(kept(next).length, 1);
     await a.stop(next);
+    // A tab left open for minutes does not push out the other one, nor pile up.
+    team = { teamScreen: { tab: 'ability', mons: [] } };
+    await look('share=long');
+    team = { teamScreen: { tab: 'status', mons: [] } };
+    for (let n = 0; n < 210; n++) await look('share=long');
+    const long = await begin('long');
+    assert.deepEqual(kept(long).map((r) => r.teamScreen.tab), ['ability', ...Array(5).fill('status')]);
+    await a.stop(long);
   } finally { await a.close(); }
 });
 
