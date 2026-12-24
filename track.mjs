@@ -7,6 +7,7 @@
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --live --url <http://127.0.0.1:…>   the app's stream of a window shared from the browser (ui/frames.mjs)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
+//       --keep-picture <file.mp4>: keep the samples a live run looked at as a video (reader/keep.mjs)
 //       --stall s: give up when the source sends no picture for s seconds (default 30)
 //       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
 //   node track.mjs --list-devices
@@ -31,6 +32,7 @@ import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
 import { execFile } from 'node:child_process';
+import { keepPicture } from './reader/keep.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
@@ -281,12 +283,14 @@ const loopStart = performance.now();
 let failure = null;
 reading = true;
 const src = frames({ input, fps, width, height, realtime: live, onProcess: watched });
+const keep = live && opt('--keep-picture') ? keepPicture(opt('--keep-picture'), { width, height, fps, log }) : null;
 try {
   for await (const f0 of src) {
     silentMs = 0;
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
+    keep?.write(f0.data);
     const f = { ...f0 };
     if (live) {
       // Grow the picture box as brighter scenes show more of it (a dark scene never shrinks it).
@@ -381,6 +385,7 @@ try {
 // A device or screen has no end of its own: one that stopped sending pictures was unplugged or closed.
 if (live && !input.file && !stopping && !failure) { failure = 'the capture stopped sending pictures'; process.exitCode = 1; }
 await flush(true);
+await keep?.end();
 // A trailing empty line keeps parse.mjs's "last frame time" the same as a full-frame run.
 out({ frame: `s${String(idx).padStart(5, '0')}`, i: idx, t: +lastT.toFixed(2), choose: false, regions: {} });
 const total = (performance.now() - loopStart) / 1000;
