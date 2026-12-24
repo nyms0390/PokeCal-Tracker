@@ -243,7 +243,7 @@ test('the review checks only the opponent\'s sheet item, ability and nature', ()
 
 test('the review says which of your fields came from your open team sheet, and that its stat points are assumed', () => {
   const log = [
-    { type: 'match', conf: 'sure', players: {}, yourTeam: 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n- Scald' },
+    { type: 'match', conf: 'sure', profile: 'player-zh', players: {}, yourTeam: 'Politoed @ Sitrus Berry\nAbility: Drizzle\nLevel: 50\nModest Nature\n- Scald' },
     { type: 'turn', n: 1, conf: 'sure', field: {}, active: { you: { left: { species: 'Politoed', hp: { pct: 100 } } }, opp: { left: { species: 'Sneasler', hp: { pct: 100 } } } } },
     { type: 'move', conf: 'sure', side: 'opp', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['you.left'] },
     { type: 'move', conf: 'sure', side: 'you', slot: 'left', species: 'Politoed', move: 'Scald', targets: ['opp.left'] },

@@ -89,14 +89,15 @@ test('a Pokémon that Mega Evolves has one card, with its stone', () => {
 test("a broadcast shows both players' sets, the far side first, and a reading says which game and step it was made on", () => {
   const [, two, three] = games('floette-window2');
   const events = [...two, ...three];
-  const v = reviewView(ctx, reviewLog(ctx, events), events, { numbers: [2, 3] });
+  const v = reviewView(ctx, reviewLog(ctx, events), events, { numbers: [2, 3], names: [1, 2] });
   assert.deepEqual(v.sides.map((s) => [s.side, s.name, s.cards.map((c) => c.species).sort()]), [
     ['opp', 'Liam', ['Floette', 'Glimmora', 'Indeedee', 'Whimsicott']], ['you', null, ['Floette', 'Incineroar', 'Rillaboom', 'Sneasler']]]);
   assert.deepEqual(v.games, [2, 3]);
+  assert.deepEqual(v.gameNames, [1, 2]); // a log that starts in the middle of a match numbers its games otherwise
   // Its item was shown, one listed spread is left, and each reading leads to its hit on Whimsicott in its own game.
   const [whimsicott] = v.sides[0].cards;
   assert.deepEqual([whimsicott.species, whimsicott.items, whimsicott.fits], ['Whimsicott', [{ name: 'Occa Berry', share: 1, seen: true }], 1]);
   const one = whimsicott.readings.filter((r) => r.fits === 1);
-  assert.deepEqual(one.map((r) => [r.game, r.text]), [[2, 'Took 86% from Floette’s Dazzling Gleam'], [3, 'Took 59% from Incineroar’s Flare Blitz']]);
+  assert.deepEqual(one.map((r) => [r.game, r.gameName, r.text]), [[2, 1, 'Took 86% from Floette’s Dazzling Gleam'], [3, 2, 'Took 59% from Incineroar’s Flare Blitz']]);
   assert.deepEqual(one.map((r) => { const e = (r.game === 2 ? two : three)[r.step + 1]; return [e.type, e.species]; }), [['hp', 'Whimsicott'], ['hp', 'Whimsicott']]);
 });

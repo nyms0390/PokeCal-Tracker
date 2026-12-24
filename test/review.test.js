@@ -287,3 +287,14 @@ test('each reading names the line of the log it was made on', () => {
   const [check] = reviewLog(ctx, log, { teamPaste: POLITOED }).verdicts[0].checks;
   assert.equal(log[check.at].type, 'hp');
 });
+
+test('your Pokémon with unread HP is not taken for one about to faint: Blaze does not count', () => {
+  const at = { species: 'Charizard', hp: { cur: 155, max: 155 } };
+  const log = (between) => [{ type: 'match', profile: 'player-zh', players: {}, yourTeam: '' }, { type: 'turn', n: 1, field: {}, active: { you: { left: at }, opp: { left: { species: 'Incineroar', hp: { pct: 100 } } } } }, ...between,
+    { type: 'move', side: 'you', slot: 'left', species: 'Charizard', move: 'Flamethrower', targets: ['opp.left'], conf: 'sure' }, { type: 'hp', side: 'opp', slot: 'left', species: 'Incineroar', from: 100, to: 72, unit: 'pct', cause: 'move', conf: 'sure' }];
+  const teamPaste = 'Charizard @ Charcoal\nAbility: Blaze\nLevel: 50\nSPs: 2 HP / 32 SpA / 32 Spe\nModest Nature';
+  const fits = (between) => reviewLog(ctx, log(between), { teamPaste }).verdicts[0].checks.map((c) => c.fits.filter((f) => f.ok).length);
+  const full = fits([]);
+  assert.equal(full.length, 1);
+  assert.deepEqual(fits([{ type: 'hp', side: 'you', slot: 'left', species: 'Charizard', from: null, to: null, unit: 'hp', cause: 'item', conf: 'sure' }]), full);
+});

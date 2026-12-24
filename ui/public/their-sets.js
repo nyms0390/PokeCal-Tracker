@@ -114,7 +114,7 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: error })];
     if (!data) return [el('p', { className: 'supporting', textContent: 'Checking their sets…' })];
     const parts = [];
-    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: data.broadcast ? `% = chance, by ladder usage${data.games ? ` · games ${data.games[0]}–${data.games.at(-1)} together` : ''}` : '% = chance, by ladder usage of the listed sets that still fit' }));
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: data.broadcast ? `% = chance, by ladder usage${data.games ? ` · games ${data.gameNames[0]}–${data.gameNames.at(-1)} together` : ''}` : '% = chance, by ladder usage of the listed sets that still fit' }));
     const cards = cardsShown().map(card);
     if (data.broadcast) {
       let first = 0;
@@ -205,7 +205,7 @@ export function theirSets({ host, sprite, go }) {
       out.push(el('div', { className: 'set-part' },
         el('h4', {}, span('', `${c.readings.filter((r) => !r.aside).length} of ${plural(c.counted, 'reading')} narrowed it`), c.readings.length ? span('', 'sets that fit') : null),
         ...c.readings.map((r) => {
-          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `G${r.game} ` : ''}T${r.turn}`),
+          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `G${r.gameName} ` : ''}T${r.turn}`),
             el('span', { className: 'reading-text' }, r.text, el('small', {}, r.kind, r.unsure ? span('pill warning', r.aside ? 'HP unsure, not counted' : 'HP reading unsure') : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: `of ${r.total}` })));
           if (!r.game || r.game === about.game) b.dataset.step = r.step;

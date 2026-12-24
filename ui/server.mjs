@@ -318,7 +318,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const events = together.flatMap((i) => eventsOf(games[i])), teamPaste = sessions.team(id);
     // Reading both sides of a broadcast takes seconds when no team sheet was shown, and its games share the answer.
     const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste]);
-    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { numbers: together.map((i) => i + 1) }) };
+    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { numbers: together.map((i) => i + 1), names: together.map((i) => games[i].match?.game ?? i + 1) }) };
     const { view } = reviewed;
     const cards = view.sides?.flatMap((s) => s.cards) ?? view.cards;
     for (const card of cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;

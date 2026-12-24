@@ -21,6 +21,7 @@ import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { POKECAL_DIR } from './pokecal.mjs';
 import { jointListed, jointSearch } from './joint-sets.mjs';
+import { isBroadcast } from './ui/replay-model.mjs';
 import { searchSpreads, SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
 const CONSUMABLE = /berry|herb|seed|sash|gem|booster|balloon/i;
@@ -39,7 +40,9 @@ const STATUS = { brn: 'burn', par: 'paralysis', psn: 'poison', tox: 'toxic', slp
 // Moves that end a screen on the other side, or the terrain; and those whose power goes by the user's own HP.
 const BREAKS_SCREENS = new Set(['brickbreak', 'psychicfangs', 'ragingbull', 'defog']);
 const ENDS_TERRAIN = new Set(['icespinner', 'steelroller', 'defog']);
+const NEVER_IDLE = new Set(['focussash', 'focusband', 'choicescarf', 'ironball', 'machobrace', 'quickpowder']);
 const POWER_BY_HP = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
+const POWER_BY_SPEED = new Set(['electroball', 'gyroball']); // in steps, or up to a limit
 const FRISKED = /frisk|察覺/i; // a berry another Pokémon's Frisk shows is still held
 const NO_STAGES = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 const MIN_ITEM_PERCENT = 2;
@@ -245,9 +248,6 @@ function ownState(ctx, species, { paste, observedMaxHp, item, ability = null, na
 
 const key = (side, slot) => `${side}.${slot}`;
 
-// A broadcast shows both sides as percentages and neither player's stat points: no side is "yours".
-const isBroadcast = (match) => /^broadcast/.test(match?.profile ?? '');
-
 export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   // A nickname the reader could not place is still text in the log: the paste says whose it is.
   const nicknames = teamNicknames(ctx, teamPaste);
@@ -255,7 +255,8 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const matches = events.filter((e) => e.type === 'match');
   // Games of one match read together (sameMatch) hold one match line each; what one of them lacks another may have.
   const match = matches.length < 2 ? matches[0] ?? {} : { ...matches[0], ...Object.fromEntries(['yourTeam', 'oppSheet'].map((k) => [k, matches.map((m) => m[k]).find(Boolean) ?? ''])), players: Object.fromEntries(['you', 'opp'].map((k) => [k, matches.map((m) => m.players?.[k]).find(Boolean) ?? null])) };
-  const joint = isBroadcast(match);
+  // A broadcast shows neither player's stat points: no side is "yours".
+  const joint = isBroadcast(match, events);
   const pasteSets = parseTeamPaste(ctx, teamPaste);
   // Your team as the game's own team sheet showed it (parse.mjs, own-team.mjs): sets with their stat points are as
   // exact as --team, which still wins.
@@ -395,7 +396,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   };
   const ref = (side, species) => `${side}:${baseId(species)}`;
   // Everything a move meets: what changes during its turn, also by the move itself, must not reach back to it.
-  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemUnknown: new Set(itemUnknown) });
+  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemMoved: new Set(itemMoved) });
   const stateFor = (board, side, species, base) => {
     const id = ref(side, species);
     const gone = board.consumed.has(id);
@@ -439,8 +440,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   const picked = new Map(); // "side:id" of a Pokémon on the field -> the move it picked since it came in
   const readings = new Map(); // check -> how to test it against any stat points (spread-search.mjs)
   const itemUnknown = new Set(); // "side:id" of each Pokémon whose item may not be the one it came with
+  const itemMoved = new Set(); // the same, without those whose item was only aimed at: a hit that was blocked, a Mega Stone
   let itemsTaken = []; // the same, of the last move's targets: they had their item when it hit them
+  const aimed = new Set(); // "side:id" of each Pokémon a move that takes items was used on this turn, with no hit read
   let called = new Set(); // "side:id" of each Pokémon that used a move this turn which uses another one
+  const landed = new Set(); // "side:id" of each Pokémon the last move hit
   const fainted = new Set(); // "side:id" of each Pokémon that fainted this game
   let replayed = false; // a broadcast shows earlier moves again: what is read until the next choose screen is not this turn's
   let enduring = new Set(); // "side:id" of each Pokémon that used Endure this turn
@@ -450,12 +454,18 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (e.type === 'match' && index > events.indexOf(matches[0])) {
       // The next game of the same match: the sets are the same, everything else starts over.
       game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
-      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, helped, enduring, called, fainted]) x.clear();
+      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted]) x.clear();
       replayed = false;
       continue;
     }
     if (['turn', 'switch', 'move'].includes(e.type)) {
-      for (const id of itemsTaken) itemUnknown.add(id);
+      for (const id of itemsTaken) {
+        itemUnknown.add(id);
+        if (megaOf.has(id)) continue;
+        // A status move (Trick) leaves no line to tell whether it worked. A hit without one was blocked, or not read.
+        if (landed.has(id) || lastMove?.moveEntry?.category === 'Status') itemMoved.add(id); else aimed.add(id);
+      }
+      landed.clear();
       itemsTaken = [];
     }
     if (e.type === 'turn') {
@@ -476,12 +486,15 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         for (const [slot, a] of Object.entries(e.active?.[side] ?? {})) {
           active.set(key(side, slot), a.species);
           const share = a.hp?.pct ?? (a.hp?.max ? a.hp.cur / a.hp.max * 100 : null);
+          // It has less HP than was read last, so the hit may have landed.
+          if (aimed.has(ref(side, a.species)) && !(share >= (hpShare.get(ref(side, a.species)) ?? 101))) itemMoved.add(ref(side, a.species));
           if (share != null) hpShare.set(ref(side, a.species), share);
           if (STATUS[a.status]) statuses.set(ref(side, a.species), STATUS[a.status]); else statuses.delete(ref(side, a.species));
           if (coming.get(ref(side, a.species)) === STATUS[a.status]) coming.delete(ref(side, a.species));
           fainted.delete(ref(side, a.species));
         }
       }
+      aimed.clear();
       const there = [...active].map(([slot, species]) => ref(slot.split('.')[0], species));
       for (const id of picked.keys()) if (!there.includes(id)) picked.delete(id);
       continue;
@@ -547,6 +560,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     }
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
+      if (e.effect !== 'immune') landed.add(ref(e.side, e.species));
       checkHit(lastMove, e);
       setHp(e);
       continue;
@@ -564,7 +578,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   function changesField(m, move) {
     const holds = (test) => !nextField || test(nextField);
     const other = m.side === 'you' ? 'opp' : 'you';
-    if (BREAKS_SCREENS.has(move.id)) field = { ...field, screens: { ...field.screens, [other]: nextField?.screens?.[other] ?? [] } };
+    if (BREAKS_SCREENS.has(move.id)) field = { ...field, screens: { ...field.screens, [other]: (field.screens?.[other] ?? []).filter((x) => nextField?.screens?.[other]?.includes(x)) } };
     if (ENDS_TERRAIN.has(move.id) && nextField?.terrain !== field.terrain) field = { ...field, terrain: '' };
     if (MOVE_FIELD[move.id]) field = { ...field, ...MOVE_FIELD[move.id] };
     if (move.id === 'tailwind' && holds((f) => f.tailwind?.[m.side])) field = { ...field, tailwind: { ...field.tailwind, [m.side]: true } };
@@ -575,13 +589,25 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
 
 
   // Why a reading of this Pokémon can't be worked out at this move, or '': something about it changed that turn and the
-  // log does not say when, or what it holds now. stat: 'spe', or the kind of hit it deals.
+  // log does not say when, or what it holds now. stat: 'spe' for its Speed.
   function unsettled(m, side, species, stat) {
     const id = ref(side, species);
-    if (m.board.itemUnknown.has(id) && !m.board.consumed.has(id)) return 'its item may have changed hands';
+    if (m.board.itemMoved.has(id) && !m.board.consumed.has(id)) return 'its item may have changed hands';
     if (stat === 'spe' && coming.get(id) === 'paralysis') return 'it was paralyzed some time this turn';
-    if (stat === 'Physical' && coming.get(id) === 'burn') return 'it was burned some time this turn';
     return '';
+  }
+
+  // A status the next choose screen shows on either side, taken some time this turn, that would change this hit.
+  function statusOpen(m, hp) {
+    const [a, b] = [ref(m.side, m.species), ref(hp.side, hp.species)].map((id) => coming.get(id));
+    if (!a && !b) return '';
+    const as = (side, species, status) => {
+      const entry = formInGame(ctx, entryOf(ctx, species)), shown = abilityOn(side, species);
+      return { ...sideState(ctx, entry.name, shown ? { ability: shown } : {}), status: status ?? m.board.statuses.get(ref(side, species)) ?? '' };
+    };
+    const size = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: fieldFor(m.board, m, hp), critical: false, moveOptions: {} }); return `${r.minDamage}/${r.maxDamage}`; };
+    if (!entryOf(ctx, m.species) || !entryOf(ctx, hp.species)) return '';
+    return size(as(m.side, m.species), as(hp.side, hp.species)) === size(as(m.side, m.species, a), as(hp.side, hp.species, b)) ? '' : 'a status that changes it was taken some time this turn';
   }
 
   // Priority that depends on the field or an ability is not knowable from the log alone, so
@@ -606,7 +632,10 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (move.id === 'revivalblessing') for (const id of fainted) if (id.startsWith(`${m.side}:`)) fainted.delete(id);
     if (move.id === 'endure') enduring.add(`${m.side}:${baseId(m.species)}`);
     if (m.side === 'opp' || joint) checkPick(m, move);
-    if (CHANGES_OWN_ITEM.has(move.id)) itemUnknown.add(`${m.side}:${baseId(m.species)}`);
+    if (CHANGES_OWN_ITEM.has(move.id)) {
+      itemUnknown.add(ref(m.side, m.species));
+      if (!megaOf.has(ref(m.side, m.species))) itemMoved.add(ref(m.side, m.species));
+    }
     if (CHANGES_TARGET_ITEM.has(move.id)) {
       // A target that was not read could be anyone else, the partner too; Corrosive Gas reaches everyone else.
       const others = [...active.keys()].filter((ref) => ref !== key(m.side, m.slot));
@@ -692,7 +721,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     }
     // Knock Off takes the item it hits: from here on the target holds none.
     if (m.moveEntry.id === 'knockoff' && hp.from > hp.to && hp.to > 0 && !megaOf.has(ref(hp.side, hp.species))) consumed.add(ref(hp.side, hp.species));
-    const why = unsettled(m, m.side, m.species, m.moveEntry.category) || unsettled(m, hp.side, hp.species, '')
+    const why = unsettled(m, m.side, m.species) || unsettled(m, hp.side, hp.species) || statusOpen(m, hp)
       || (POWER_BY_HP.has(m.moveEntry.id) && m.board.hp.get(ref(m.side, m.species)) === null ? 'its own HP was not read' : '');
     if (why) {
       addNote(`${m.side === 'opp' ? '' : 'your '}${m.species}'s ${m.move} on ${hp.side === 'you' ? 'your ' : ''}${hp.species}: not checked, ${why}`);
@@ -728,7 +757,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const o = ownFor(m.species);
       if (!t || !o) return;
       const attacker = stateFor(board, 'you', m.species, o.state);
-      if (board.hp.has(ref('you', m.species))) attacker.currentHpFraction = Math.max(board.hp.get(ref('you', m.species)), 1) / 100;
+      if (board.hp.get(ref('you', m.species)) != null) attacker.currentHpFraction = Math.max(board.hp.get(ref('you', m.species)), 1) / 100;
       const from = hp.from;
       const observed = from - hp.to;
       const ko = hp.to === 0;
@@ -796,23 +825,24 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const [x0, y0] = [nowA(a.candidates[0].state), nowB(b.candidates[0].state)];
     const at = (state, sp) => ({ ...state, sp: { ...Object.fromEntries(STAT_KEYS.map((k) => [k, 0])), ...sp } });
     const base = size(at(x0), at(y0));
-    const moves = (test) => STAT_KEYS.filter((k) => test({ [k]: SP_MAX }) !== base);
+    const moves = (test) => STAT_KEYS.filter((k) => test({ [k]: SP_MAX }) !== base || (k === 'spe' && POWER_BY_SPEED.has(m.moveEntry.id)));
     const deals = moves((sp) => size(at(x0, sp), at(y0))), takes = ['hp', ...moves((sp) => size(at(x0), at(y0, sp))).filter((k) => k !== 'hp')];
     // An item that does nothing to the hardest hit there can be, from the most to the least trained, does nothing to any:
-    // items multiply a hit or, like a Focus Sash, stop one that would knock out. Those count as no item.
+    // items multiply a hit. Those count as no item. The ones that work only at some sizes or Speeds are kept apart.
     const hard = { ...at(x0, Object.fromEntries(deals.map((k) => [k, SP_MAX]))), nature: deals.includes('spa') ? 'Modest' : deals.includes('def') ? 'Impish' : 'Adamant' };
     const soft = { ...at(y0), nature: takes.includes('spd') ? 'Naughty' : 'Lonely' };
-    const does = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: true, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}/${survivalEndureSource(r)}` : ''; };
+    const does = (x, y) => { const r = calculateDamage({ attacker: x.pokemon, defender: y.pokemon, move: m.moveEntry, attackerState: x, defenderState: y, field: f, critical: true, moveOptions }); return r.supported ? `${r.minDamage}/${r.maxDamage}` : ''; };
     const idle = new Map();
     const itemId = (s, end) => {
-      const id = `${end},${s.item?.id ?? ''}`;
+      const own = s.item?.id ?? '', id = `${end},${own}`;
+      if (NEVER_IDLE.has(own)) return own;
       if (!idle.has(id)) idle.set(id, end ? does(hard, { ...soft, item: s.item }) === does(hard, { ...soft, item: null }) : does({ ...hard, item: s.item }, soft) === does({ ...hard, item: null }, soft));
-      return idle.get(id) ? '' : s.item?.id ?? '';
+      return idle.get(id) ? '' : own;
     };
     given.cache = new Map();
     given.keyOf = (x, y) => [[x, deals], [y, takes]].map(([s, stats], end) => `${itemId(s, end)},${s.ability?.id ?? ''},${stats.map((k) => calculateStat({ base: s.pokemon.baseStats[k], stat: k, sp: s.sp[k] ?? 0, nature: s.nature })).join(',')}`).join('|');
     addLink(a, b, {
-      deals, takes, itemA: (state) => itemId(nowA(state), 0), itemB: (state) => itemId(nowB(state), 1), kind: 'hit', unsure: Boolean(unsure),
+      deals, takes, listedOnly: POWER_BY_SPEED.has(m.moveEntry.id), itemA: (state) => itemId(nowA(state), 0), itemB: (state) => itemId(nowB(state), 1), kind: 'hit', unsure: Boolean(unsure),
       forA: (state) => { const defender = nowB(state); return hitReading({ ...given, as: nowA, sides: (s) => ({ attacker: nowA(s), defender }) }); },
       forB: (state) => { const attacker = nowA(state); return hitReading({ ...given, as: nowB, sides: (s) => ({ attacker, defender: nowB(s) }) }); },
     }, { kind: 'hit', unsure: Boolean(unsure), said: { by: a, to: b, move: m.move, amount: observed, from: hp.from, left: hp.to, ko, crit: Boolean(hp.crit) } });
@@ -858,6 +888,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       return inRange(range(r, hp));
     };
     return {
+      listedOnly: POWER_BY_SPEED.has(move.id),
       as,
       fit(state) {
         const first = calc(state, Boolean(wasCrit));
@@ -1152,7 +1183,7 @@ export function sameMatch(ctx, games, index) {
       if (e.type === 'turn') for (const side of ['you', 'opp']) for (const x of Object.values(e.active?.[side] ?? {})) add(side, x?.species);
       else if (used[e.side]) for (const name of [e.species, e.in, e.out]) add(e.side, name);
     }
-    return { match, used };
+    return { match, used, broadcast: isBroadcast(match, g) };
   });
   const joins = (all, next) => {
     let evidence = false;
@@ -1169,10 +1200,10 @@ export function sameMatch(ctx, games, index) {
     return evidence;
   };
   let [from, to] = [index, index];
-  if (!isBroadcast(info[index]?.match)) return [index];
+  if (!info[index]?.broadcast) return [index];
   const now = () => info.slice(from, to + 1);
-  while (from > 0 && isBroadcast(info[from - 1].match) && joins(now(), info[from - 1])) from--;
-  while (to < info.length - 1 && isBroadcast(info[to + 1].match) && joins(now(), info[to + 1])) to++;
+  while (from > 0 && info[from - 1].broadcast && joins(now(), info[from - 1])) from--;
+  while (to < info.length - 1 && info[to + 1].broadcast && joins(now(), info[to + 1])) to++;
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 

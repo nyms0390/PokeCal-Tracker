@@ -94,12 +94,12 @@ function card(v, shown, stepOf) {
 // A broadcast (review.joint): { broadcast: true, games, sides: [{ side, name, cards }], notes }, the far side first, as on the field; name
 // is the player's, null when it was not read. games: the numbers of the games read together, null for one alone; a
 // reading then carries the `game` it was made in and the step there.
-function broadcastView(ctx, review, events, numbers) {
+function broadcastView(ctx, review, events, numbers, names) {
   const starts = events.flatMap((e, i) => (e.type === 'match' ? [i + 1] : []));
-  const stepOf = (c) => ({ game: numbers?.[c.game] ?? null, step: c.at - (starts[c.game] ?? 0) });
+  const stepOf = (c) => ({ game: numbers?.[c.game] ?? null, gameName: names?.[c.game] ?? null, step: c.at - (starts[c.game] ?? 0) });
   const rank = { narrowed: 0, open: 1, unread: 2, known: 3 };
   return {
-    broadcast: true, games: numbers?.length > 1 ? numbers : null, missing: [], notes: [],
+    broadcast: true, games: numbers?.length > 1 ? numbers : null, gameNames: names, missing: [], notes: [],
     sides: ['opp', 'you'].map((side) => {
       const all = opponents(ctx, events, side);
       const mine = review.verdicts.filter((v) => v.side === side);
@@ -113,9 +113,9 @@ function broadcastView(ctx, review, events, numbers) {
 
 const unread = (o) => ({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
 
-// numbers: for a broadcast's games read together, each one's number on the Battle page.
-export function reviewView(ctx, review, events, { numbers = null } = {}) {
-  if (review.joint) return broadcastView(ctx, review, events, numbers);
+// For a broadcast's games read together: numbers, each one's place in the log from 1, and names, its number as shown.
+export function reviewView(ctx, review, events, { numbers = null, names = numbers } = {}) {
+  if (review.joint) return broadcastView(ctx, review, events, numbers, names);
   const offset = events[0]?.type === 'match' ? 1 : 0;
   const all = opponents(ctx, events);
   const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, (c) => ({ step: c.at - offset })));

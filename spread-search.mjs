@@ -15,12 +15,13 @@ const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
 // numbers, or null when the engine cannot say; `judge` says whether those explain the reading. hpMatters: the Pokémon's
 // own HP changes more than the share a hit takes (a Focus Sash), so it is measured at every HP.
 // as(state): the state in the form the Pokémon had at that reading (before a Mega Evolution), whose stats count there.
+// listedOnly: the reading goes by its stats in steps, which moving one stat at a time does not show; it is not used here.
 // items: [{ name, state }] the candidate items with the Pokémon's state holding each.
 // natures: [{ name, weight }] by ladder use. When none of them can fit, every nature is tried,
 //   unless `fixed` (a team sheet shows the nature).
 // Answers { natures: [{ name, share, stats: { hp: [low, high], ... } }], items: [name], crit, skipped }:
 //   share: the nature's ladder use among those that still fit (null when none of those listed fits);
-//   crit: only a critical hit nobody read explains the readings; skipped: readings no single pair of stats decides.
+//   crit: only a critical hit nobody read explains the readings; skipped: readings not used, as no single pair of stats decides them.
 export function searchSpreads({ items, natures, readings, fixed = false }) {
   const solved = readings.map((r) => solver(r, items)).filter(Boolean);
   const skipped = readings.length - solved.length;
@@ -84,6 +85,7 @@ function join(solved, state, item, allowCrit, stats) {
 // One reading as a question about the stats it depends on (found by moving each stat from 0 to 32), or null when it
 // hangs on more than HP and one other stat. The damage itself is worked out once per final stat value.
 function solver(reading, items) {
+  if (reading.listedOnly) return null;
   const depends = new Set();
   let hpMovesDamage = false;
   for (const { state } of items) {

@@ -170,6 +170,7 @@ const anyRange = () => Object.fromEntries(STAT_KEYS.map((k) => [k, [0, SP_MAX]])
 // it holds when some set in those ranges explains it. The other's sets that could matter are, for each item, the two that
 // make the measure smallest and largest: everything between them is taken as possible, so nothing possible is ruled out.
 function readingFor(link, side, self, other, box) {
+  if (link.listedOnly) return { listedOnly: true };
   const against = side === 'a' ? link.forA : link.forB;
   const probe = self.items[0].state;
   const groups = [];

@@ -185,3 +185,52 @@ test('two Pokémon with unread names, or a move repeated by Instruct, are no rep
   assert.equal(count(move('you', 'Sneasler', 'Dire Claw'), move('opp', 'Milotic', 'Instruct', ['you.left']), move('you', 'Sneasler', 'Dire Claw')), 1);
   assert.equal(count(move('you', 'Sneasler', 'Dire Claw'), move('you', 'Sneasler', 'Dire Claw')), 0);
 });
+
+test('an item a move only aimed at is still held: the hit was blocked, or its target holds a Mega Stone', () => {
+  const next = (before, pct = 100) => hits(reviewLog(ctx, [match(), turn(1, [['Sneasler'], ['Incineroar']], [['Milotic']]), ...before,
+    turn(2, [['Sneasler'], ['Incineroar']], [['Milotic', pct]]), move('you', 'Incineroar', 'Flare Blitz', ['opp.left'], 'right'), hp('opp', 'Milotic', pct, pct - 20)])).length;
+  const knockOff = move('you', 'Incineroar', 'Knock Off', ['opp.left'], 'right');
+  assert.equal(next([move('opp', 'Milotic', 'Protect'), knockOff]), 1);
+  assert.equal(next([knockOff], 60), 0); // the hit was not read, the lost HP was
+  assert.equal(next([move('you', 'Sneasler', 'Trick', ['opp.left'])]), 0);
+  const mega = reviewLog(ctx, [match(), turn(1, [['Incineroar']], [['Charizard-Mega-Y']]), move('you', 'Incineroar', 'Knock Off', ['opp.left']), hp('opp', 'Charizard-Mega-Y', 100, 60),
+    turn(2, [['Incineroar']], [['Charizard-Mega-Y', 60]]), move('opp', 'Charizard-Mega-Y', 'Heat Wave', ['you.left']), hp('you', 'Incineroar', 100, 80)]);
+  assert.equal(of(mega, 'opp', 'Charizard').checks.filter((c) => c.kind === 'hit').length, 2);
+});
+
+test('a Focus Sash that held is not taken for an item that does nothing', () => {
+  const review = reviewLog(ctx, [match({ yourTeam: sheet('Sneasler', 'White Herb', 'Unburden', 'Adamant') }), turn(1, [['Sneasler']], [['Whimsicott']]), move('you', 'Sneasler', 'Gunk Shot', ['opp.left']), hp('opp', 'Whimsicott', 100, 1)]);
+  const { fitting, total } = of(review, 'opp', 'Whimsicott');
+  assert.ok(fitting.length > 0 && fitting.length < total);
+  assert.deepEqual([...new Set(fitting.map((c) => c.item))], ['Focus Sash']);
+});
+
+test('a screen put up later in the turn does not halve a hit made before it', () => {
+  const later = [move('opp', 'Whimsicott', 'Reflect', [], 'right')];
+  const log = (before) => [match(), turn(1, [['Sneasler'], ['Incineroar']], [['Milotic'], ['Whimsicott']]), ...before,
+    move('you', 'Incineroar', 'Flare Blitz', ['opp.left'], 'right'), hp('opp', 'Milotic', 100, 80), ...later, turn(2, [['Sneasler'], ['Incineroar']], [['Milotic', 80], ['Whimsicott']], { screens: { opp: ['Reflect'] } })];
+  const fits = (before) => of(reviewLog(ctx, log(before)), 'opp', 'Milotic').fitting.map((c) => [c.id, c.share.toFixed(6)]);
+  assert.deepEqual(fits([move('you', 'Sneasler', 'Brick Break', ['opp.right'])]), fits([move('you', 'Sneasler', 'Dire Claw', ['opp.right'])]));
+});
+
+test('a status taken some time in the turn leaves out only the hits it would change', () => {
+  const hex = (name, target, attacker) => {
+    const after = turn(2, [['Gengar']], [['Milotic', 70]]);
+    after.active.opp.left.status = target; after.active.you.left.status = attacker;
+    return of(reviewLog(ctx, [match(), turn(1, [['Gengar']], [['Milotic']]), move('you', 'Gengar', name, ['opp.left']), hp('opp', 'Milotic', 100, 70), after]), 'opp', 'Milotic')?.checks.filter((c) => c.kind === 'hit').length ?? 0;
+  };
+  assert.deepEqual([hex('Hex'), hex('Hex', 'brn'), hex('Shadow Ball', 'brn'), hex('Shadow Ball', null, 'brn')], [1, 0, 1, 1]);
+});
+
+test('a whole game saved without its profile is still seen as a broadcast', () => {
+  const log = [event({ type: 'match', players: {}, yourTeam: '' }), turn(1, [['Incineroar']], [['Milotic']]), move('you', 'Incineroar', 'Flare Blitz', ['opp.left']), hp('opp', 'Milotic', 100, 80)];
+  assert.deepEqual(reviewLog(ctx, log).verdicts.map((v) => v.side).sort(), ['opp', 'you']);
+});
+
+test("Electro Ball is weighed with both sides' Speed, and narrows no range: its power goes by them in steps", () => {
+  const review = reviewLog(ctx, [match(), turn(1, [['Rotom-Wash']], [['Whimsicott']]), move('you', 'Rotom-Wash', 'Electro Ball', ['opp.left']), hp('opp', 'Whimsicott', 100, 70)]);
+  // Only the faster ones among the listed Rotom do this much, and those holding a Choice Scarf are.
+  const rotom = of(review, 'you', 'Rotom-Wash');
+  assert.ok(rotom.fitting.some((c) => c.spread === 'Calm:31/0/0/0/23/12' && c.item === 'Choice Scarf'));
+  for (const v of review.verdicts) assert.deepEqual([v.search.skipped, v.search.natures[0].stats.spe], [1, [0, 32]]);
+});

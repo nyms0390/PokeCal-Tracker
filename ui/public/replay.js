@@ -1,5 +1,5 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
-import { buildReplay, splitGames } from './replay-model.mjs';
+import { buildReplay, isBroadcast, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';
@@ -354,10 +354,10 @@ function selectGame(index) {
 }
 
 // A broadcast has no side of yours: its sides go by their players' names, or by where they stand.
-const broadcast = () => /^broadcast/.test(games[gameIndex]?.match?.profile ?? '');
+const broadcast = () => Boolean(games[gameIndex]) && isBroadcast(games[gameIndex].match, games[gameIndex].events);
 function sideNames() {
   if (!broadcast()) return { you: 'Your side', opp: 'Their side' };
-  const { you, opp } = games[gameIndex].match.players ?? {};
+  const { you, opp } = games[gameIndex].match?.players ?? {};
   return { you: you ?? 'Near side', opp: opp ?? 'Far side' };
 }
 function nameSides() {
