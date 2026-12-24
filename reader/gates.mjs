@@ -174,6 +174,8 @@ class PlateGate {
   }
 }
 
+const HALF_READS = 3;
+
 // The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score,
 // plates: [[slot, name rect, HP rect]] (HP plates up during a turn; read the name only where the HP box has a number) }.
 export class Sampler {
@@ -187,7 +189,7 @@ export class Sampler {
     this.thumbs = {};
     this.thumbBoxes = P.previewName && P.previewOwn ? [['preview_name', P.previewName], ['preview_own', P.previewOwn]] : [];
     this.chooseRun = 0; this.runReads = 0; this.lastPlateT = -Infinity; this.chooseSamples = 0;
-    this.previewNameSeen = false; this.selectSeen = false;
+    this.previewNameSeen = false; this.selectSeen = false; this.halfReads = 0;
     this.mean = P.signature.mean; this.threshold = P.signature.threshold; this.minTotal = P.signature.minTotal ?? 0;
   }
 
@@ -195,6 +197,9 @@ export class Sampler {
   // button (`preview.done`, it stands in the message box), means the next team preview is to be looked for. The button
   // also stands in for the player's name, which a video's overlay can cover.
   sawMessage(lines) {
+    // "X使出了" with no move under it was read as the box filled. A short name adds too few strokes to be read again on
+    // its own, so the box is read again, a few times at most.
+    if (/使出了$/.test(lines.at(-1)?.trim() ?? '')) { if (this.halfReads++ < HALF_READS) this.msgGate.last = null; } else this.halfReads = 0;
     if (!this.thumbBoxes.length) return;
     const select = !!this.P.previewDone && lines.some((l) => this.P.previewDone.test(l.trim()));
     if ((select && !this.selectSeen) || endsGame(lines)) { this.chooseSamples = 0; this.thumbs = {}; this.previewNameSeen = false; }

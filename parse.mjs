@@ -109,6 +109,8 @@ const NAME_MAX = 12;
 const GENERIC_PLAYER = /^(?:訓練家|對手|寶可夢訓練家|Trainer|Opponent)$/;
 // Catalog move data (target type, category) by English name.
 const MOVE_DATA = new Map(lex.moves.entries.map((m) => [m.name, m]));
+// The moves besides Protect whose user "擺出了防守的架勢".
+const STANCES = ['detect', 'kingsshield', 'spikyshield', 'banefulbunker', 'silktrap', 'burningbulwark', 'obstruct'];
 const SINGLE_TARGET = new Set(['normal', 'any', 'adjacentFoe', 'randomNormal', 'adjacentAlly', 'adjacentAllyOrSelf', 'scripted']);
 const SPREAD_TARGET = new Set(['allAdjacent', 'allAdjacentFoes']);
 const NO_TARGET = new Set(['self', 'allySide', 'foeSide', 'all', 'allyTeam']);
@@ -532,6 +534,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return form ? form.replace(/^.*-Mega-?/, ' ') : null;
   };
   const curName = (side, sp) => megaOf[`${side}:${sp}`] ?? sp;
+  // The name at `t`, for what is written once the whole game is known: a Pokémon is its Mega only from its Mega Evolution on.
+  const megaSince = {}; // "side:species" -> when it Mega Evolved
+  const nameAt = (side, sp, t) => (t >= (megaSince[`${side}:${sp}`] ?? -Infinity) ? curName(side, sp) : sp);
   let terrain = null;
   // Trick Room lasts five turns counting the one it was set in: the last turn it covers.
   let trickRoomUntil = null;
@@ -601,13 +606,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const sp = species(side, name);
     return { side, name, sp, slot: sp ? slotOf(side, sp.name) : null, label: sp ? curName(side, sp.name) : name, key: sp ? `${side}:${sp.name}` : null };
   };
-  const revealItem = (base, m, raw) => {
+  const revealItem = (base, m, raw, sure = null) => {
     const im = raw ? match(lex.items, raw) : null;
     if (!m.sp || !im) return null;
     const key = `${m.side}:${m.sp.name}:${im.name}`;
     if (!seenItemReveal.has(key)) {
       seenItemReveal.add(key);
-      emit({ ...base, type: 'reveal', conf: conf(m.sp, im), side: m.side, species: m.sp.name, item: im.name });
+      emit({ ...base, type: 'reveal', conf: sure ?? conf(m.sp, im), side: m.side, species: m.sp.name, item: im.name });
     }
     return im.name;
   };
@@ -671,20 +676,21 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       continue;
     }
     if (ev.kind === 'ability') {
-      const ls = lines(ev.f, 'ability');
+      const ls = lines(ev.f, ev.region);
+      const side = ev.region.endsWith('_opp') ? 'opp' : 'you'; // the opponent's stands on the other edge of the screen
       // The same banner shows items: "X使用了 / 文柚果！"
-      const user = ls.find((l) => /使用了$/.test(l.text.trim()));
+      const user = ls.find((l) => /使用了?$/.test(l.text.trim()));
       if (user) { handleItemBanner(ev, ls, user); continue; }
       const who = ls.find((l) => /的$/.test(l.text.trim()));
       const ab = ls.find((l) => l !== who && cjkCount(l.text) >= 2);
       if (!who || !ab) continue;
-      const sp = species('you', who.text.trim().replace(/的$/, ''));
+      const sp = species(side, who.text.trim().replace(/的$/, ''));
       const am = match(lex.abilities, ab.text);
       if (!sp || !am) continue;
-      const key = `you:${sp.name}:${am.name}`;
+      const key = `${side}:${sp.name}:${am.name}`;
       if (seenAbilityReveal.has(key)) continue;
       seenAbilityReveal.add(key);
-      emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side: 'you', species: sp.name, ability: am.name });
+      emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side, species: sp.name, ability: am.name });
       continue;
     }
     // message
@@ -793,6 +799,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const stone = stoneOf[`${side}:${sp.name}`];
           const form = megaForm(lex, sp.name, stone?.letter ? stone.name : iconStone(side, sp.name));
           megaOf[`${side}:${sp.name}`] = form;
+          megaSince[`${side}:${sp.name}`] ??= s.t;
           emit({ ...base, type: 'mega', conf: conf(sp), side, slot: slotOf(side, sp.name), species: sp.name, form });
           break;
         }
@@ -857,6 +864,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const sp = species(side, name);
           addTarget(side, sp ? slotOf(side, sp.name) : null);
           if (sp) protectedAt.push({ side, species: sp.name, t: s.t });
+          if (tp.ability) revealAbility(base, monOf(g.who), tp.ability);
+          break;
+        }
+        case 'protect-up': {
+          // The stance follows the move's own line. Where that one was not read, the stance says it was used.
+          const m = monOf(g.who);
+          if (!m.sp || !/防守的架勢/.test(s.text) || (lastMove && lastMove.side === m.side && lastMove.species === m.label && s.t - lastMove.t < 6)) break;
+          const own = lex.allPokemon.find((p) => p.name === m.sp.name)?.moves ?? [];
+          lastMove = { ...base, type: 'move', conf: STANCES.some((id) => own.includes(id)) ? 'unsure' : 'likely', side: m.side, slot: m.slot, species: m.label, move: 'Protect', targets: [], tgt: 'self' };
+          emit(lastMove);
           break;
         }
         case 'stat': {
@@ -881,6 +898,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
             if (k && amount) st[k] = amount;
           }
           if (!Object.keys(st).length) break;
+          // Attack and Sp. Atk up two stages in one line: nothing but Weakness Policy does that. Its pop-up may be missed.
+          if (sp && Object.keys(st).length === 2 && st.atk === 2 && st.spa === 2) revealItem({ ...base, src: 'inferred' }, monOf(g.who), 'Weakness Policy', 'likely');
           // Shell Smash etc. print two lines: merge into the previous stat event for the same mon at the same moment.
           const prev = events.at(-1);
           if (prev?.type === 'stat' && prev.species === (sp ? curName(side, sp.name) : name) && s.t - prev.t < 4) {
@@ -1138,8 +1157,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const raw = ls.map((l) => l.text).join(' / ');
     const itemLine = ls.find((l) => l !== user && cjkCount(l.text) >= 2);
     if (!itemLine) return;
-    const opposing = /^對手的/.test(user.text);
-    const sp = resolve(opposing ? 'opp' : 'you', user.text.trim().replace(/^對手的/, '').replace(/使用了$/, ''), [...known.you, ...known.opp]);
+    const opposing = ev.region.endsWith('_opp') || /^對手的/.test(user.text);
+    const sp = resolve(opposing ? 'opp' : 'you', user.text.trim().replace(/^對手的/, '').replace(/使用了?$/, ''), [...known.you, ...known.opp]);
     const im = match(lex.items, itemLine.text.replace(/[！!。\s]/g, ''));
     if (!sp || !im) return;
     const side = opposing || (!known.you.includes(sp.name) && known.opp.includes(sp.name)) ? 'opp' : 'you';
@@ -1543,7 +1562,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         if (protectedAt.some((p) => p.side === m.side && p.species === m.species && p.t > mv.t && p.t < tNext)) continue;
         if (inTurn.some((e) => e.type === 'hp' && isMe(e) && e.cause === 'move' && e.t >= mv.t && e.t < tNext)) continue;
         const hit = { type: 'hp', t: +(mv.t + 0.01).toFixed(2), src: 'inferred', conf: 'unsure', raw: `no result line after ${mv.move}`, side: m.side, slot: m.slot,
-          species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: 'move' };
+          species: nameAt(m.side, m.species, mv.t), from: null, to: null, unit: unitOf(m.side), cause: 'move' };
         emit(hit);
         inTurn.push(hit);
         addTarget(m.side, m.slot, mv);
@@ -1557,7 +1576,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const drop = (m) => (settled[`${m.side}:${m.species}`] ?? []).filter((s) => s.path[0] > s.v && s.t0 >= mv.t && s.t0 <= crit.t).at(-1)?.t0 ?? null;
       const m = mv && mons.filter((x) => x.side !== mv.side && x.slot && x.t0 <= crit.t && drop(x) != null).sort((x, y) => drop(y) - drop(x))[0];
       if (!m) continue;
-      Object.assign(crit, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
+      Object.assign(crit, { side: m.side, slot: m.slot, species: nameAt(m.side, m.species, crit.t), unit: unitOf(m.side), conf: 'likely' });
       addTarget(m.side, m.slot, mv);
       const next = turnMoves.find((e) => e.t > crit.t)?.t ?? tEnd;
       const ko = inTurn.find((e) => e.type === 'hp' && e.cause === 'move' && !e.effect && e.to === 0 && e.t > crit.t && e.t < next && e.side === m.side && base0(e.species) === m.species);
@@ -1598,7 +1617,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const orphan = after.find((e) => e.type === 'hp' && e.crit && !e.side);
       const ownSide = orphan && Object.keys(settled).length && orphan.attacker?.startsWith(`${m.side}.`);
       if (orphan && !ownSide && seen != null && m.start != null && seen < m.start && !mine.some((e) => e.cause === 'move')) {
-        Object.assign(orphan, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
+        Object.assign(orphan, { side: m.side, slot: m.slot, species: nameAt(m.side, m.species, orphan.t), unit: unitOf(m.side), conf: 'likely' });
         const mv = inTurn.find((e) => e.type === 'move' && `${e.side}.${e.slot}` === orphan.attacker);
         if (mv && !mv.targets.includes(`${m.side}.${m.slot}`)) mv.targets.push(`${m.side}.${m.slot}`);
         mine = [orphan, ...mine].sort((x, y) => x.t - y.t);
@@ -1625,11 +1644,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         const me = `${m.side}.${m.slot}`;
         const by = hurt && mv && s.t - mv.t <= 8 && mv.side !== m.side && mv.slot && !mv.targets.some((x) => x !== me)
           && SINGLE_TARGET.has(mv.tgt) && MOVE_DATA.get(mv.move)?.category !== 'Status' ? mv : null;
+        // Its own move gives HP back: Roost, or half the damage of a draining attack.
+        const healed = !hurt && s.up && mv && s.t - mv.t <= 12 && `${mv.side}.${mv.slot}` === me && MOVE_DATA.get(mv.move)?.flags?.heal ? mv : null;
         if (by) addTarget(m.side, m.slot, by);
         // Its place in the turn: before the events whose change came later, or that were printed later.
         const at = mine.findIndex((e) => (pairs.has(e) ? steps.indexOf(pairs.get(e)) > j : e.t > s.t));
-        const hit = { type: 'hp', t: at < 0 ? s.t : Math.min(s.t, +(mine[at].t - 0.01).toFixed(2)), src: by ? 'inferred' : 'ocr', conf: 'likely', raw: by ? `HP plate after ${by.move}` : 'HP plate',
-          side: m.side, slot: m.slot, species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
+        const hit = { type: 'hp', t: at < 0 ? s.t : Math.min(s.t, +(mine[at].t - 0.01).toFixed(2)), src: by ? 'inferred' : 'ocr', conf: 'likely', raw: by || healed ? `HP plate after ${(by ?? healed).move}` : 'HP plate',
+          side: m.side, slot: m.slot, species: nameAt(m.side, m.species, s.t), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : healed ? 'heal' : 'unknown' };
         emit(hit);
         mine.splice(at < 0 ? mine.length : at, 0, hit);
         if (s.to != null) read.set(hit, s.to);
@@ -1643,7 +1664,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           if (by) addTarget(m.side, m.slot, by);
           emit({ type: 'hp', t: by ? +(by.t + 0.01).toFixed(2) : tEnd === Infinity ? lastT : tEnd - 0.01, src: by ? 'inferred' : 'ocr', conf: by ? 'likely' : 'unsure',
             raw: by ? `choose-screen diff after ${by.move}` : 'choose-screen diff', side: m.side, slot: m.slot,
-            species: curName(m.side, m.species), from: m.start, to: end, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' });
+            species: nameAt(m.side, m.species, by?.t ?? tEnd), from: m.start, to: end, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' });
         }
         continue;
       }
@@ -1655,7 +1676,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const by = hitterFor(m, tStop);
           if (by) addTarget(m.side, m.slot, by);
           const hit = { type: 'hp', t: by ? +(by.t + 0.01).toFixed(2) : mine[0].t - 0.01, src: by ? 'inferred' : 'ocr', conf: 'unsure', raw: by ? `choose-screen diff after ${by.move}` : 'choose-screen diff', side: m.side, slot: m.slot,
-            species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
+            species: nameAt(m.side, m.species, by?.t ?? mine[0].t), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
           emit(hit);
           mine = [hit, ...mine];
         }
@@ -1678,7 +1699,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         // read, with no heal after it): the choose screen has where it stopped.
         if (last.from != null && ((Math.abs(end - v) <= 2 && Math.sign(end - v) === way) || (way < 0 && end > v && end < last.from))) last.to = end;
         else emit({ type: 'hp', t: tEnd - 0.01, src: 'ocr', conf: 'unsure', raw: 'choose-screen diff', side: m.side, slot: m.slot,
-          species: curName(m.side, m.species), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
+          species: nameAt(m.side, m.species, tEnd), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
       }
       if (end == null && mine.at(-1).to != null) lastKnown[k] = mine.at(-1).to;
       if (m.fresh && m.start != null) mine[0].conf = 'likely';
@@ -1708,13 +1729,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 // form can't learn but exactly one sibling form can (Head Smash) settles it: relabel that side's species everywhere.
 const moveId = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 // The icon settles it before that: it shows the form itself.
-const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)/;
+const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)|-F$/;
 // The form of a species that the plates' icons of one side show on two samples or more, and more often than any other
 // of its looks: among its Megas (`mega`), or among the others, where only a regional form (REGIONAL) is an answer.
 function iconForm(frames, side, species, mega) {
   const base = baseOf(species), count = new Map();
-  for (const f of frames) for (const slot of ['left', 'right']) {
-    const ic = f.icons?.[`${side}_${slot}`];
+  // The team select screen shows the opponent's six too, also the ones a plate never showed.
+  const places = [`${side}_left`, `${side}_right`, ...(side === 'opp' ? [1, 2, 3, 4, 5, 6].map((i) => `preview_opp_${i}`) : [])];
+  for (const f of frames) for (const place of places) {
+    const ic = f.icons?.[place];
     if (!ic?.species || ic.alike?.length || baseOf(ic.species) !== base) continue;
     if (/-Mega/.test(ic.species) === mega) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
   }
@@ -1730,8 +1753,8 @@ function fixForms(events, frames) {
     used.get(k).add(moveId(e.move));
   }
   const rename = new Map(); // "side|species" -> form
-  const named = new Set(events.flatMap((e) => [...(e.side ? ['species', 'in', 'out'].map((f) => e[f] && `${e.side}|${e[f]}`) : []),
-    ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean));
+  const named = new Set((events[0].oppPreview ?? []).map((n) => `opp|${n}`).concat(events.flatMap((e) => [...(e.side ? ['species', 'in', 'out'].map((f) => e[f] && `${e.side}|${e[f]}`) : []),
+    ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean)));
   for (const k of named) {
     const [side, name] = k.split('|');
     const form = byName.has(name) && !/-Mega/.test(name) ? iconForm(frames, side, name, false) : null;

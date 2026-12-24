@@ -305,3 +305,32 @@ test("your own Quick Claw may have made it move first, so that says nothing of t
   const checks = (item) => reviewLog(ctx, log, { teamPaste: `Torkoal @ ${item}\nAbility: Drought\nLevel: 50\nSPs: 32 HP\nQuiet Nature` }).verdicts.flatMap((v) => v.checks.filter((c) => c.kind === 'speed')).length;
   assert.deepEqual([checks('Charcoal'), checks('Quick Claw')], [1, 0]);
 });
+
+// The owner's iPad match of 2026-12-24: Parabolic Charge took 90% from Kingambit after Bellibolt had been hit.
+function chargeLog({ hit = true, before = [], leaves = false } = {}) {
+  const active = { you: { left: { species: 'Oranguru', hp: { cur: 88, max: 197 } }, right: { species: 'Bellibolt', hp: { cur: 58, max: 208 } } }, opp: { left: { species: 'Kingambit', hp: { pct: 90 } }, right: { species: 'Armarouge', hp: { pct: 64 } } } };
+  return [
+    event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' }),
+    event({ type: 'turn', n: 1, field: {}, active }),
+    ...(hit ? [
+      event({ type: 'move', side: 'opp', slot: 'right', species: 'Armarouge', move: 'Heat Wave', targets: ['you.right'] }),
+      event({ type: 'hp', side: 'you', slot: 'right', species: 'Bellibolt', from: 58, to: 16, unit: 'hp', cause: 'move' }),
+    ] : []),
+    ...before.map((move) => event({ type: 'move', side: 'you', slot: 'right', species: 'Bellibolt', move, targets: [] })),
+    ...(leaves ? [event({ type: 'switch', side: 'you', slot: 'right', out: 'Bellibolt', in: 'Metagross' }), event({ type: 'switch', side: 'you', slot: 'right', out: 'Metagross', in: 'Bellibolt' })] : []),
+    event({ type: 'stat', side: 'you', slot: 'right', species: 'Bellibolt', stages: { spa: 2 } }),
+    event({ type: 'move', side: 'you', slot: 'right', species: 'Bellibolt', move: 'Parabolic Charge', targets: ['opp.left', 'opp.right'] }),
+    event({ type: 'hp', side: 'opp', slot: 'left', species: 'Kingambit', from: 90, to: 0, unit: 'pct', cause: 'move' }),
+  ];
+}
+const BELLIBOLT = (ability) => `Bellibolt @ Weakness Policy\nAbility: ${ability}\nSPs: 24 HP / 27 SpA / 7 SpD / 8 Spe\nModest Nature\n- Parabolic Charge\n`;
+
+test('Charge doubles the next Electric move of a Bellibolt that was hit, once, while it stays in', () => {
+  const fitting = (log, ability = 'Electromorphosis') => reviewLog(ctx, log, { teamPaste: BELLIBOLT(ability) }).verdicts.find((v) => v.species === 'Kingambit').fitting.length;
+  assert.ok(fitting(chargeLog()) > 0);
+  assert.equal(fitting(chargeLog(), 'Static'), 0);
+  assert.equal(fitting(chargeLog({ hit: false })), 0);
+  assert.equal(fitting(chargeLog({ before: ['Eerie Impulse'] })), 0);
+  assert.equal(fitting(chargeLog({ leaves: true })), 0);
+  assert.ok(fitting(chargeLog({ hit: false, before: ['Charge'] }), 'Static') > 0);
+});

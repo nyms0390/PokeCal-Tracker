@@ -386,6 +386,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   let nextField = null; // the field the next choose screen shows: whether a Tailwind or Trick Room of this turn took hold
   let coming = new Map(); // "side:id" -> a status the next choose screen shows and this one did not: taken some time this turn
   let helped = new Set(); // "side:id" of each Pokémon given a Helping Hand this turn
+  const charged = new Set(); // "side:id" of each Pokémon whose next Electric move is doubled (Charge, Electromorphosis, Wind Power)
   let turn = 0;
   let game = 0;
   let moves = [];
@@ -399,7 +400,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
   };
   const ref = (side, species) => `${side}:${baseId(species)}`;
   // Everything a move meets: what changes during its turn, also by the move itself, must not reach back to it.
-  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), active: new Map(active), itemMoved: new Set(itemMoved) });
+  const boardNow = () => ({ field, stages: new Map(stages), consumed: new Set(consumed), statuses: new Map(statuses), hp: new Map(hpShare), helped: new Set(helped), charged: new Set(charged), active: new Map(active), itemMoved: new Set(itemMoved) });
   const stateFor = (board, side, species, base) => {
     const id = ref(side, species);
     const gone = board.consumed.has(id);
@@ -409,6 +410,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       itemConsumed: gone || undefined,
       ...(gone ? { item: null } : {}),
       status: board.statuses.get(id) ?? '',
+      charged: board.charged.has(id),
       tailwind: Boolean(board.field.tailwind?.[side]),
     };
   };
@@ -457,7 +459,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     if (e.type === 'match' && index > events.indexOf(matches[0])) {
       // The next game of the same match: the sets are the same, everything else starts over.
       game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
-      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted]) x.clear();
+      for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, charged, enduring, called, fainted]) x.clear();
       replayed = false;
       continue;
     }
@@ -507,6 +509,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         active.set(key(e.side, e.slot), e.in);
         stages.delete(`${e.side}:${baseId(e.in)}`);
         picked.delete(ref(e.side, e.in));
+        charged.delete(ref(e.side, e.in));
         comesIn(e.side, e.in);
       }
       continue;
@@ -561,8 +564,11 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       }
       checkItem(m);
       if (move) changesField(m, move);
+      if (move) charges(m, move);
       continue;
     }
+    // Whoever is hit, by its partner too. The hit comes after the Pokémon's own board was taken.
+    if (e.type === 'hp' && e.cause === 'move' && lastMove && e.effect !== 'immune' && e.to !== 0 && chargedByHit(e.side, e.species, lastMove.moveEntry)) charged.add(ref(e.side, e.species));
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
       if (e.effect !== 'immune') landed.add(ref(e.side, e.species));
@@ -571,6 +577,19 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       continue;
     }
     if (e.type === 'hp') setHp(e);
+  }
+
+  function chargedByHit(side, species, move) {
+    const own = side === 'you' ? ownFor(species) : null;
+    const ability = abilityOn(side, species) || (own?.source === 'paste' ? own.state.ability?.id : '');
+    return ability === 'electromorphosis' || (ability === 'windpower' && Boolean(move?.flags?.wind));
+  }
+
+  // Charge lasts until its Pokémon uses an Electric move, which it doubles, or leaves the field.
+  function charges(m, move) {
+    if (move.id === 'charge') charged.add(ref(m.side, m.species));
+    else if (move.type === 'Electric') charged.delete(ref(m.side, m.species));
+    if (move.id === 'tailwind') for (const [slot, species] of active) if (slot.startsWith(`${m.side}.`) && abilityOn(m.side, species) === 'windpower') charged.add(ref(m.side, species));
   }
 
   function setHp(e) {

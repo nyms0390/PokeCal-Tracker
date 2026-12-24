@@ -202,14 +202,14 @@ test('what the team paste says about a name wins over the icons', () => {
   assert.deepEqual(log.map(bare), saved('ipad-ladder-1').map(bare));
 });
 
-test('an icon of a form names the Pokémon as the game\'s text does', () => {
-  // The sprite set has Basculegion-F; the text says 幽尾玄魚 for both. The plate reads lose the name.
+test('an icon names a Pokémon whose name no plate read, and tells its form', () => {
+  // The text says 幽尾玄魚 for Basculegion and Basculegion-F; only the icon tells them apart. The plate reads lose the name.
   const want = saved('ipad-ladder-1');
   const log = parseChanged('ipad-ladder-1', (r) => {
     const icons = withIcons(r, '幽尾玄魚', icon('Basculegion-F')).icons;
     const regions = Object.fromEntries(Object.entries(r.regions).map(([k, ls]) => [k, PLATES.includes(k) ? ls.filter((l) => !l.text.includes('幽尾玄魚')) : ls]));
     return { ...r, regions, ...(icons ? { icons } : {}) };
   });
-  assert.ok(!JSON.stringify(log.map(({ raw, ...e }) => e)).includes('Basculegion-F'));
-  assert.deepEqual(log.map(({ raw, ...e }) => bare(e)), want.map(bare));
+  const female = (e) => JSON.parse(JSON.stringify(e).replaceAll('"Basculegion"', '"Basculegion-F"'));
+  assert.deepEqual(log.map(({ raw, ...e }) => bare(e)), want.map((e) => female(bare(e))));
 });

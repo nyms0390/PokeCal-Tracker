@@ -308,3 +308,15 @@ The owner: "The site should have a language switch, too. Support traditional Chi
 - Import's "Language" list is now "Game language", so it is not taken for the new one.
 - The switch changes the page in place. Loading it again would end a window being shared.
 - The server goes on writing English. The page finds the Chinese of a server sentence by the English it was made from (`TOLD` in `ui/locales/zh-tw.mjs`), so what older sessions have stored is translated too.
+
+## The first live run from an iPad (2026-12-24)
+
+The owner played two ladder matches with the iPad's window shared and found much missing or misread: "The weak policy is exposed but not confirmed. It's Indeedee-F in the first game."
+
+- **The opponent's pop-ups** (ability, item) stand on the right edge and had no box, so none was ever read. The box was measured on the recording of 2026-12-22. The place says whose it is, also when both sides have the same Pokémon. Your own box was too narrow for a five-letter name (轟擂金剛猩使用了) and is wider now.
+- **Weakness Policy** is logged as well when Attack and Sp. Atk rise by two stages in one line, which nothing else does: a pop-up can be missed. The entry is marked inferred.
+- **Icons on the iPad.** The iPad now has an icon layout like the Switch view: the opponent's six on team select, nicknames, and Indeedee, Basculegion and Meowstic as male or female. Without an icon a log still says male until a move settles it.
+- **A Pokémon is its Mega only from its Mega Evolution on.** Hits written once the game is known carried the Mega's name in the turns before, and the review judged them with the Mega's stats.
+- **Healing by its own move** (Roost, a draining attack) has the cause `heal`, not `unknown`. **Telepathy** keeps a partner out of a spread move.
+- **Protect's stance stands for Protect** when the line of the move was cut off. The reader also reads such a line again, up to three times.
+- **Charge** doubles the next Electric move in the review: after the move Charge, or a hit on Electromorphosis or Wind Power. It is worked out from the hits, so the log format stays as it is.
