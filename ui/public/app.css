@@ -265,6 +265,17 @@ button.set-head:hover strong { color: var(--accent-dark); }
 .set-item:first-child:not(.listed) { color: var(--accent-dark); font-weight: 700; font-size: 0.8rem; }
 .set-item:first-child:not(.listed) .item-icon { transform: scale(1.33); margin-bottom: 5px; opacity: 1; }
 .set-item.listed .item-icon { opacity: 0.45; filter: grayscale(1); }
+/* A broadcast lists both players: one row a Pokémon until it is opened. */
+.set-player { margin: 4px 2px 0; font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+.set-player:not(:first-child) { margin-top: 6px; }
+.brief { padding: 1px 12px; }
+.brief .set-head { min-height: 40px; }
+.brief .set-head .sprite, .brief .set-head .sprite img { width: 36px; height: 36px; margin: auto; }
+.brief .set-name { gap: 1px; }
+.brief .set-items { align-items: center; }
+.brief .set-item, .brief .set-item:first-child:not(.listed) { flex-direction: row; width: auto; margin-left: 6px; gap: 3px; }
+.brief .set-item:first-child:not(.listed) .item-icon { transform: none; margin: 0; }
+.brief .set-item:nth-child(n+3) { display: none; }
 .folded .set-head { min-height: 36px; }
 .folded .set-head .sprite, .folded .set-head .sprite img { width: 32px; height: 32px; margin: auto; }
 .folded .set-meta, .folded .set-item:nth-child(n+4) { display: none; }

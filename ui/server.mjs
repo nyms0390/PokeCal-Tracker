@@ -29,7 +29,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -328,20 +328,25 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return full(id);
   }
 
+  let reviewed = null; // the last review worked out: { asked, view }
   // What one game says of the opposing sets (ui/review-view.mjs). game: its number on the Battle page, from 1.
   async function review(id, game) {
     finished(id);
     const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
     const g = games[Number(game ?? 1) - 1];
     if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
-    const { ctx, reviewLog, reviewView, icons } = await loadReviewer();
-    const events = [g.match, ...g.events].filter(Boolean), teamPaste = sessions.team(id);
-    // A screen that reads your own team menu: what it lacks can be pasted, unlike what a broadcast's sheet leaves out.
-    const screen = g.match?.profile ?? sessions.readAs(id) ?? sessions.meta(id).source.profile;
-    const ownSheet = profiles().some((p) => p.name === screen && p.teamScreen);
-    const view = reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { ownSheet });
-    for (const card of view.cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
-    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(view.cards.map((c) => c.species)) };
+    const { ctx, reviewLog, reviewView, sameMatch, icons } = await loadReviewer();
+    const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
+    // A broadcast's best-of-three is read together.
+    const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
+    const events = together.flatMap((i) => eventsOf(games[i])), teamPaste = sessions.team(id);
+    // Reading both sides of a broadcast takes seconds when no team sheet was shown, and its games share the answer.
+    const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste]);
+    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { numbers: together.map((i) => i + 1), names: together.map((i) => games[i].match?.game ?? i + 1) }) };
+    const { view } = reviewed;
+    const cards = view.sides?.flatMap((s) => s.cards) ?? view.cards;
+    for (const card of cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
+    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(cards.map((c) => c.species)) };
   }
 
   // Your team, pasted because the recording does not show its stat points. Kept with the turn log, for all its games.

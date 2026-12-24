@@ -7,8 +7,6 @@
 // names and items alone from the team preview. A set from the team sheet without stat points lacks them because a
 // field was not read: `missing` names the item or ability when that is what is absent (own-team.mjs leaves the
 // stat points out when either is unsettled).
-// A broadcast's open team sheet: natures and no stat points at all. (Your own team menu shows both on one tab.)
-export const isOpenSheet = (text) => /^\w+ Nature\s*$/m.test(text ?? '') && !/^SPs:/m.test(text ?? '');
 const field = (lines, re) => lines.map((l) => re.exec(l)?.[1]?.trim()).find(Boolean) ?? null;
 
 export function teamView(text, { ownSheet = false } = {}) {

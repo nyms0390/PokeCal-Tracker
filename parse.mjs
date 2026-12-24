@@ -1937,6 +1937,8 @@ if (sheets.length) {
     const m = r.events[0];
     if (own.you && !m.yourTeam) m.yourTeam = sheetPaste(own.you);
     if (own.opp) m.oppSheet = sheetPaste(own.opp);
+    // The sheet names its player too; a name the battle text gave stands.
+    for (const side of ['you', 'opp']) if (own[side]?.player) m.players[side] ??= own[side].player;
   }
 }
 // Your own team from the game's team sheet (player view, reader/team-screen.mjs): opened at the start of a
