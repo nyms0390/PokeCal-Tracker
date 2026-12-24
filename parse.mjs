@@ -45,8 +45,8 @@ const hpMarked = (raw) => /\d\s*[/%％]/.test(raw);
 const hpLike = (raw) => (raw.match(/\d/g) ?? []).length >= 2 && (raw.match(/\p{L}/gu) ?? []).length <= 1;
 // HP in points that is full, its "/" read, read as a digit or lost ("177/177", "1777177", "1777 177", "177177") -> the
 // maximum. Not a number below what any Pokémon has: "1111" is no 11 of 11.
-// At level 50 a Pokémon's HP is its base HP and 60 at the least.
-const MIN_MAX_HP = 60 + Math.min(...lex.allPokemon.map((q) => q.baseStats?.hp ?? Infinity));
+// In this game a Pokémon's HP is its base HP, 75 and its stat points, so base HP and 75 at the least.
+const MIN_MAX_HP = 75 + Math.min(...lex.allPokemon.map((q) => q.baseStats?.hp ?? Infinity));
 function fullOwnHp(raw) {
   const max = fullPair(raw);
   return max >= MIN_MAX_HP ? max : null;
@@ -518,7 +518,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const slotOf = (side, species) => Object.entries(board[side]).find(([, s]) => s === species || s?.replace(/-Mega.*/, '') === species)?.[0] ?? null;
   const boardAt = { you: {}, opp: {} }; // the board as the turn began (before turn 1: empty)
   const places = new Map(), settledFor = new Set(); // what settlePlaces found for a line; the turns and sides it has done
-  const doubted = new Map(); // "side:slot" -> a Pokémon one screen showed there and the next did not
+  // "side:slot" -> { name: a Pokémon one screen showed there and the next did not, was: who stood there before }.
+  // Like `unexplained` it is right only because the turns are settled in order: placesUntold settles each turn at
+  // the latest when its next choose screen comes up.
+  const doubted = new Map();
   const unexplained = new Map(); // "side:t of the next choose screen" -> the changes of place no line told
   const base0 = (s) => s?.replace(/-Mega.*/, '') ?? null;
   const megaOf = {}; // "side:species" -> form
@@ -1192,7 +1195,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const t0 = turns.findLast((tu) => tu.taken && tu.t <= s.t)?.t ?? -Infinity, next = ended ? null : turns.find((tu) => tu.t > s.t) ?? null;
     if (!settledFor.has(`${side}:${t0}`)) {
       settledFor.add(`${side}:${t0}`);
-      settlePlaces(side, sentences.filter((x) => x.t >= t0 && x.t < (next?.t ?? Infinity)), next);
+      settlePlaces(side, sentences.filter((x) => x.t >= t0 && x.t < (next?.t ?? Infinity)), next, t0);
     }
     return places.get(s) ?? null;
   }
@@ -1232,7 +1235,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // screen shows in its place, or by a Pokémon that acts without having been sent out. What the lines leave untold is
   // written from the two boards (`unexplained`). The last turn has no such screen and goes by the lines alone; so do
   // the lines before the first choose screen of a whole game, which are the leads.
-  function settlePlaces(side, said, next) {
+  function settlePlaces(side, said, next, t0) {
     const ls = said.map((s) => placeLine(side, s)).filter(Boolean);
     const b = { ...boardAt[side] }; // who stands where, as the lines go by
     const end = next && (Object.keys(b).length || game?.partial) ? (next.snapshot ??= turnSnapshot(next)).active[side] : null;
@@ -1244,9 +1247,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const meet = (name) => { if (!known[side].includes(name)) known[side].push(name); };
     const open = []; // ways out no send-out has closed yet: { l, slot, species, conf }
     const freed = []; // the places of the fainted, in order
+    // Partners change places: so do the ways out and the freed places.
+    const swap = () => { [b.left, b.right] = [b.right, b.left]; for (const x of open) x.slot &&= other(x.slot); freed.splice(0, freed.length, ...freed.map((x) => x && other(x))); };
     const close = (o, came) => { places.get(o.l.s).cameIn = came; b[o.slot] = came; open.splice(open.indexOf(o), 1); meet(came); };
     const comesFor = (o) => { const came = o.slot && endOf(o.slot); return came && came !== o.species && !Object.values(b).includes(came) ? came : null; };
-    const movesAfter = (t) => said.some((x) => x.t > t && TEMPLATES.find((q) => q.re.test(x.text))?.kind === 'move');
+    // Whether the turn goes on after `t`: a move by a Pokémon that has not moved yet. One that moves a second time
+    // shows the next turn has begun, its choose screen missed.
+    const moves = said.map((x) => ({ t: x.t, tp: TEMPLATES.find((q) => q.re.test(x.text)), text: x.text })).filter((x) => x.tp?.kind === 'move').map((x) => ({ t: x.t, who: x.tp.re.exec(x.text).groups.who }));
+    const movesAfter = (t) => { const first = moves.find((x) => x.t > t); return Boolean(first) && !moves.some((x) => x.t < t && x.who === first.who); };
     // A send-out into a full side with nothing before it, in the last turn: of the two, the one that still moves stayed.
     const stayedOut = (i, came) => {
       if (end || !b.left || !b.right || [b.left, b.right].includes(came)) return null;
@@ -1257,14 +1265,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     };
     ls.forEach((line, i) => {
       const l = { ...line, sp: line.name() };
-      if (l.kind === 'swap') { [b.left, b.right] = [b.right, b.left]; return; }
+      if (l.kind === 'swap') { swap(); return; }
       if (!l.sp) return; // a name not made out says nothing
       // A Pokémon the lines have not put on the board acts: it came in for the one way out still open.
       if (l.kind !== 'in' && end && !slotIn(l.sp.name) && open.length === 1 && open[0].slot && !ls.some((x) => x.kind === 'in' && x.name()?.name === l.sp.name)) close(open[0], l.sp.name);
       if (l.kind === 'move' || l.kind === 'out') {
-        // A way out: a call-back, a way back, a pivot move (unless the next screen still shows its user in its place).
+        // A way out: a call-back, a way back, a pivot move. A pivot move that was blocked or missed stays open and
+        // closes on nobody: the next screen shows its user in its place.
         const slot = slotIn(l.sp.name);
-        if (l.kind === 'move' && !(l.pivots(l.sp) && end && endSlot(l.sp.name, i) !== slot)) return;
+        if (l.kind === 'move' && !l.pivots(l.sp)) return;
         if (open.some((o) => o.species === l.sp.name)) return; // the way back of a pivot move already taken
         places.set(l.s, { sp: l.sp, slot, cameIn: null });
         open.push({ l, slot, species: l.sp.name, conf: l.sp.conf });
@@ -1282,14 +1291,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         // Where the next screen shows it, if it can have come in there; else as the lines say: for the last way out, or
         // into the first place a faint left.
         let slot = slotIn(l.sp.name) ? null : endSlot(l.sp.name, i);
-        const o = open.find((x) => x.slot === slot) ?? (slot || l.dragged ? null : open.at(-1)) ?? null;
+        // Not on the next screen: send-outs come in the order of the ways out, past those a Pokémon no line names has
+        // closed already (the next screen shows it there).
+        const named = (name) => ls.some((x) => x.kind === 'in' && x.name()?.name === name);
+        const taken = (x) => { const came = comesFor(x); return Boolean(came) && !named(came); };
+        const o = open.find((x) => x.slot === slot) ?? (slot || l.dragged ? null : open.find((x) => !taken(x)) ?? open.at(-1)) ?? null;
         if (!slot && !l.dragged) slot = o?.slot ?? freed.shift() ?? null;
         else if (freed.includes(slot)) freed.splice(freed.indexOf(slot), 1);
         // The one who stands there is shown in the other place next: the two changed places, by a line not read.
         if (slot && !o && b[slot] && b[slot] !== l.sp.name && endSlot(b[slot], i) === other(slot)) {
-          [b.left, b.right] = [b.right, b.left];
-          for (const x of open) x.slot &&= other(x.slot);
-          freed.splice(0, freed.length, ...freed.map((x) => x && other(x)));
+          swap();
           if (freed.includes(slot)) freed.splice(freed.indexOf(slot), 1);
         }
         const stayed = !slot && !o && !l.dragged ? stayedOut(i, l.sp.name) : null;
@@ -1312,19 +1323,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     // A plate can go unread for one screen, or be read as another Pokémon: a place counts as empty only if no HP was
     // read there either, and a Pokémon no line named counts as come in only if the screen after shows it too.
     const empty = (slot) => !next.frames.some((f) => lines(f, `${side}_${slot}_hp`).length);
-    const stays = (slot, name) => !laterScreens.length || laterScreens[0][slot]?.species === name;
+    const nextTurn = laterScreens.length ? sentences.filter((x) => x.t >= next.t && x.t < turns.find((tu) => tu.t > next.t).t) : [];
+    const stays = (slot, name) => !laterScreens.length || Object.values(laterScreens[0]).some((q) => q?.species === name)
+      || nextTurn.some((x) => placeLine(side, x)?.name()?.name === name);
     const untold = [];
     for (const slot of ['left', 'right']) {
-      const came = endOf(slot), stood = b[slot] ?? null;
+      const key = `${side}:${slot}`, doubt = doubted.get(key);
+      doubted.delete(key);
+      // The one that showed for one screen only was never there: the change, if any, is from who stood there before.
+      const came = endOf(slot), stood = doubt && b[slot] === doubt.name ? doubt.was : b[slot] ?? null;
       if (stood === came || (came && Object.values(b).includes(came)) || (stood && Object.values(end).some((q) => q?.species === stood))) continue;
       // Gone with no line: fainted if nobody took its place, or if it moved this turn and stands on no later screen.
-      const key = `${side}:${slot}`, wasDoubted = doubted.get(key) === stood;
-      doubted.delete(key);
-      if (wasDoubted) continue; // the one that showed for one screen only is gone again: it was never there
-      if (came && !stays(slot, came)) { doubted.set(key, came); continue; }
+      if (came && !stays(slot, came)) { doubted.set(key, { name: came, was: stood }); continue; }
       if (!came && (!stood || !empty(slot) || back(stood))) continue;
       const fainted = Boolean(stood) && (!came || (ls.some((x) => x.kind === 'move' && x.name()?.name === stood) && !back(stood)));
-      untold.push({ slot, out: stood, in: came, fainted });
+      // A switch nobody read was made when the turn began; what follows a faint comes when the turn is over.
+      untold.push({ slot, out: stood, in: came, fainted, t: stood && !fainted && Number.isFinite(t0) ? +(t0 + 0.02).toFixed(2) : null });
       b[slot] = came;
     }
     if (untold.length) unexplained.set(`${side}:${next.t}`, untold);
@@ -1336,7 +1350,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       for (const x of unexplained.get(`${side}:${t}`) ?? []) {
         const at = (dt) => ({ t: +(t - dt).toFixed(2), src: 'inferred', raw: 'choose-screen diff' }), where = { conf: 'unsure', side, slot: x.slot };
         if (x.fainted) { emit({ ...at(0.03), type: 'faint', ...where, species: curName(side, x.out) }); board[side][x.slot] = null; }
-        if (x.in) { emit({ ...at(0.02), type: 'switch', ...where, out: x.out && !x.fainted ? curName(side, x.out) : null, in: curName(side, x.in) }); delete stages[`${side}:${x.in}`]; }
+        if (x.in) { emit({ ...at(0.02), ...(x.t != null ? { t: x.t } : {}), type: 'switch', ...where, out: x.out && !x.fainted ? curName(side, x.out) : null, in: curName(side, x.in) }); delete stages[`${side}:${x.in}`]; }
       }
     }
   }

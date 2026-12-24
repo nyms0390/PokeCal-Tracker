@@ -236,7 +236,8 @@ test('a full HP starts the next game as the turn reads it: a lost "%" or "/" is 
     return of(b.log(), 'match').length;
   };
   assert.equal(two({ opp_left: ['噴火龍', '100'] }), 2, 'the "%" was lost');
-  assert.equal(two({ you_right: ['皮可西', '95195'] }), 2, 'the "/" read as a digit, a maximum of two digits');
+  assert.equal(two({ you_right: ['皮可西', '2027202'] }), 2, 'the "/" read as a digit');
+  assert.equal(two({ you_right: ['皮可西', '95195'] }), 1, 'hurt, the "/" read as a digit: nothing has 95 for its HP');
   assert.equal(two({ opp_left: ['噴火龍', '40'] }), 1, 'hurt, the "%" lost');
   assert.equal(two({ you_right: ['皮可西', '95/202'] }), 1, 'hurt');
 });
@@ -636,4 +637,76 @@ test('partners that changed places by a line not read are not taken for a faint 
   b.choose(40, { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: START.opp_left, opp_right: START.opp_right });
   assert.deepEqual(of(b.log(), 'faint').map((e) => e.species), ['Incineroar']);
   assert.deepEqual(of(b.log(), 'switch').map((e) => [e.out, e.in, e.src]), [[null, 'Swampert', 'ocr']]);
+});
+
+test('a pivot move that was blocked, its user then fainting, does not hand its place on as a switch', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了拋下狠話！'); b.say(24, '熾焰咆哮虎倒下了！'); b.say(30, '上吧！賽富豪！');
+  b.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['right', null, 'Gholdengo']]);
+});
+
+// The cases of review M-20261224-08.
+const moved = (log) => log.filter((e) => e.type === 'switch' || e.type === 'faint').map((e) => (e.type === 'faint' ? ['faint', e.slot, e.species] : [e.slot, e.out, e.in]));
+
+test('a Pokémon that came in with no line and leaves in the next turn still gets its switch', () => {
+  const b = opening();
+  b.say(24, '對手的烈咬陸鯊使出了地震！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '120/207'] });
+  b.say(50, '巨沼怪使出了地震！'); b.say(56, '巨沼怪倒下了！'); b.say(62, '上吧！賽富豪！');
+  b.choose(70, { ...START, you_left: ['賽富豪', '164/164'] });
+  assert.deepEqual(moved(b.log()), [['left', 'Clefable', 'Swampert'], ['faint', 'left', 'Swampert'], ['left', null, 'Gholdengo']]);
+});
+
+test('with both called back, send-outs take the ways out in order when the next screen no longer shows them', () => {
+  const b = opening();
+  b.say(14, '皮可西，回來！'); b.say(16, '熾焰咆哮虎，回來！');
+  b.say(18, '上吧！巨沼怪！'); b.say(20, '上吧！賽富豪！');
+  b.say(26, '對手的烈咬陸鯊使出了地震！'); b.say(30, '巨沼怪倒下了！'); b.say(36, '上吧！皮可西！');
+  b.choose(44, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(moved(b.log()), [['left', 'Clefable', 'Swampert'], ['right', 'Incineroar', 'Gholdengo'], ['faint', 'left', 'Swampert'], ['left', null, 'Clefable']]);
+});
+
+test('a pivot move with its way back unread is a way out in the last turn, and when its user is back by the next screen', () => {
+  const last = opening();
+  last.say(18, '熾焰咆哮虎使出了拋下狠話！'); last.say(24, '上吧！賽富豪！');
+  assert.deepEqual(moved(last.log()), [['right', 'Incineroar', 'Gholdengo']]);
+  const back = opening();
+  back.say(18, '熾焰咆哮虎使出了拋下狠話！'); back.say(22, '上吧！賽富豪！');
+  back.say(26, '對手的烈咬陸鯊使出了地震！'); back.say(30, '賽富豪倒下了！'); back.say(36, '上吧！熾焰咆哮虎！');
+  back.choose(44, START);
+  assert.deepEqual(moved(back.log()), [['right', 'Incineroar', 'Gholdengo'], ['faint', 'right', 'Gholdengo'], ['right', null, 'Incineroar']]);
+  const unread = opening(); // the replacement's send-out not read either: its faint shows it had come in
+  unread.say(18, '熾焰咆哮虎使出了拋下狠話！');
+  unread.say(26, '對手的烈咬陸鯊使出了地震！'); unread.say(30, '賽富豪倒下了！'); unread.say(36, '上吧！熾焰咆哮虎！');
+  unread.choose(44, START);
+  assert.deepEqual(moved(unread.log()), [['right', 'Incineroar', 'Gholdengo'], ['faint', 'right', 'Gholdengo'], ['right', null, 'Incineroar']]);
+});
+
+test('partners changing places take an open way out with them', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了拋下狠話！'); // its replacement's send-out was not read
+  b.say(26, '皮可西和巨沼怪互換了位置！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'] });
+  assert.deepEqual(moved(b.log()), [['right', 'Incineroar', 'Swampert']]);
+});
+
+test('after a plate misread for one screen, a real change in that place is still written', () => {
+  const b = opening();
+  b.say(24, '對手的烈咬陸鯊使出了地震！');
+  b.choose(40, { ...START, you_left: ['巨沼怪', '150/202'] }); // Clefable's plate, misread
+  b.say(50, '對手的烈咬陸鯊使出了地震！');
+  b.choose(60, { ...START, you_left: ['賽富豪', '164/164'] });
+  b.say(70, '賽富豪使出了力量寶石！');
+  b.choose(80, { ...START, you_left: ['賽富豪', '164/164'] });
+  assert.deepEqual(moved(b.log()), [['left', 'Clefable', 'Gholdengo']]);
+});
+
+test('a replacement is no switch because the next turn, its choose screen missed, has moves after it', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了閃焰衝鋒！'); b.say(24, '對手的烈咬陸鯊使出了地震！'); // Clefable faints, the line not read
+  b.say(32, '上吧！巨沼怪！');
+  b.say(50, '熾焰咆哮虎使出了閃焰衝鋒！'); // the next turn
+  b.choose(60, { ...START, you_left: ['巨沼怪', '207/207'] });
+  assert.deepEqual(moved(b.log()), [['faint', 'left', 'Clefable'], ['left', null, 'Swampert']]);
 });
