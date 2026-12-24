@@ -191,6 +191,17 @@ test('a message that scrolls is one message, however often each half was read', 
   assert.deepEqual(of(log, 'stat').map((e) => [e.species, e.stages]), [['Indeedee', { atk: -1 }], ['Armarouge', { atk: -1 }]]);
 });
 
+test('a stroke of the scene read above the message on one sample does not make a second message', () => {
+  const log = parsed((b) => {
+    opening(b);
+    for (const t of [20, 20.25, 20.5, 20.75]) b.say(t, '智揮猩使出了', '重踏！');
+    b.say(21, { text: '一一', conf: 0.79, y: -0.3 }, '智揮猩使出了', '重踏！');
+    b.say(21.25, '智揮猩使出了', '重踏！');
+    b.choose(40, START);
+  });
+  assert.deepEqual(of(log, 'move').map((e) => e.move), ['Bulldoze']);
+});
+
 test('a row of the message box read as two lines while it is drawn is one line, the surer one', () => {
   const log = parsed((b) => {
     opening(b);

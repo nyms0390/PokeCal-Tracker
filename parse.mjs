@@ -311,7 +311,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // ---------- 2. message sentences with dedupe ----------
   // A frame's message = message-region lines with real text, joined; sentences end with ！ or 。
   // (English: lines joined with spaces, sentences end with ! or .)
-  const JUNK = /^[•·@©®0-9:：\s\-—|()（）]+$/;
+  // What scenery reads as, never a line of a message. 一 is how a stroke of the scene comes out ("一一").
+  const JUNK = /^[•·@©®0-9:：\s\-—一|()（）]+$/;
   // The filters below drop text too short to be a message. A known nickname is kept whatever its length: the box
   // can show it alone on its first line ("蟲" / "擺出了防守的架勢！"), and a call-out can be little else ("上吧！Bug！").
   const nickKeys = [...Object.keys(nicknames.you), ...Object.keys(nicknames.opp)].map(nickKey);
