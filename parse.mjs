@@ -4,7 +4,7 @@
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexicon.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
@@ -381,7 +381,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (norm(top).length >= norm(s.text).length - 1) s.text = top;
   }
 
+  // EXPERIMENT (board-first comparison): sentences the reader "missed", and a list of the lines there are.
+  if (process.env.DROP) { const gone = new Set(process.env.DROP.split(',')); for (let i = sentences.length - 1; i >= 0; i--) if (gone.has(String(sentences[i].t))) sentences.splice(i, 1); }
   if (sentencesOnly) return { sentences };
+  if (process.env.DUMP_LINES && game !== 0) appendFileSync(process.env.DUMP_LINES, sentences.map((x) => JSON.stringify({ t: x.t, text: x.text, kind: TEMPLATES.find((q) => q.re.test(x.text))?.kind ?? null })).join('\n') + '\n');
 
   // ---------- 3. choose screens -> turns ----------
   const chooseFrames = frames.filter(isChoose);
@@ -517,6 +520,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const board = { you: {}, opp: {} };
   const slotOf = (side, species) => Object.entries(board[side]).find(([, s]) => s === species || s?.replace(/-Mega.*/, '') === species)?.[0] ?? null;
   const boardAt = { you: {}, opp: {} }; // the board as the turn began (before turn 1: empty)
+  const leftover = new Map(), BOARD_FIRST = process.env.PLACES === 'board';
   const places = new Map(), settledFor = new Set(); // what settlePlaces found for a line; the turns and sides it has done
   const base0 = (s) => s?.replace(/-Mega.*/, '') ?? null;
   const megaOf = {}; // "side:species" -> form
@@ -636,6 +640,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (events.some((e) => e.type === 'end')) continue;
       const snap = turnSnapshot(ev.tu);
       const field = fieldAt(ev.tu);
+      if (BOARD_FIRST && turns.some((tu) => tu.taken)) {
+        for (const side of ['you', 'opp']) {
+          placeOf(side, { t: ev.t - 0.001 });
+          for (const x of leftover.get(`${side}:${ev.t}`) ?? []) {
+            if (x.fainted) board[side][x.slot] = null;
+            if (x.fainted) emit({ t: +(ev.t - 0.03).toFixed(2), src: 'inferred', raw: 'choose-screen diff', type: 'faint', conf: 'unsure', side, slot: x.slot, species: curName(side, x.out) });
+            if (x.in) emit({ t: +(ev.t - 0.02).toFixed(2), src: 'inferred', raw: 'choose-screen diff', type: 'switch', conf: 'unsure', side, slot: x.slot, out: x.out && !x.fainted ? curName(side, x.out) : null, in: curName(side, x.in) });
+          }
+        }
+      }
       for (const side of ['you', 'opp']) {
         for (const slot of ['left', 'right']) {
           const a = snap.active[side][slot];
@@ -1190,7 +1204,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const t0 = turns.findLast((tu) => tu.taken && tu.t <= s.t)?.t ?? -Infinity, next = ended ? null : turns.find((tu) => tu.t > s.t) ?? null;
     if (!settledFor.has(`${side}:${t0}`)) {
       settledFor.add(`${side}:${t0}`);
-      settlePlaces(side, sentences.filter((x) => x.t >= t0 && x.t < (next?.t ?? Infinity)), next);
+      (BOARD_FIRST && next ? settlePlacesBoard : settlePlaces)(side, sentences.filter((x) => x.t >= t0 && x.t < (next?.t ?? Infinity)), next, t0);
     }
     return places.get(s) ?? null;
   }
@@ -1302,6 +1316,82 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         leaving = null;
       }
     });
+  }
+  // EXPERIMENT: the board first. The plates of the next choose screen are the fact; the lines say how the board got
+  // there. A send-out stands where the next screen shows it; a way out with no send-out read is closed by whoever the
+  // next screen shows there; a Pokémon that acts without having been sent out came in for the one way out left open;
+  // what the lines leave unexplained is written from the two boards (`leftover`).
+  function settlePlacesBoard(side, said, next, t0) {
+    const ls = said.map((s) => placeLine(side, s)).filter(Boolean);
+    const b = { ...boardAt[side] };
+    const end = (next.snapshot ??= turnSnapshot(next)).active[side];
+    const endOf = (slot) => end?.[slot]?.species ?? null;
+    const slotIn = (name) => Object.entries(b).find(([, x]) => x === name)?.[0] ?? null;
+    const other = (slot) => (slot === 'left' ? 'right' : 'left');
+    const swapsAfter = (i) => ls.slice(i + 1).filter((x) => x.kind === 'swap').length % 2 === 1;
+    const endSlot = (name, i) => { const x = ['left', 'right'].find((q) => endOf(q) === name) ?? null; return x && swapsAfter(i) ? other(x) : x; };
+    const open = []; // ways out not yet closed by a send-out: { l, slot, species, conf }
+    const freed = []; // the places of the fainted, in order
+    const extra = []; // changes no line tells
+    const close = (o, came, t) => { places.get(o.l.s).cameIn = came; b[o.slot] = came; open.splice(open.indexOf(o), 1); if (!known[side].includes(came)) known[side].push(came); };
+    // A Pokémon the lines have not put on the board acts: it came in for the one way out still open.
+    const actsUnseen = (name) => { if (name && !slotIn(name) && open.length === 1 && open[0].slot && !ls.some((x) => x.kind === 'in' && x.name()?.name === name)) close(open[0], name); };
+    ls.forEach((line, i) => {
+      const l = { ...line, sp: line.name() };
+      if (!l.sp && l.kind !== 'swap') return;
+      if (l.kind === 'swap') { [b.left, b.right] = [b.right, b.left]; return; }
+      if (l.kind !== 'in') actsUnseen(l.sp.name);
+      if (l.kind === 'move' || l.kind === 'out') {
+        const slot = slotIn(l.sp.name);
+        if (l.kind === 'move' && !(l.pivots(l.sp) && endSlot(l.sp.name, i) !== slot)) return;
+        if (open.some((o) => o.species === l.sp.name)) return; // the way back of a pivot already taken
+        places.set(l.s, { sp: l.sp, slot, cameIn: null });
+        open.push({ l, slot, species: l.sp.name, conf: l.sp.conf });
+      } else if (l.kind === 'faint') {
+        const slot = slotIn(l.sp.name); freed.push(slot); if (slot) b[slot] = null;
+        const o = open.find((x) => x.species === l.sp.name); if (o) open.splice(open.indexOf(o), 1);
+      } else {
+        if (!known[side].includes(l.sp.name)) known[side].push(l.sp.name);
+        // It went out earlier this turn and comes back: who took its place then was not read.
+        const own = open.find((x) => x.species === l.sp.name);
+        if (own) {
+            const came = own.slot && endOf(own.slot);
+            if (came && came !== own.species && !Object.values(b).includes(came)) close(own, came);
+            else { open.splice(open.indexOf(own), 1); if (own.slot) { b[own.slot] = null; freed.push(own.slot); } }
+        }
+        // Where the next screen shows it, if it can have come in there; else as the lines say.
+        let slot = slotIn(l.sp.name) ? null : endSlot(l.sp.name, i);
+        const o = open.find((x) => x.slot === slot) ?? (slot || l.dragged ? null : open.at(-1)) ?? null;
+        if (!slot && !l.dragged) slot = o?.slot ?? freed.shift() ?? null;
+        else if (freed.includes(slot)) freed.splice(freed.indexOf(slot), 1);
+        const stood = slot && b[slot] && b[slot] !== l.sp.name ? b[slot] : null;
+        const out = o ? { species: o.species, slot: o.slot, conf: o.conf } : l.dragged && stood ? { species: stood, slot, conf: 'likely' } : null;
+        // Into a place nobody was read leaving: a switch if the turn goes on after it (replacements for the fainted
+        // come when the turn is over), else the one who stood there fainted.
+        const goesOn = said.some((x) => x.t > l.s.t && TEMPLATES.find((q) => q.re.test(x.text))?.kind === 'move');
+        const unreadOut = !o && !l.dragged && stood ? (goesOn ? { species: stood, slot, conf: 'likely' } : null) : null;
+        places.set(l.s, { sp: l.sp, slot, out: out ?? unreadOut, fainted: !o && !l.dragged && !unreadOut ? stood : null });
+        if (o) open.splice(open.indexOf(o), 1);
+        if (slot) b[slot] = l.sp.name;
+      }
+    });
+    // What the lines left open, from the next screen.
+    for (const o of [...open]) {
+      const came = o.slot && endOf(o.slot);
+      if (came && came !== o.species && !Object.values(b).includes(came)) close(o, came);
+    }
+    const back = (name) => turns.some((tu) => tu.t > next.t && Object.values((tu.snapshot ??= turnSnapshot(tu)).active[side]).some((q) => q?.species === name));
+    for (const slot of ['left', 'right']) {
+      const came = endOf(slot), stood = b[slot] ?? null;
+      if (stood === came || (came && Object.values(b).includes(came)) || (stood && Object.values(end).some((q) => q?.species === stood))) continue;
+      // Gone with no line: it fainted unless it stands on a later screen.
+      const acted = ls.some((x) => x.kind === 'move' && x.name()?.name === stood);
+      const fainted = stood && (!came || (acted && !back(stood)));
+      if (!came && !fainted) continue;
+      extra.push({ slot, out: stood, in: came, fainted });
+      b[slot] = came;
+    }
+    if (extra.length) leftover.set(`${side}:${next.t}`, extra);
   }
   // A Pokémon went out and the line that names the next one was not read (see settlePlaces).
   function cameInUnread(side, s, base) {
