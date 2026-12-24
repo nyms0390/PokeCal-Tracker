@@ -93,8 +93,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .side-block { display: flex; flex-direction: column; gap: 8px; }
 .side-block.opp { align-items: flex-end; }
 .divider { height: 1px; background: var(--line); margin: 20px 0 4px; }
-.mon { width: 250px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; }
-.mon.empty { border-style: dashed; color: var(--muted); font-size: var(--text-sm); min-height: 118px; display: flex; align-items: center; justify-content: center; }
+.mon { width: 250px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; }
+/* The cards of a side are equally high; the bar keeps to the bottom, so a second line of tags on one does not move it. */
+.mon-top { margin-bottom: auto; }
+.mon.empty { border-style: dashed; color: var(--muted); font-size: var(--text-sm); min-height: 118px; align-items: center; justify-content: center; }
 .mon.actor { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 .mon.target { border-color: var(--danger); box-shadow: 0 0 0 3px rgb(194 59 59 / 16%); }
 .mon.fainted { background: var(--surface-soft); }
