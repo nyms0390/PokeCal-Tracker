@@ -384,6 +384,33 @@ test('a pivot whose send-out was misread is one switch too', () => {
   assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
 });
 
+test('a place freed by a faint in an earlier turn is not handed to a later send-out', () => {
+  const b = opening();
+  b.say(20, '對手的烈咬陸鯊倒下了！'); // its replacement's line was not read: the next screen shows it
+  b.choose(30, { ...START, opp_right: ['噴火龍', '100%'] });
+  b.say(40, '訓練家派出了巨沼怪！'); // the call-back before it was not read either
+  b.choose(50, { ...START, opp_left: ['巨沼怪', '100%'], opp_right: ['噴火龍', '100%'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.side, e.slot, e.in]), [['opp', 'left', 'Swampert']]);
+});
+
+test('a Pokémon that went back by its item, its send-out not read, is replaced by who stands there next', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎用逃脫按鍵回去了！');
+  b.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in, e.src]), [['right', 'Incineroar', 'Gholdengo', 'inferred']]);
+});
+
+test('a Pokémon sent out in a turn is known by a misread name later in that turn', () => {
+  const b = opening();
+  b.say(18, '訓練家換下了風妖精！'); b.say(20, '訓練家派出了路卡利歐！');
+  b.say(30, '對手的路卡禾欧倒下了！'); // two glyphs wrong: only a Pokémon known to be out reads as this
+  b.say(34, '訓練家派出了噴火龍！');
+  b.choose(40, { ...START, opp_left: ['噴火龍', '100%'] });
+  const log = b.log();
+  assert.deepEqual(of(log, 'faint').map((e) => [e.species, e.src]), [['Lucario', 'ocr']]);
+  assert.deepEqual(of(log, 'switch').map((e) => [e.slot, e.out, e.in]), [['left', 'Whimsicott', 'Lucario'], ['left', null, 'Charizard']]);
+});
+
 test('a match keeps its team select when the result line before it was missed', () => {
   const team = ['烈咬陸鯊', '烈咬陸鯊進化石Z', '西獅海壬', '吃剩的東西', '賽富豪', '講究圍巾', '路卡利歐', '路卡利歐進化石Z', '呆呆王', '腰木果', '愛管侍', '凸凸頭盔'];
   const b = opening();
