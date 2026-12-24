@@ -297,3 +297,14 @@ The owner asked for the review of broadcasts. A broadcast shows neither player's
 - **Choice items.** Two moves without leaving cost a listed Choice set as much as one reading, since either move could be misread; the ranges leave the item out.
 - **Quick Claw, Custap Berry, Quick Draw.** One that may have moved first by these says nothing of its Speed.
 - **Limit.** Without team sheets a long match takes some seconds to work out (31 exact hits: about 11 s), and the app waits meanwhile; with sheets under a second.
+
+## The app in English and Traditional Chinese (2026-12-24)
+
+The owner: "The site should have a language switch, too. Support traditional Chinese & English." He approved the sketch with the names in Chinese too.
+
+- PokéCal's own Language list, at the right of the header on both pages. The choice is kept in the browser; the first visit follows the browser's languages, by PokéCal's rule (zh-TW or zh-Hant is Chinese, anything else English).
+- In Chinese, Pokémon, moves, items, abilities, types and natures have the names PokéCal shows, from its catalogs. Logs, saved corrections and copied teams stay in English; a correction can be typed in either language.
+- The message under the field stays as the game wrote it, in the video's language. What ffmpeg, yt-dlp or the reader itself reports stays in English.
+- Import's "Language" list is now "Game language", so it is not taken for the new one.
+- The switch changes the page in place. Loading it again would end a window being shared.
+- The server goes on writing English. The page finds the Chinese of a server sentence by the English it was made from (`TOLD` in `ui/locales/zh-tw.mjs`), so what older sessions have stored is translated too.

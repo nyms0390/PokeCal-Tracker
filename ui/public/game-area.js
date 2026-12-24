@@ -69,9 +69,10 @@ export function areaEditor(host, video, area, onMove) {
   let now = area;
   const place = () => { for (const [k, v] of [['left', now.x], ['top', now.y], ['width', now.w], ['height', now.h]]) box.style[k] = `${v * 100}%`; };
   const set = (next) => { now = next; place(); onMove(now); };
-  for (const [corner, name] of [['nw', 'Top left'], ['ne', 'Top right'], ['sw', 'Bottom left'], ['se', 'Bottom right']]) {
+  for (const [corner, name] of [['nw', 'Top left corner'], ['ne', 'Top right corner'], ['sw', 'Bottom left corner'], ['se', 'Bottom right corner']]) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: `area-corner ${corner}` });
-    b.setAttribute('aria-label', `${name} corner of the game area. Arrow keys move it.`);
+    b.setAttribute('aria-label', `${name} of the game area. Arrow keys move it.`);
+    b.dataset.tAttr = 'aria-label'; // for translatePage (language.js), which the page calls once this is in it
     const at = () => ({ x: corner.includes('w') ? now.x : now.x + now.w, y: corner.includes('n') ? now.y : now.y + now.h });
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); b.focus(); b.setPointerCapture(e.pointerId);

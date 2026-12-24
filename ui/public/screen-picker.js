@@ -1,5 +1,6 @@
 // The lists that say how a picture is read: the shape of the game screen, the player's own view or a broadcast, and the
 // language. Together they name one of the reader's profiles (screens.mjs has the rules).
+import { t } from './i18n.mjs';
 import { el } from './shared.js';
 import { choices, nearestRatio, profileOf, ratioText, ratios } from './screens.mjs';
 
@@ -13,11 +14,13 @@ export function screenPicker(host, { automatic = false, onPick = () => {} }) {
     const s = el('select', { disabled: true });
     s.dataset.list = key;
     s.addEventListener('change', () => pick(key));
-    host.append(el('label', { className: 'field' }, label, s));
+    const words = el('span', { textContent: label });
+    words.dataset.t = ''; // translated with the page's own words (language.js)
+    host.append(el('label', { className: 'field' }, words, s));
     return s;
   };
-  const shape = list('aspect', 'Game screen'), view = list('view', 'View'), language = list('language', 'Language');
-  const none = () => el('option', { value: '', textContent: unset });
+  const shape = list('aspect', 'Game screen'), view = list('view', 'View'), language = list('language', 'Game language');
+  const none = () => el('option', { value: '', textContent: t(unset) });
   const show = (nextRatio, profile, like = {}) => {
     ratio = nextRatio; now = profile;
     const from = ratio === null ? {} : now ?? like;
@@ -46,6 +49,8 @@ export function screenPicker(host, { automatic = false, onPick = () => {} }) {
     set: (name) => { const p = profiles.find((x) => x.name === name); if (p) show(p.aspect, p); },
     // `like`: the { view, language } to keep where this shape has them.
     setRatio: (aspect, like = {}) => { const r = nearestRatio(profiles, aspect); show(r, profileOf(profiles, r, like), like); },
+    // The lists again, in the page's language now; what is chosen stays.
+    relabel: () => show(ratio, now, wish),
     ratio: () => ratio,
     like: () => wish,
     value: () => now?.name ?? '',

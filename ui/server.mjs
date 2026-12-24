@@ -29,7 +29,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -67,6 +67,21 @@ async function pokemonInfo(names) {
   for (const n of names) { const hit = map.get(n) ?? map.get(baseOf(n)); if (hit) out[n] = hit; }
   return out;
 }
+
+// The Traditional Chinese names of what a log and the review name, by kind and English name, as PokéCal shows them.
+let chinese;
+const chineseNames = () => (chinese ??= (async () => {
+  const [{ localizedName, localizedTerm }, { NATURES }] = await Promise.all(['src/i18n.js', 'src/engine/natures.js'].map((f) => import(pathToFileURL(join(POKECAL_DIR, f)))));
+  const list = (file, folder = 'web') => { const json = JSON.parse(readFileSync(join(POKECAL_DIR, 'public', folder, `${file}.json`), 'utf8')); return Array.isArray(json) ? json : Object.values(json)[0]; };
+  const named = (entries) => Object.fromEntries(entries.map((e) => [e.name, localizedName(e, 'zh-TW')]));
+  const terms = (kind, words) => Object.fromEntries(words.map((w) => [w, localizedTerm(kind, w, 'zh-TW')]));
+  // Every Pokémon, not only the web catalog's: battle text says Floette for the Floette-Eternal the game has.
+  const pokemon = list('pokemon', 'mcp-catalogs');
+  return {
+    pokemon: named(pokemon), move: named(list('moves')), item: named(list('items')), ability: named(list('abilities')),
+    type: terms('type', [...new Set(pokemon.flatMap((p) => p.types))]), nature: terms('nature', Object.keys(NATURES)),
+  };
+})().catch((e) => { chinese = undefined; throw e; }));
 
 // The review (review.mjs) and its catalogs, loaded when a page first asks for them.
 let reviewer;
@@ -377,6 +392,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
     if (req.method === 'GET' && p === '/api/captures') return { json: (await captureList()).map(({ id, label }) => ({ id, label })) };
     if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
+    if (req.method === 'GET' && p === '/api/names') return { json: await chineseNames() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
       const id = decodeId(one[1]);

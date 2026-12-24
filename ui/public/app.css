@@ -1,7 +1,7 @@
 /* PokéCal Tracker app. Tokens and component rules follow PokéCal's DESIGN.md and src/styles.css. */
 :root {
   color-scheme: light;
-  font-family: "Helvetica Neue", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+  font-family: "Helvetica Neue", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
   font-synthesis: none;
   --accent: #166a70; --accent-dark: #0d5056; --accent-soft: rgb(22 106 112 / 11%); --accent-ring: rgb(22 106 112 / 18%);
   --ink: #18272b; --muted: #52656a; --line: #dce5e1; --canvas: #f7f8f5; --surface: #ffffff; --surface-soft: #fafbf9; --surface-tint: #eaf4f2;
@@ -30,6 +30,9 @@ a { color: var(--accent); } a:hover { color: var(--accent-dark); }
 .page-nav a:hover { background: var(--accent-soft); }
 .page-nav a.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); box-shadow: none; }
 .header-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* PokéCal's language switch. */
+.language-switch { display: inline-flex; align-items: center; gap: 7px; min-height: var(--control-height); border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px 4px 10px; background: var(--surface); box-shadow: var(--shadow-micro); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
+.language-switch select { width: auto; min-height: 30px; padding: 2px 4px; border: 0; background: transparent; font-size: var(--text-sm); }
 /* As high as the page links, so the header does not grow when a log has several games. */
 .header-tools .segmented button { min-height: calc(var(--control-height) - 2px); }
 

@@ -1,0 +1,188 @@
+// The Traditional Chinese of the pages, by their English (ui/i18n.mjs). Wording follows PokéCal's zh-TW catalog:
+// set = 配置, spread = 分配, the game's own words for stats, statuses and field effects.
+// Names of Pokémon, moves, items, abilities, types and natures are not here: they come from PokéCal's catalogs.
+
+export const MESSAGES = {
+  // both pages
+  'Skip to content': '跳到主要內容', Tracker: '對戰紀錄', 'Tracker pages': '對戰紀錄頁面', Language: '語言', Import: '匯入', Battle: '對戰',
+  'Import · PokéCal Tracker': '匯入 · PokéCal 對戰紀錄', 'Battle · PokéCal Tracker': '對戰 · PokéCal 對戰紀錄', '{title} · Battle · PokéCal Tracker': '{title} · 對戰 · PokéCal 對戰紀錄',
+  Cancel: '取消', Delete: '刪除', 'Turn {n}': '第 {n} 回合', 'T{n}': 'T{n}', 'Stopping…': '正在停止…', 'Waiting for a picture': '正在等待畫面', 'No turn logs yet.': '還沒有回合紀錄。',
+  'Is only the game in the box?': '框內是否只有遊戲畫面？', 'Reading {title}': '正在讀取{title}',
+
+  // Import: the three sources
+  'Any source in, a turn log out.': '匯入任何來源，產生回合紀錄。',
+  'Video file': '影片檔', 'Drop a recording or broadcast': '把錄影或轉播影片拖到這裡', 'Or its path on this computer': '或輸入這台電腦上的路徑', 'Or a YouTube link': '或貼上 YouTube 連結',
+  From: '開始', To: '結束', end: '結尾', 'Read video': '讀取影片',
+  'Downloads only this part with yt-dlp, reads it like a file, then deletes the download.': '只用 yt-dlp 下載這一段，像檔案一樣讀取，讀完就刪除下載的影片。',
+  'Live capture': '即時擷取', Source: '來源', 'Looking for devices…': '正在尋找裝置…', 'No capture device found': '找不到擷取裝置', 'Start live': '開始擷取', 'Choose what to share…': '選擇要分享的畫面…',
+  'A window or screen on this computer': '這台電腦的視窗或螢幕', 'Shared window': '分享的視窗', 'Whole screen': '整個螢幕',
+  'Your browser asks which window, tab or screen to share. The picture stays on this computer.': '瀏覽器會詢問要分享哪個視窗、分頁或螢幕。畫面只留在這台電腦上。',
+  'Turn log or OCR file': '回合紀錄或 OCR 檔', 'Drop a saved file': '把存好的檔案拖到這裡', 'Browse…': '選擇檔案…',
+
+  // Import: how a picture is read
+  'Game screen': '遊戲畫面', View: '視角', 'Game language': '遊戲語言', Automatic: '自動', 'Choose…': '請選擇…', Gameplay: '玩家畫面', Broadcast: '賽事轉播', English: '英文', 'its first screen': '最初的畫面',
+  '{name} (not supported yet)': '{name}（尚未支援）',
+  'Looking for the game…': '正在尋找遊戲畫面…', 'The game was found': '已找到遊戲畫面', 'Read as {screen}. Nothing to set.': '以「{screen}」讀取，不需要設定。',
+  'Share something else': '改分享其他畫面',
+  'The app could not look at the picture, so the box is a guess from its shape, and the lists are as you left them. Drag a corner to fix the box.': '程式無法檢查畫面，所以方框是依畫面形狀推測的，選單則保持原樣。拖曳角落即可修正方框。',
+  'No battle is showing yet, so this is a guess. It is checked by itself once a battle shows, here and while live. Drag a corner to fix it now.': '畫面上還沒有對戰，所以這是推測的結果。對戰出現後會自動檢查，在這裡和擷取時都一樣。想現在修正，請拖曳角落。',
+  'Top left corner of the game area. Arrow keys move it.': '遊戲範圍的左上角。可用方向鍵移動。', 'Top right corner of the game area. Arrow keys move it.': '遊戲範圍的右上角。可用方向鍵移動。',
+  'Bottom left corner of the game area. Arrow keys move it.': '遊戲範圍的左下角。可用方向鍵移動。', 'Bottom right corner of the game area. Arrow keys move it.': '遊戲範圍的右下角。可用方向鍵移動。',
+
+  // Import: work in progress and the turn logs
+  'Turn logs': '回合紀錄', Stop: '停止', Live: '即時', 'no battle yet': '尚未開始對戰', 'Open replay': '開啟重播', Replay: '重播',
+  '{n} game': '{n} 場', '{n} games': '{n} 場', '{n} turn': '{n} 回合', '{n} turns': '{n} 回合', 'G{n}': '第 {n} 場',
+  'partial, ': '不完整，', draw: '平手', won: '勝', lost: '敗', forfeit: '棄權', ended: '已結束', 'no result': '無結果',
+  'OCR file {name}': 'OCR 檔 {name}', 'Live capture, {name}': '即時擷取，{name}',
+  'Copying the video': '正在複製影片', 'Reading the OCR file': '正在讀取 OCR 檔', Downloading: '正在下載', 'Downloading {title}': '正在下載{title}',
+  '{done} of {all} read': '已讀取 {done}，共 {all}', '{done} read': '已讀取 {done}', 'Delete {title}': '刪除{title}', 'Delete "{title}" and its turn log?': '要刪除「{title}」和它的回合紀錄嗎？',
+  'Reading failed.': '讀取失敗。', 'Ended early: {why}': '提早結束：{why}', 'No battle found': '找不到對戰',
+  '{file}: {why}': '{file}：{why}', 'Copying {file} to the tracker…': '正在把 {file} 複製到對戰紀錄…',
+  '{file}: larger than the limit for a dropped file ({size} GB). Paste its path instead: a video read by path is not copied.': '{file}：超過拖放檔案的大小上限（{size} GB）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
+  'Give a path or a YouTube link, not both.': '請只填路徑或 YouTube 連結其中一個。', 'Type the path of a video file or a YouTube link first.': '請先輸入影片檔的路徑或 YouTube 連結。',
+  'Sharing ended before the capture started.': '擷取開始前分享就結束了。',
+  'Your computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security, Screen Recording, then try again.': '電腦不允許瀏覽器錄製螢幕。在 Mac 上，請到「系統設定」的「隱私權與安全性」，在「螢幕錄製」中允許，然後再試一次。',
+
+  // Battle: the field
+  Game: '場次', 'Game {n}': '第 {n} 場', Field: '場面', Video: '影片', Panel: '面板', Playback: '播放控制', Turns: '回合',
+  'Their side': '對手', 'Your side': '我方', 'Before turn 1': '第 1 回合前', Start: '開始', Bench: '後備', 'Their {name}': '對手 {name}',
+  '{what}: yours': '{what}：我方', '{what}: theirs': '{what}：對手', 'Trick Room': '戲法空間', Rain: '下雨', Sun: '大晴天', Sandstorm: '沙暴', Snow: '下雪',
+  'Grassy Terrain': '青草場地', 'Electric Terrain': '電氣場地', 'Psychic Terrain': '精神場地', 'Misty Terrain': '薄霧場地',
+  SLP: '睡眠', BRN: '灼傷', PAR: '麻痺', FRZ: '冰凍', PSN: '中毒', TOX: '劇毒', Fainted: '倒下', fainted: '倒下',
+  HP: 'HP', Atk: '攻擊', Def: '防禦', SpA: '特攻', SpD: '特防', Spe: '速度', Acc: '命中', Eva: '閃避',
+  'Sp. Atk': '特攻', 'Sp. Def': '特防', Speed: '速度', accuracy: '命中率', evasion: '閃避率',
+  'super effective': '效果絕佳', resisted: '效果不好', 'no effect': '沒有效果', 'critical hit': '擊中要害', 'new value not read': '新數值未讀到',
+
+  // Battle: the steps (ui/replay-text.mjs)
+  Steps: '步驟', Edit: '編輯', edited: '已修正', 'Turn {n} begins': '第 {n} 回合開始', 'Opposing {name}': '對手的{name}', '{who} used {move}': '{who}使出{move}', 'not read': '未讀到', 'HP not read': '未讀到 HP',
+  '{hp} → not read': '{hp} → 未讀到', 'HP changed, not read': 'HP 有變化，未讀到', ' ({why})': '（{why}）', ', super effective': '，效果絕佳', ', resisted': '，效果不好', ', no effect': '，沒有效果', ', critical hit': '，擊中要害',
+  '{who} fainted': '{who}倒下', 'sent out {name}': '派出{name}', 'Opposing sent out {name}': '對手派出{name}', '{who} Mega Evolved into {form}': '{who}超級進化為{form}', '{who}: {what} revealed': '{who}：發現{what}',
+  Draw: '平手', 'You won': '你贏了', 'You lost': '你輸了', 'A side forfeited': '有一方棄權', 'Game over': '對戰結束',
+  sleep: '睡眠', burn: '灼傷', paralysis: '麻痺', freeze: '冰凍', poison: '中毒', 'bad poison': '劇毒',
+  weather: '天氣', terrain: '場地', item: '道具', ability: '特性', status: '異常狀態', hazard: '入場陷阱', recoil: '反作用力', healing: '回復', confusion: '混亂', 'Leech Seed': '寄生種子', binding: '束縛', curse: '詛咒', unknown: '原因不明',
+  rain: '下雨', sun: '大晴天', sand: '沙暴', snow: '下雪',
+
+  // Battle: playback
+  Play: '播放', Pause: '暫停', 'Back to the start': '回到開頭', 'Step back': '上一步', 'Step forward': '下一步', 'Back to live': '回到即時', 'Playback speed': '播放速度',
+  'Undo all corrections': '復原所有修正', 'Undo every correction and bring back the turn log as it was first read?': '要復原所有修正，回到最初讀取的回合紀錄嗎？',
+  'This turn log has no events to replay.': '這份回合紀錄沒有可重播的內容。', 'This game has no events to replay.': '這一場沒有可重播的內容。',
+  'Pick a turn log': '選擇回合紀錄', '{title} · live now': '{title} · 擷取中', 'Import one': '匯入一份',
+  'This video is still being read. Check Import for its progress.': '這部影片還在讀取。請到「匯入」查看進度。', 'Reading this source failed.': '讀取這個來源失敗。', 'No battle was read.': '沒有讀到對戰。',
+
+  // Battle: your team
+  'Your team': '我的隊伍', 'Copy paste': '複製隊伍', 'Could not copy: the browser did not allow it.': '無法複製：瀏覽器不允許。',
+  'From the in-game team sheet': '來自遊戲內的隊伍畫面', 'From the open team sheet': '來自公開隊伍表', 'From team preview': '來自隊伍預覽', '{n} of {all} exact': '{all} 隻中有 {n} 隻準確',
+  'from team preview, not on the sheet': '來自隊伍預覽，不在隊伍畫面上', Exact: '準確', 'Stat points not read': '未讀到能力點數', 'Stat points assumed ({why})': '能力點數為推測（{why}）',
+  'item not read': '未讀到道具', 'ability not read': '未讀到特性', 'item and ability not read': '未讀到道具與特性',
+
+  // Battle: a live capture
+  LIVE: '即時', Paused: '已暫停', 'Battle continues': '對戰進行中', '{n} s behind': '落後 {n} 秒', 'Stop capture': '停止擷取', 'Stop capture?': '要停止擷取嗎？', 'Keep going': '繼續擷取', 'Game area': '遊戲範圍',
+  'No battle yet': '尚未開始對戰', over: '已結束', 'No picture': '沒有畫面', 'Waiting for a picture from {title}…': '正在等待{title}的畫面…', 'Earlier turns have no video': '先前的回合沒有影片',
+  'Stopping. The last text is being read.': '正在停止，讀取最後的文字中。', 'Is only the game in the box? Drag a corner to fix it.': '框內是否只有遊戲畫面？拖曳角落即可修正。', Done: '完成',
+  'Sharing ended. Your turn log is kept.': '分享已結束。回合紀錄會保留。', 'Share again': '重新分享', Finish: '結束',
+  'Nothing read yet. In a battle already? Check the box.': '還沒有讀到內容。已經在對戰了嗎？請檢查方框。', 'Check game area': '檢查遊戲範圍',
+  'Waiting for a battle. Queue up, and the steps start by themselves.': '正在等待對戰。開始配對後，步驟會自動出現。', 'Waiting for the next game': '正在等待下一場', 'Choosing moves': '選擇招式中',
+  'Steps appear here once a battle starts.': '對戰開始後，步驟會出現在這裡。',
+  'The picture reads as {screen}. Reading goes on as that.': '畫面判定為「{screen}」，將以此繼續讀取。', 'The capture ended early: {why}': '擷取提早結束：{why}',
+
+  // Battle: their sets
+  'Their sets': '對手配置', Nature: '性格', any: '任意', 'raised by nature': '因性格提升', 'lowered by nature': '因性格降低', seen: '已看到', listed: '常見',
+  '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
+  'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', '% = chance, by ladder usage of the listed sets that still fit': '% = 機率，依仍符合的常見配置在天梯的使用率計算',
+  'No opposing Pokémon was read in this game.': '這一場沒有讀到對手的寶可夢。', 'Change your team': '更換我的隊伍', 'Your stat points are needed': '需要你的能力點數', 'Check their sets': '分析對手配置',
+  'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍',
+  'Damage and Speed are worked out from your own sets. Not known: {names}.': '傷害與速度是依你自己的配置計算的。尚缺：{names}。',
+  'Damage and Speed are worked out from your own sets. A set pasted here replaces the one of the same Pokémon.': '傷害與速度是依你自己的配置計算的。在這裡貼上的配置會取代同一隻寶可夢原本的配置。',
+  'Next time, open your team’s two tabs in the game while recording and this is filled in for you.': '下次錄影時，在遊戲中打開隊伍的兩個分頁，這裡就會自動填好。',
+  unsure: '不確定', only: '唯一', 'listed one': '常見配置', '+{n} more': '另有 {n} 種', 'Fewer spreads ▴': '收起分配 ▴', '{n} more spread ▾': '另有 {n} 種分配 ▾', '{n} more spreads ▾': '另有 {n} 種分配 ▾',
+  'Spreads nobody lists could not all be checked': '無法檢查所有不常見的分配', 'Only a spread nobody lists fits': '只有不常見的分配才符合', 'No legal spread fits: a reading may be wrong, or its ability is not the usual one': '沒有合法的分配符合：可能有數值讀錯，或特性不是常見的那一種',
+  'Any legal spread': '所有合法分配', 'only with an unread crit': '須有未讀到的擊中要害', 'natures nobody lists': '不常見的性格', 'chance of the nature': '性格機率', '+{n} rarer nature': '另有 {n} 種少見性格', '+{n} rarer natures': '另有 {n} 種少見性格',
+  '{n} reading not used here': '有 {n} 筆讀取未用於此處', '{n} readings not used here': '有 {n} 筆讀取未用於此處', '{some} of {n} reading narrowed it': '{n} 筆讀取中有 {some} 筆縮小了範圍', '{some} of {n} readings narrowed it': '{n} 筆讀取中有 {some} 筆縮小了範圍',
+  'sets that fit': '符合的配置', 'of {total}': '共 {total}', Damage: '傷害', Item: '道具', 'HP unsure, not counted': 'HP 不確定，未計入', 'HP reading unsure': 'HP 讀取不確定',
+
+  // Battle: a broadcast's two players
+  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{what}: {side}': '{what}：{side}', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
+  'Pasted set': '貼上的配置', 'All {n} set fit': '{n} 組都符合', 'All {n} sets fit': '{n} 組都符合', '% = chance, by ladder usage': '% = 機率，依天梯使用率計算', 'games {first}–{last} together': '第 {first} 至 {last} 場一起計算',
+  'No Pokémon was read in this game.': '這一場沒有讀到寶可夢。', 'disagrees with another reading': '與另一筆讀取矛盾', 'not counted': '未計入',
+
+  // Battle: corrections (ui/public/edit.js, the fields of ui/log-edit.mjs)
+  'No time': '無時間', 'this one': '這一步', Save: '儲存', Add: '新增', Back: '返回', 'New step after {time}': '在 {time} 之後新增步驟', 'Kind of step': '步驟種類',
+  'Add a step after': '在後面新增步驟', 'Start a new game here': '從這裡開始新的一場', 'Join with previous game': '與前一場合併', 'Delete this step from the turn log?': '要從回合紀錄刪除這一步嗎？',
+  'Start a new game at this step? Everything from here on moves to the new game.': '要從這一步開始新的一場嗎？之後的內容都會移到新的一場。', 'Join this game with the one before it?': '要把這一場與前一場合併嗎？',
+  'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
+  Side: '哪一方', Slot: '位置', Pokémon: '寶可夢', Turn: '回合', 'Line-up': '場上寶可夢', Targets: '目標', Unit: '單位', Cause: '原因', Effect: '效果', 'Critical hit': '擊中要害', Out: '收回', In: '派出', 'Mega form': '超級進化形態', Ability: '特性', 'Stat changes': '能力變化', Winner: '獲勝方', Forfeit: '棄權',
+  'edit|From': '變化前', 'edit|To': '變化後',
+  Yours: '我方', Theirs: '對手', Left: '左', Right: '右', '%': '%', Points: '點數', 'Super effective': '效果絕佳', Resisted: '效果不好', Immune: '沒有效果', 'No effect': '沒有效果',
+  Weather: '天氣', Terrain: '場地', Status: '異常狀態', Hazard: '入場陷阱', Recoil: '反作用力', Healing: '回復', Confusion: '混亂', Binding: '束縛', Curse: '詛咒',
+  Asleep: '睡眠', Burned: '灼傷', Paralysed: '麻痺', Frozen: '冰凍', Poisoned: '中毒', 'Badly poisoned': '劇毒', 'No status': '無異常狀態', Mega: '超級進化', 'Not seen': '未看到', None: '無', 'Not known': '未知',
+  'Your left': '我方左側', 'Your right': '我方右側', 'Their left': '對手左側', 'Their right': '對手右側', '{place} ({name})': '{place}（{name}）', '82% or 120/202': '82% 或 120/202',
+};
+
+// What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what
+// stands in it, which is then translated too: see `words` in ui/i18n.mjs.
+export const TOLD = {
+  'The tracker app answered {n}.': '對戰紀錄程式回應了 {n}。', 'Something went wrong in the tracker app; the terminal has the details.': '對戰紀錄程式發生錯誤，詳情請看終端機。',
+  'The Battle page could not be opened ({n}).': '無法開啟對戰頁面（{n}）。', 'The window could not be shared: {why:any}': '無法分享視窗：{why}',
+  'Whole screen {n:number}': '整個螢幕 {n}',
+
+  // imports
+  'There is no screen called "{name}". The reader knows: {names}.': '沒有名為「{name}」的畫面。可讀取的有：{names}。', 'No such turn log.': '找不到這份回合紀錄。', 'The file is too large.': '檔案太大。', 'The file is empty.': '檔案是空的。',
+  'This is neither a turn log nor an OCR file: its lines have no "type" and no "regions".': '這不是回合紀錄，也不是 OCR 檔：內容沒有「type」也沒有「regions」。',
+  'This file has no "match" or "turn" lines, so there is nothing to replay.': '這個檔案沒有「match」或「turn」的內容，沒有可重播的對戰。',
+  'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
+  'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
+  'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
+  'This video is larger than the limit for a dropped file ({size}). Paste its path instead: a video read by path is not copied.': '這部影片超過拖放檔案的大小上限（{size}）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
+  'This part of the video is larger than the limit for a dropped video ({size}). Choose a shorter From–To.': '這段影片超過拖放影片的大小上限（{size}）。請縮短開始到結束的範圍。',
+  'The download stopped making progress for {n:number} s, so it was stopped. Try again.': '下載有 {n} 秒沒有進展，已經停止。請再試一次。', 'yt-dlp downloaded nothing.': 'yt-dlp 沒有下載到任何內容。', 'A live stream can be read once it has ended.': '直播要結束後才能讀取。', 'yt-dlp could not start: {why:any}': '無法啟動 yt-dlp：{why}', 'yt-dlp stopped with code {code}.': 'yt-dlp 已停止，代碼 {code}。',
+  'yt-dlp is not installed. Install it ({how}) and try again.': '尚未安裝 yt-dlp。請安裝（{how}）後再試一次。',
+  'The parser could not read this OCR file: {why:told}': '無法解析這個 OCR 檔：{why}', 'it stopped with code {code}.': '程式已停止，代碼 {code}。',
+  'The reader stopped with code {code}.': '讀取程式已停止，代碼 {code}。', 'The live reader stopped with code {code}.': '即時讀取程式已停止，代碼 {code}。', 'The terminal running the app shows its last output.': '執行程式的終端機會顯示它最後的輸出。',
+  'The package {name} is not installed. Run "npm install" in the tracker\'s folder, then start the app again.': '尚未安裝套件 {name}。請在對戰紀錄的資料夾執行「npm install」，再重新啟動程式。',
+
+  // live captures
+  'ffmpeg is not installed, or not on the PATH. The README says how to install it.': '尚未安裝 ffmpeg，或它不在 PATH 中。安裝方式請看 README。', 'The capture devices could not be listed: {why:any}': '無法列出擷取裝置：{why}',
+  'That source is not connected any more. Pick another one.': '這個來源已經中斷連接。請選擇其他來源。', 'Pick what to capture first.': '請先選擇要擷取的來源。', 'A live capture is already running. Stop it before starting another.': '已有即時擷取正在進行。請先停止它再開始新的擷取。',
+  'This live capture is not running any more.': '這個即時擷取已經結束。', 'The picture could not be looked at: {why:any}': '無法檢查畫面：{why}',
+  'This capture has turns read as {now:screen}, so it goes on as that. To read {next:screen}, stop the capture and start a new one.': '這次擷取已有以「{now}」讀取的回合，所以會繼續以此讀取。若要讀取「{next}」，請停止擷取並重新開始。',
+  'no picture came from the shared window for {n:number} minutes': '分享的視窗有 {n} 分鐘沒有畫面', 'Stopped before any battle text was read.': '在讀到對戰文字前就停止了。', 'Stopped before the capture showed a picture.': '在擷取到畫面前就停止了。', 'Stopped before it finished.': '在完成前就停止了。',
+
+  // why a video or a capture shows no battle
+  'No battle text was read.': '沒有讀到對戰文字。', 'A move-choice screen was found, but no battle could be read from it.': '找到了選擇招式的畫面，但無法從中讀出對戰。', 'Text was read, but no move-choice screen was found.': '讀到了文字，但沒有找到選擇招式的畫面。',
+  "If this was a battle, the box may not have matched the game's edges.": '如果當時正在對戰，方框可能沒有對準遊戲畫面的邊緣。',
+  'It was read as {screen:screen}, as asked.': '依你的選擇以「{screen}」讀取。', 'It was read as {screen:screen}, picked from the shape of the picture.': '依畫面形狀判斷，以「{screen}」讀取。',
+  'If the video shows another screen or language, read it again as {screens:screens}.': '如果影片是其他畫面或語言，請改以{screens}重新讀取。', 'If the capture shows another screen or language, start it again as {screens:screens}.': '如果擷取的是其他畫面或語言，請改以{screens}重新開始。',
+
+  // corrections
+  'No English name is known for {name}. Pick it from the list, or type it in English.': '找不到「{name}」的英文名稱。請從清單選擇，或輸入英文名稱。',
+  'This turn log is not finished yet.': '這份回合紀錄尚未完成。', 'This turn log has changed since the page loaded it. Reload the page and try again.': '頁面載入後，這份回合紀錄已有變更。請重新載入頁面再試一次。', 'This turn log has no corrections to undo.': '這份回合紀錄沒有可復原的修正。',
+  '{field:label}: needs a number.': '{field}：需要數字。', '{field:label}: needs a whole number.': '{field}：需要整數。', '{field:label}: needs a number from {min:number} to {max:number}.': '{field}：需要 {min} 到 {max} 之間的數字。', '{field:label}: needs a number of {min:number} or more.': '{field}：需要 {min} 以上的數字。',
+  '{field:label}: HP needs a percentage from 0 to 100, or current and maximum points.': '{field}：HP 需要 0 到 100 的百分比，或目前與最大的點數。', '{field:label}: is either on or off.': '{field}：只能是開或關。', '{field:label}: cannot be empty.': '{field}：不能空白。',
+  '{field:label}: needs a name.': '{field}：需要名稱。', '{field:label}: needs one of {list}.': '{field}：必須是 {list} 其中之一。', '{field:label}: needs any of {list}.': '{field}：只能是 {list}。',
+  '{field:label}: needs stages from -6 to +6 for Atk, Def, SpA, SpD, Spe, accuracy or evasion.': '{field}：攻擊、防禦、特攻、特防、速度、命中率或閃避率需要 -6 到 +6 的階級。',
+  '{field:label}: needs both sides.': '{field}：需要雙方的資料。', '{field:label}: needs at least one Pokémon on the field.': '{field}：場上至少需要一隻寶可夢。', '{field:label}: {place} needs a Pokémon name.': '{field}：{place} 需要寶可夢名稱。',
+  '{field:label}: {place} has a status the log does not know.': '{field}：{place} 的異常狀態不在紀錄支援的範圍內。', '{field:label}: {place}: Mega is either on or off.': '{field}：{place} 的超級進化只能是開或關。',
+  'Nothing was changed.': '沒有任何變更。', 'Item or ability: give one of the two.': '道具或特性：請填寫其中一個。', 'There is no step at that place in the log any more.': '紀錄中的這個位置已經沒有步驟。',
+  'The line that starts a game cannot be changed here.': '一場對戰的開頭不能在這裡修改。', 'The line that starts a game cannot be deleted. Use "Join with previous game" instead.': '一場對戰的開頭不能刪除。請改用「與前一場合併」。', 'A game is not added as a step. Use "Start a new game here" instead.': '一場對戰不能當成步驟新增。請改用「從這裡開始新的一場」。',
+  'A game already starts here.': '這裡已經是一場的開頭。', 'This is the first game, so there is no game before it to join with.': '這是第一場，前面沒有可合併的對戰。',
+
+  // the review
+  'There is no such game in this turn log.': '這份回合紀錄沒有這一場。', 'No set with stat points was found.': '找不到含能力點數的配置。', 'Paste the team as PokéCal or Showdown exports it, with its "SPs:" lines.': '請貼上 PokéCal 或 Showdown 匯出的隊伍，需包含「SPs:」的內容。',
+  'Your {name:pokemon}: paste gives {hp:number} HP but the game showed {shown:number}': '你的{name}：貼上的配置算出 {hp} HP，但遊戲顯示 {shown}',
+  'Moved before your {name:pokemon}': '比我方{name}先行動', 'Moved after your {name:pokemon}': '比我方{name}後行動', 'Moved before your {name:pokemon} in Trick Room': '在戲法空間中比我方{name}先行動', 'Moved after your {name:pokemon} in Trick Room': '在戲法空間中比我方{name}後行動',
+  'Used {moves:moves} without leaving': '沒有離場就使出{moves}', 'Used {move:move}, a status move': '使出變化招式{move}',
+  '{move:move} knocked out your {name:pokemon}': '{move}擊倒我方{name}', '{move:move} knocked out your {name:pokemon} (critical hit)': '{move}擊倒我方{name}（擊中要害）',
+  '{move:move} did {n:number} HP to your {name:pokemon}': '{move}對我方{name}造成 {n} HP 傷害', '{move:move} did {n:number} HP to your {name:pokemon} (critical hit)': '{move}對我方{name}造成 {n} HP 傷害（擊中要害）',
+  'Knocked out by {move:move} from your {name:pokemon}': '被我方{name}的{move}擊倒', 'Knocked out by {move:move} from your {name:pokemon} (critical hit)': '被我方{name}的{move}擊倒（擊中要害）', 'Knocked out by {move:move}': '被{move}擊倒', 'Knocked out by {move:move} (critical hit)': '被{move}擊倒（擊中要害）',
+  'Took {n:number}% from {move:move} of your {name:pokemon}': '受到我方{name}的{move}，損失 {n}%', 'Took {n:number}% from {move:move} of your {name:pokemon} (critical hit)': '受到我方{name}的{move}，損失 {n}%（擊中要害）', 'Took {n:number}% from {move:move}': '受到{move}，損失 {n}%', 'Took {n:number}% from {move:move} (critical hit)': '受到{move}，損失 {n}%（擊中要害）',
+
+  // the review of a broadcast, where neither side is yours
+  'Moved before {name:pokemon}': '比{name}先行動', 'Moved after {name:pokemon}': '比{name}後行動', 'Moved before {name:pokemon} in Trick Room': '在戲法空間中比{name}先行動', 'Moved after {name:pokemon} in Trick Room': '在戲法空間中比{name}後行動',
+  '{move:move} knocked out {name:pokemon} from {n:number}%': '{move}擊倒剩下 {n}% 的{name}', '{move:move} knocked out {name:pokemon} from {n:number}% (critical hit)': '{move}擊倒剩下 {n}% 的{name}（擊中要害）',
+  '{move:move} did {n:number}% to {name:pokemon}': '{move}對{name}造成 {n}% 傷害', '{move:move} did {n:number}% to {name:pokemon} (critical hit)': '{move}對{name}造成 {n}% 傷害（擊中要害）',
+  'Knocked out from {n:number}% by {name:pokemon}’s {move:move}': '剩下 {n}% 時被{name}的{move}擊倒', 'Knocked out from {n:number}% by {name:pokemon}’s {move:move} (critical hit)': '剩下 {n}% 時被{name}的{move}擊倒（擊中要害）',
+  'Took {n:number}% from {name:pokemon}’s {move:move}': '受到{name}的{move}，損失 {n}%', 'Took {n:number}% from {name:pokemon}’s {move:move} (critical hit)': '受到{name}的{move}，損失 {n}%（擊中要害）',
+
+  // what the parser notes for a step no message told (parse.mjs)
+  'not on the next choose screen; {line:any}': '不在下一個選擇畫面上；{line}', 'choose-screen diff': '由選擇畫面的差異推得', 'choose-screen diff after {move:move}': '由{move}之後選擇畫面的差異推得', 'no result line after {move:move}': '{move}之後沒有讀到結果訊息', 'HP plate after {move:move}': '讀自{move}之後的 HP 欄', 'HP plate': '讀自 HP 欄',
+};

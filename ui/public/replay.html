@@ -7,31 +7,31 @@
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main" data-t>Skip to content</a>
 <div class="app">
   <header class="app-header">
-    <a class="brand" href="./" translate="no">Poké<span>Cal</span><small>Tracker</small></a>
-    <nav class="page-nav" aria-label="Tracker pages">
-      <a href="./">Import</a>
-      <a class="active" href="./replay.html" aria-current="page">Battle</a>
+    <a class="brand" href="./" translate="no">Poké<span>Cal</span><small data-t>Tracker</small></a>
+    <nav class="page-nav" aria-label="Tracker pages" data-t-attr="aria-label">
+      <a href="./" data-t>Import</a>
+      <a class="active" href="./replay.html" aria-current="page" data-t>Battle</a>
     </nav>
-    <div class="header-tools"><div class="segmented" data-games role="group" aria-label="Game" hidden></div></div>
+    <div class="header-tools"><div class="segmented" data-games role="group" aria-label="Game" data-t-attr="aria-label" hidden></div><label class="language-switch"><span data-t>Language</span><select data-language><option value="en" lang="en">English</option><option value="zh-TW" lang="zh-TW">繁體中文</option></select></label></div>
   </header>
   <main id="main">
     <h1 class="visually-hidden" data-title>Battle</h1>
     <p class="status-line" role="status" data-status hidden></p>
-    <button type="button" class="link" data-revert="empty" hidden>Undo all corrections</button>
+    <button type="button" class="link" data-revert="empty" hidden data-t>Undo all corrections</button>
     <section class="card empty-state" data-picker hidden></section>
     <div class="stack" data-replay hidden>
       <div class="replay-main">
-        <section class="card stage" aria-label="Field" data-stage>
+        <section class="card stage" aria-label="Field" data-t-attr="aria-label" data-stage>
           <div class="stage-head"><span class="pill danger" data-live hidden>LIVE</span><h2 data-turn></h2><span class="pill warning" data-behind hidden></span><span data-field class="stage-head"></span>
             <span class="live-tools" data-live-tools hidden>
-              <span class="segmented" role="group" aria-label="View" data-view hidden><button type="button" data-view-as="video">Video</button><button type="button" data-view-as="field">Field</button></span>
-              <button type="button" data-area hidden>Game area</button>
+              <span class="segmented" role="group" aria-label="View" data-t-attr="aria-label" data-view hidden><button type="button" data-view-as="video" data-t>Video</button><button type="button" data-view-as="field" data-t>Field</button></span>
+              <button type="button" data-area hidden data-t>Game area</button>
               <button type="button" data-live-stop><svg class="stop-icon" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2"></rect></svg><span data-live-stop-text>Stop capture</span></button>
             </span>
-            <span class="live-tools" role="group" aria-labelledby="stop-question" data-stop-question hidden><strong id="stop-question">Stop capture?</strong><button type="button" class="primary" data-stop-no>Keep going</button><button type="button" class="danger-text" data-stop-yes>Stop</button></span>
+            <span class="live-tools" role="group" aria-labelledby="stop-question" data-stop-question hidden><strong id="stop-question" data-t>Stop capture?</strong><button type="button" class="primary" data-stop-no data-t>Keep going</button><button type="button" class="danger-text" data-stop-yes data-t>Stop</button></span>
           </div>
           <div class="live-picture" data-picture hidden></div>
           <div class="field-view" data-field-view>
@@ -47,28 +47,28 @@
           </div>
         </section>
         <section class="card steps" aria-labelledby="steps-title">
-          <div class="segmented panel-tabs" role="group" aria-label="Panel" data-panel-tabs><button type="button" data-panel="steps">Steps</button><button type="button" data-panel="sets">Their sets</button></div>
+          <div class="segmented panel-tabs" role="group" aria-label="Panel" data-t-attr="aria-label" data-panel-tabs><button type="button" data-panel="steps" data-t>Steps</button><button type="button" data-panel="sets">Their sets</button></div>
           <div class="panel" data-steps-panel>
-          <div class="steps-head" data-steps-head><h3 id="steps-title" data-steps-title></h3><span class="steps-tools"><span class="meta" data-steps-count></span><button type="button" data-edit aria-pressed="false">Edit</button></span></div>
-          <button type="button" class="link" data-revert="panel" hidden>Undo all corrections</button>
+          <div class="steps-head" data-steps-head><h3 id="steps-title" data-steps-title></h3><span class="steps-tools"><span class="meta" data-steps-count></span><button type="button" data-edit aria-pressed="false" data-t>Edit</button></span></div>
+          <button type="button" class="link" data-revert="panel" hidden data-t>Undo all corrections</button>
           <ol data-steps></ol>
           </div>
           <div class="panel" data-sets-panel hidden></div>
         </section>
       </div>
-      <section class="card controls" aria-label="Playback" data-controls>
+      <section class="card controls" aria-label="Playback" data-t-attr="aria-label" data-controls>
         <div class="buttons">
-          <button type="button" class="icon" data-act="start" aria-label="Back to the start">⏮</button>
-          <button type="button" class="icon" data-act="prev" aria-label="Step back">◀</button>
+          <button type="button" class="icon" data-act="start" aria-label="Back to the start" data-t-attr="aria-label">⏮</button>
+          <button type="button" class="icon" data-act="prev" aria-label="Step back" data-t-attr="aria-label">◀</button>
           <button type="button" class="primary play" data-act="play">Play</button>
-          <button type="button" class="icon" data-act="next" aria-label="Step forward">▶</button>
-          <button type="button" class="primary" data-act="live" hidden>Back to live</button>
-          <button type="button" class="speed" data-act="speed" aria-label="Playback speed">1×</button>
+          <button type="button" class="icon" data-act="next" aria-label="Step forward" data-t-attr="aria-label">▶</button>
+          <button type="button" class="primary" data-act="live" hidden data-t>Back to live</button>
+          <button type="button" class="speed" data-act="speed" aria-label="Playback speed" data-t-attr="aria-label">1×</button>
         </div>
-        <div class="turns" data-turns role="group" aria-label="Turns"></div>
+        <div class="turns" data-turns role="group" aria-label="Turns" data-t-attr="aria-label"></div>
       </section>
       <section class="card team-panel" aria-labelledby="team-title" data-team hidden>
-        <div class="logs-head"><h3 id="team-title">Your team</h3><span class="meta"><span data-team-source></span> <button type="button" class="link" data-team-copy>Copy paste</button></span></div>
+        <div class="logs-head"><h3 id="team-title" data-t>Your team</h3><span class="meta"><span data-team-source></span> <button type="button" class="link" data-team-copy data-t>Copy paste</button></span></div>
         <div class="team-grid" data-team-sets></div>
       </section>
     </div>
