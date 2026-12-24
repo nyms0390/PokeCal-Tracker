@@ -3,6 +3,8 @@ import { buildReplay, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
 import { stepText, hpText, hpLabel } from './replay-text.mjs';
 import { editor } from './edit.js';
+import { translatePage } from './language.js';
+import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, told } from './i18n.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
 import * as share from './share.js';
@@ -13,7 +15,7 @@ import { screenText } from './screens.mjs';
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
 const STATUS = { slp: 'SLP', brn: 'BRN', par: 'PAR', frz: 'FRZ', psn: 'PSN', tox: 'TOX' };
 const STAGE = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
-const FIELD = { weather: (v) => ({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', snow: 'Snow' }[v] ?? v), terrain: (v) => `${v[0].toUpperCase()}${v.slice(1)} Terrain` };
+const FIELD = { weather: (v) => t({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', snow: 'Snow' }[v] ?? v), terrain: (v) => t(`${v[0].toUpperCase()}${v.slice(1)} Terrain`) };
 const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
 const LABEL_EDGE_PX = 90; // keeps the move label inside the field
@@ -49,23 +51,23 @@ function monCard(mon, ref, focus) {
   const types = log.pokemon[mon.species]?.types ?? [];
   const pct = mon.hp == null ? null : mon.hp.pct != null ? mon.hp.pct : mon.hp.max ? (mon.hp.cur / mon.hp.max) * 100 : null;
   const tags = [
-    ...types.map((t) => { const b = el('span', { className: 'type-badge', textContent: t }); b.style.background = TYPE_COLORS[t] ?? '#777'; return b; }),
-    mon.status ? el('span', { className: 'pill status', textContent: STATUS[mon.status] ?? mon.status }) : null,
-    mon.fainted ? el('span', { className: 'pill danger', textContent: 'Fainted' }) : null,
-    mon.ability ? el('span', { className: 'pill', textContent: mon.ability }) : null,
-    mon.item ? el('span', { className: 'pill', textContent: mon.item }) : null,
-    ...Object.entries(mon.stages ?? {}).filter(([, v]) => v).map(([k, v]) => el('span', { className: `pill ${v > 0 ? 'good' : 'warning'}`, textContent: `${STAGE[k] ?? k} ${v > 0 ? '+' : ''}${v}` })),
+    ...types.map((type) => { const b = el('span', { className: 'type-badge', textContent: nameOf('type', type) }); b.style.background = TYPE_COLORS[type] ?? '#777'; return b; }),
+    mon.status ? el('span', { className: 'pill status', textContent: t(STATUS[mon.status] ?? mon.status) }) : null,
+    mon.fainted ? el('span', { className: 'pill danger', textContent: t('Fainted') }) : null,
+    mon.ability ? el('span', { className: 'pill', textContent: nameOf('ability', mon.ability) }) : null,
+    mon.item ? el('span', { className: 'pill', textContent: nameOf('item', mon.item) }) : null,
+    ...Object.entries(mon.stages ?? {}).filter(([, v]) => v).map(([k, v]) => el('span', { className: `pill ${v > 0 ? 'good' : 'warning'}`, textContent: `${t(STAGE[k] ?? k)} ${v > 0 ? '+' : ''}${v}` })),
   ];
   // No percentage (HP never read, or read in points with the maximum unknown): a full striped bar, not an empty one.
   const unknown = pct == null && !mon.fainted;
   const bar = el('div', { className: `hp${mon.hpUnread || unknown ? ' unread' : pct != null && pct <= 20 ? ' low' : pct != null && pct <= 50 ? ' mid' : ''}` }, el('div'));
   bar.firstChild.style.width = `${unknown ? 100 : Math.max(0, Math.min(100, pct ?? 0))}%`;
   const card = el('article', { className: `mon${mon.fainted ? ' fainted' : ''}${focus.actor === ref ? ' actor' : ''}${focus.targets.includes(ref) && focus.actor !== ref ? ' target' : ''}` },
-    el('div', { className: 'mon-top' }, sprite(ref.split('.')[0], mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: mon.species }), el('div', { className: 'mon-tags' }, ...tags))),
+    el('div', { className: 'mon-top' }, sprite(ref.split('.')[0], mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: nameOf('pokemon', mon.species) }), el('div', { className: 'mon-tags' }, ...tags))),
     bar,
     el('div', { className: 'hp-text', textContent: hpLabel(mon) }));
   card.dataset.ref = ref;
-  card.setAttribute('aria-label', `${mon.species}, ${mon.fainted ? 'fainted' : `HP ${hpText(mon.hp)}${mon.hpUnread ? ', new value not read' : ''}`}`);
+  card.setAttribute('aria-label', listOf([nameOf('pokemon', mon.species), mon.fainted ? t('fainted') : `HP ${hpText(mon.hp)}`, ...(mon.hpUnread && !mon.fainted ? [t('new value not read')] : [])]));
   return card;
 }
 
@@ -108,8 +110,8 @@ function drawArrow(focus) {
     : targets.length ? { x: (from.x + targets[0].x) / 2, y: (from.y + targets[0].y) / 2 }
       : from ? { x: from.x, y: from.y + from.inward * 16 } : null;
   if (!anchor) return;
-  const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
-  label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
+  const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: t('super effective') }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: t('resisted') }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: t('no effect') }) : null;
+  label.replaceChildren(nameOf('move', focus.move), effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: t('critical hit') }) : '');
   label.style.left = `${Math.max(LABEL_EDGE_PX, Math.min(box.width - LABEL_EDGE_PX, anchor.x))}px`;
   label.style.top = `${anchor.y}px`;
   label.hidden = false;
@@ -136,33 +138,36 @@ function forward() {
   if (atEnd()) showGame(gameIndex + 1, 0); else { at += 1; render(); }
   return true;
 }
-const messageOf = (step) => (step.event.type === 'turn' ? `Turn ${step.event.n}` : step.event.raw || stepText(step));
+const turnText = (n) => (n ? t('Turn {n}', { n }) : t('Before turn 1'));
+// The game's own message stays as it was read, in the game's language; told() knows only what the parser itself notes.
+const messageOf = (step) => (step.event.type === 'turn' ? turnText(step.event.n) : told(step.event.raw) || stepText(step));
+let draft = null; // what is typed into a correction's form, for as long as the page is drawn in another language
 let shown = {}; // what the step list and the turn ticks were last built for
 function render() {
   const step = replay.steps[at];
   const state = step.state;
-  $('[data-turn]').textContent = state.turn ? `Turn ${state.turn}` : 'Before turn 1';
+  $('[data-turn]').textContent = turnText(state.turn);
   $('[data-field]').replaceChildren(...[
     state.field.weather ? el('span', { className: 'pill selected', textContent: `${FIELD.weather(state.field.weather)}${state.field.weatherTurns ? ` · ${state.field.weatherTurns}` : ''}` }) : null,
     state.field.terrain ? el('span', { className: 'pill good', textContent: FIELD.terrain(state.field.terrain) }) : null,
-    state.field.trickRoom ? el('span', { className: 'pill selected', textContent: 'Trick Room' }) : null,
-    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: `Tailwind: ${s === 'you' ? 'yours' : 'theirs'}` })),
-    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: `${x}: ${s === 'you' ? 'yours' : 'theirs'}` }))),
+    state.field.trickRoom ? el('span', { className: 'pill selected', textContent: t('Trick Room') }) : null,
+    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: t(s === 'you' ? '{what}: yours' : '{what}: theirs', { what: nameOf('move', 'Tailwind') }) })),
+    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: t(s === 'you' ? '{what}: yours' : '{what}: theirs', { what: nameOf('move', x) }) }))),
   ].filter(Boolean));
   for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
   $('[data-message]').textContent = messageOf(step);
-  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? 'Their ' : ''}${b.species} · ${b.fainted ? 'fainted' : hpLabel(b)}` })));
-  $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: 'Bench' }), ...bench] : []));
+  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${side === 'opp' ? t('Their {name}', { name: nameOf('pokemon', b.species) }) : nameOf('pokemon', b.species)} · ${b.fainted ? t('fainted') : hpLabel(b)}` })));
+  $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: t('Bench') }), ...bench] : []));
 
   const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
-  $('[data-steps-title]').textContent = step.turn ? `Turn ${step.turn}` : 'Before turn 1';
+  $('[data-steps-title]').textContent = turnText(step.turn);
   $('[data-steps-count]').textContent = `${inTurn.indexOf(step) + 1} / ${inTurn.length}`;
   // The step list is built once per turn and the turn ticks once per game; a step only moves the marks.
   // A clicked step or tick gives up focus, so Space goes on playing and pausing afterwards.
   if (shown.replay !== replay) {
     $('[data-turns]').replaceChildren(...replay.turns.map(({ index, n }) => {
-      const b = el('button', { type: 'button', className: 'turn-tick', textContent: index ? `T${n}` : 'Start' });
-      b.setAttribute('aria-label', index ? `Turn ${n}` : 'Before turn 1');
+      const b = el('button', { type: 'button', className: 'turn-tick', textContent: index ? t('T{n}', { n }) : t('Start') });
+      b.setAttribute('aria-label', turnText(index ? n : null));
       b.dataset.index = index;
       b.addEventListener('click', () => { b.blur(); go(replay.steps.findIndex((s) => s.turnIndex === index)); });
       return b;
@@ -174,14 +179,14 @@ function render() {
   if (shown.replay !== replay || shown.all !== all || (!all && shown.turnIndex !== step.turnIndex) || editing || shown.editing) {
     let turn = null;
     $('[data-steps]').replaceChildren(...(all ? replay.steps : inTurn).flatMap((s) => {
-      if (editing && s.index === at) return el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false) }));
-      const words = el('span', { textContent: `${stepText(s)}${all && s.event.type === 'turn' ? ' begins' : ''}` });
+      if (editing && s.index === at) return el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }));
+      const words = el('span', { textContent: all && s.event.type === 'turn' ? t('Turn {n} begins', { n: s.event.n }) : stepText(s) });
       // A step a person changed or added says so.
-      if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: 'edited' }));
+      if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
       const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), words);
       b.dataset.index = s.index;
       b.addEventListener('click', () => { b.blur(); go(s.index); });
-      const head = all && s.turnIndex !== turn ? el('li', { className: 'turn-head', textContent: s.turn ? `Turn ${s.turn}` : 'Before turn 1' }) : null;
+      const head = all && s.turnIndex !== turn ? el('li', { className: 'turn-head', textContent: turnText(s.turn) }) : null;
       turn = s.turnIndex;
       return [head, el('li', {}, b)].filter(Boolean);
     }));
@@ -194,7 +199,7 @@ function render() {
   mark('[data-turns] button', step.turnIndex, 'true');
 
   const play = $('[data-act="play"]');
-  play.textContent = playing ? 'Pause' : atNewest() ? 'Replay' : 'Play';
+  play.textContent = t(playing ? 'Pause' : atNewest() ? 'Replay' : 'Play');
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
@@ -250,13 +255,18 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at].focus); });
 
 // Corrections. The server applies one (ui/log-edit.mjs) and answers with the whole log again.
+// Names to suggest while typing a Pokémon: the English ones are asked for once, the Chinese ones the page has.
+let suggested = [];
+async function suggestNames() {
+  if (!suggested.length) suggested = await api('/api/pokemon-names').catch(() => []);
+  const list = getLocale() === 'en' ? suggested : allNames('pokemon');
+  $('#pokemon-names').replaceChildren(...(list.length ? list : suggested).map((value) => el('option', { value })));
+}
 function setEditing(on) {
   editing = on;
   if (on) {
     stop();
-    // Names to suggest while typing a Pokémon, asked for once.
-    const names = $('#pokemon-names');
-    if (!names.childElementCount) api('/api/pokemon-names').then((all) => names.replaceChildren(...all.map((n) => el('option', { value: n }))), () => {});
+    suggestNames();
   }
   render();
 }
@@ -284,9 +294,9 @@ function nothingToReplay() {
 }
 for (const b of document.querySelectorAll('[data-revert]')) {
   b.addEventListener('click', async () => {
-    if (!confirm('Undo every correction and bring back the turn log as it was first read?')) return;
+    if (!confirm(t('Undo every correction and bring back the turn log as it was first read?'))) return;
     const line = games.length ? games[gameIndex].first + at : 0;
-    try { useLog(await api(`/api/logs/${encodeURIComponent(log.id)}/revert`, { method: 'POST' }), line); } catch (e) { say(e.message); }
+    try { useLog(await api(`/api/logs/${encodeURIComponent(log.id)}/revert`, { method: 'POST' }), line); } catch (e) { say(e); }
   });
 }
 
@@ -296,48 +306,55 @@ const SOURCE = { 'team-screen': 'From the in-game team sheet', 'open-sheet': 'Fr
 // Screens (profiles) that read your own team sheet; until they are known a paste is named by what it holds.
 let profiles = [], ownSheetProfiles = new Set();
 const profilesKnown = api('/api/profiles').then((all) => { profiles = all; ownSheetProfiles = new Set(all.filter((p) => p.teamScreen).map((p) => p.name)); }, () => {});
+// "2 HP / 32 Atk" of a paste with its stats in the page's language.
+const spsText = (sps) => sps.split('/').map((x) => { const [, n, stat] = /^\s*(\d+)\s+(.+?)\s*$/.exec(x) ?? []; return n ? `${n} ${t(stat)}` : x.trim(); }).join(' / ');
 function showTeam(match) {
   const text = match?.yourTeam;
   const v = teamView(text, { ownSheet: ownSheetProfiles.has(match?.profile) });
   $('[data-team]').hidden = !v.sets.length;
   if (!v.sets.length) return;
   const screen = v.source === 'team-screen';
-  $('[data-team-source]').textContent = `${SOURCE[v.source]}${screen ? ` · ${v.exact} of ${v.onSheet} exact ·` : ' ·'}`;
+  $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })} ·` : ' ·'}`;
   $('[data-team-copy]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
   $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
-    const why = s.missing.length ? `${s.missing.join(' and ')} not read` : 'not read';
+    const why = t(s.missing.length > 1 ? 'item and ability not read' : s.missing.length ? `${s.missing[0]} not read` : 'not read');
     if (s.fromPreview) {
       return el('div', { className: 'team-set' },
-        el('div', { className: 'team-set-head' }, el('strong', { textContent: s.species })),
-        el('div', { className: 'supporting', textContent: [s.item, 'from team preview, not on the sheet'].filter(Boolean).join(' · ') }));
+        el('div', { className: 'team-set-head' }, el('strong', { textContent: nameOf('pokemon', s.species) })),
+        el('div', { className: 'supporting', textContent: [s.item && nameOf('item', s.item), t('from team preview, not on the sheet')].filter(Boolean).join(' · ') }));
     }
-    const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: s.exact ? 'Exact' : 'Stat points not read' }) : null;
-    const facts = [s.item ?? (screen ? 'item not read' : null), s.ability, s.nature].filter(Boolean).join(' · ');
+    const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: t(s.exact ? 'Exact' : 'Stat points not read') }) : null;
+    const facts = [s.item ? nameOf('item', s.item) : screen ? t('item not read') : null, s.ability && nameOf('ability', s.ability), s.nature && nameOf('nature', s.nature)].filter(Boolean).join(' · ');
     return el('div', { className: 'team-set' },
-      el('div', { className: 'team-set-head' }, el('strong', { textContent: s.nickname ? `${s.nickname} (${s.species})` : s.species }), pill),
+      el('div', { className: 'team-set-head' }, el('strong', { textContent: s.nickname ? `${s.nickname} (${nameOf('pokemon', s.species)})` : nameOf('pokemon', s.species) }), pill),
       facts ? el('div', { className: 'supporting', textContent: facts }) : null,
-      screen ? el('div', { className: s.exact ? 'sps' : 'supporting', textContent: s.exact ? s.sps : `Stat points assumed (${why})` }) : null,
-      s.moves.length ? el('div', { className: 'moves' }, ...s.moves.map((m) => el('span', { className: 'pill', textContent: m }))) : null);
+      screen ? el('div', { className: s.exact ? 'sps' : 'supporting', textContent: s.exact ? spsText(s.sps) : t('Stat points assumed ({why})', { why }) }) : null,
+      s.moves.length ? el('div', { className: 'moves' }, ...s.moves.map((m) => el('span', { className: 'pill', textContent: nameOf('move', m) }))) : null);
   }));
 }
 
+// The game's buttons, team and heading.
+function gameLabels() {
+  const label = (g, i) => t('Game {n}', { n: g.match?.game ?? i + 1 });
+  const picker = $('[data-games]');
+  picker.hidden = games.length < 2;
+  picker.replaceChildren(...games.map((g, i) => {
+    const b = el('button', { type: 'button', textContent: label(g, i) });
+    b.setAttribute('aria-pressed', String(i === gameIndex));
+    b.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.set('game', String(i + 1)); history.replaceState(null, '', u); showGame(i); });
+    return b;
+  }));
+  showTeam(games[gameIndex].match);
+  $('[data-title]').textContent = `${log.title}, ${label(games[gameIndex], gameIndex)}`;
+}
+const pageTitle = () => (log ? t('{title} · Battle · PokéCal Tracker', { title: log.title }) : t('Battle · PokéCal Tracker'));
 function showGame(index, stepIndex = 0) {
   stop();
   gameIndex = index;
   replay = buildReplay(games[index].events, games[index].match);
   at = Math.max(0, Math.min(replay.steps.length - 1, stepIndex));
-  const label = (g, i) => `Game ${g.match?.game ?? i + 1}`;
-  const picker = $('[data-games]');
-  picker.hidden = games.length < 2;
-  picker.replaceChildren(...games.map((g, i) => {
-    const b = el('button', { type: 'button', textContent: label(g, i) });
-    b.setAttribute('aria-pressed', String(i === index));
-    b.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.set('game', String(i + 1)); history.replaceState(null, '', u); showGame(i); });
-    return b;
-  }));
-  showTeam(games[index].match);
-  $('[data-title]').textContent = `${log.title}, ${label(games[index], index)}`;
-  document.title = `${log.title} · Battle · PokéCal Tracker`;
+  gameLabels();
+  document.title = pageTitle();
   if (!replay.steps.length) { $('[data-replay]').hidden = true; say('This game has no events to replay.'); return; }
   say('');
   $('[data-replay]').hidden = false;
@@ -409,18 +426,18 @@ function renderLive() {
   if (asking) q('live-tools').hidden = true;
   const pill = q('live');
   pill.className = `pill ${lost ? 'warning' : newest ? 'danger' : ''}`;
-  pill.textContent = lost ? 'Paused' : newest ? 'LIVE' : 'Battle continues';
-  q('behind').textContent = `${Math.round(log.behind ?? 0)} s behind`;
+  pill.textContent = t(lost ? 'Paused' : newest ? 'LIVE' : 'Battle continues');
+  q('behind').textContent = t('{n} s behind', { n: Math.round(log.behind ?? 0) });
   q('live-stop').disabled = log.stopping;
   q('live-stop').hidden = lost; // Finish says it
-  q('live-stop-text').textContent = log.stopping ? 'Stopping…' : 'Stop capture';
+  q('live-stop-text').textContent = t(log.stopping ? 'Stopping…' : 'Stop capture');
   q('view').hidden = !mine || lost;
   q('area').hidden = !mine || lost || !newest;
 
   const last = replay?.steps[at].event;
   const over = newest && last?.type === 'end';
-  if (!replay) q('turn').textContent = 'No battle yet';
-  else if (over) q('turn').textContent = `Game ${games[gameIndex].match?.game ?? gameIndex + 1} · ${last.draw ? 'draw' : last.winner === 'you' ? 'won' : last.winner === 'opp' ? 'lost' : 'over'}`;
+  if (!replay) q('turn').textContent = t('No battle yet');
+  else if (over) q('turn').textContent = `${t('Game {n}', { n: games[gameIndex].match?.game ?? gameIndex + 1 })} · ${t(last.draw ? 'draw' : last.winner === 'you' ? 'won' : last.winner === 'opp' ? 'lost' : 'over')}`;
 
   // The picture, or the field. An earlier turn has only the field: the video is not kept.
   const showsVideo = newest && (mine || !replay) && (view === 'video' || !replay || !!fixing);
@@ -430,10 +447,10 @@ function renderLive() {
   q('field-view').hidden = showsVideo;
   if (showsVideo) {
     const area = share.gameArea();
-    const what = lost || !mine ? (lost ? 'No picture' : log.picture ? `Reading ${log.source.name}` : `Waiting for a picture from ${log.source.name}…`) : null;
+    const what = lost || !mine ? (lost ? t('No picture') : t(log.picture ? 'Reading {title}' : 'Waiting for a picture from {title}…', { title: told(log.source.name) })) : null;
     rebuild(q('picture'), what ?? `${shareCount} ${fixing ? 'fix' : JSON.stringify(area)}`, () => {
       if (what) q('picture').replaceChildren(el('p', { className: 'no-picture', textContent: what }));
-      else if (fixing) areaEditor(q('picture'), share.view(), fixing.area ?? area, (next) => { fixing.area = next; });
+      else if (fixing) { areaEditor(q('picture'), share.view(), fixing.area ?? area, (next) => { fixing.area = next; }); translatePage(); }
       else showArea(q('picture'), share.view(), area);
     });
   }
@@ -444,19 +461,19 @@ function renderLive() {
     rebuild(actions, buttons.map(([label]) => label).join('|'), () => actions.replaceChildren(...buttons.map(([label, act, cls]) => button(label, act, cls))));
   };
   note.hidden = !(!newest && mine && !lost && view === 'video');
-  note.textContent = 'Earlier turns have no video';
-  if (log.stopping) say('Stopping. The last text is being read.');
-  else if (fixing) say('Is only the game in the box? Drag a corner to fix it.', { buttons: [['Done', endFixing, 'primary'], ['Cancel', () => { fixing = null; renderLive(); }]] });
-  else if (lost) say('Sharing ended. Your turn log is kept.', { warn: true, buttons: [['Share again', shareAgain, 'primary'], ['Finish', () => endCapture()]] });
-  else if (readAsNote && Date.now() < readAsNote.until) say(readAsNote.text, { warn: !!readAsNote.warn });
-  else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say('Nothing read yet. In a battle already? Check the box.', { warn: true, buttons: [['Check game area', startFixing]] });
-  else if (!replay && !log.picture) say('Waiting for a picture');
-  else if (!replay) say('Waiting for a battle. Queue up, and the steps start by themselves.');
-  else if (over) say('Waiting for the next game');
-  else say(newest && last.type === 'turn' ? 'Choosing moves' : messageOf(replay.steps[at]));
+  note.textContent = t('Earlier turns have no video');
+  if (log.stopping) say(t('Stopping. The last text is being read.'));
+  else if (fixing) say(t('Is only the game in the box? Drag a corner to fix it.'), { buttons: [[t('Done'), endFixing, 'primary'], [t('Cancel'), () => { fixing = null; renderLive(); }]] });
+  else if (lost) say(t('Sharing ended. Your turn log is kept.'), { warn: true, buttons: [[t('Share again'), shareAgain, 'primary'], [t('Finish'), () => endCapture()]] });
+  else if (readAsNote && Date.now() < readAsNote.until) say(readAsNote.text(), { warn: !!readAsNote.warn });
+  else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say(t('Nothing read yet. In a battle already? Check the box.'), { warn: true, buttons: [[t('Check game area'), startFixing]] });
+  else if (!replay && !log.picture) say(t('Waiting for a picture'));
+  else if (!replay) say(t('Waiting for a battle. Queue up, and the steps start by themselves.'));
+  else if (over) say(t('Waiting for the next game'));
+  else say(newest && last.type === 'turn' ? t('Choosing moves') : messageOf(replay.steps[at]));
   if (!replay) {
     q('field').replaceChildren(); q('bench').replaceChildren();
-    q('steps').replaceChildren(el('li', { className: 'empty-state', textContent: 'Steps appear here once a battle starts.' }));
+    q('steps').replaceChildren(el('li', { className: 'empty-state', textContent: t('Steps appear here once a battle starts.') }));
   }
 }
 
@@ -497,9 +514,9 @@ async function followScreen() {
     share.wantScreen(to.name);
     share.remember(to.name);
     openedAt = Date.now();
-    readAsNote = { text: `The picture reads as ${screenText(profiles, to.name)}. Reading goes on as that.`, until: Date.now() + NOTE_MS };
+    readAsNote = { text: () => t('The picture reads as {screen}. Reading goes on as that.', { screen: screenText(profiles, to.name) }), until: Date.now() + NOTE_MS };
     renderLive();
-  } catch (e) { refused = to.name; readAsNote = { text: e.message, until: Date.now() + NOTE_MS, warn: true }; renderLive(); } finally { switching = false; }
+  } catch (e) { refused = to.name; readAsNote = { text: () => told(e.message), until: Date.now() + NOTE_MS, warn: true }; renderLive(); } finally { switching = false; }
 }
 
 // The same capture goes on: its reader has been shown the last picture meanwhile.
@@ -514,7 +531,7 @@ async function shareAgain() {
     share.feed(log.id, aspect); // also from a page opened anew, which has not fed it before
     log.paused = false;
     renderLive();
-  } catch (e) { say(e.message); }
+  } catch (e) { say(e); }
 }
 // Takes the newest state of a live capture: grown, unchanged or ended.
 function useLive(next) {
@@ -538,7 +555,7 @@ function useLive(next) {
   }
   if (live()) {
     $('[data-replay]').hidden = false;
-    if (!games.length) document.title = `${log.title} · Battle · PokéCal Tracker`;
+    if (!games.length) document.title = pageTitle();
     renderLive();
     followScreen();
     liveTimer = setTimeout(watch, LIVE_POLL_MS);
@@ -546,7 +563,7 @@ function useLive(next) {
   }
   // Ended: from here on it is a turn log like any other.
   if (!games.length) { $('[data-picker]').hidden = true; nothingToReplay(); say(log.message ?? log.hint ?? 'No battle was read.'); }
-  else if (log.message) say(`The capture ended early: ${log.message}`);
+  else if (log.message) { const { message } = log; say('The capture ended early: {why}', { why: () => told(message) }); };
 }
 async function watch() {
   clearTimeout(liveTimer);
@@ -555,7 +572,7 @@ async function watch() {
     if (live()) say('');
     useLive(next);
   } catch (e) {
-    say(e.message);
+    say(e);
     // Deleted meanwhile: nothing more will come. Any other failure (the app restarting) is asked again.
     if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; share.endShare(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-replay]').hidden = true; return; }
     liveTimer = setTimeout(watch, LIVE_POLL_MS); }
@@ -572,7 +589,7 @@ async function endCapture(leaveTo = null) {
   log.stopping = true;
   if (feedingThis()) share.endShare();
   renderLive();
-  try { await api(`/api/logs/${encodeURIComponent(log.id)}/stop`, { method: 'POST' }); } catch (e) { say(e.message); }
+  try { await api(`/api/logs/${encodeURIComponent(log.id)}/stop`, { method: 'POST' }); } catch (e) { say(e); }
   if (leaveTo) location.href = leaveTo; else watch();
 }
 $('[data-live-stop]').addEventListener('click', () => ask());
@@ -587,16 +604,20 @@ document.addEventListener('click', (e) => {
 window.addEventListener('beforeunload', (e) => { if (feedingThis()) e.preventDefault(); });
 window.addEventListener('pagehide', () => { if (feedingThis()) navigator.sendBeacon(`/api/logs/${encodeURIComponent(log.id)}/stop`); });
 
+let drawPicker = null; // the list of turn logs, when the page was opened without one
 async function start() {
   const id = params.get('id');
   try {
     if (!id) {
       const logs = (await api('/api/logs')).filter((s) => s.state === 'done' || s.state === 'live');
-      const picker = $('[data-picker]');
-      picker.hidden = false;
-      picker.replaceChildren(...(logs.length
-        ? [el('h2', { textContent: 'Pick a turn log' }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? `${s.title} · live now` : s.title })))]
-        : [el('p', { textContent: 'No turn logs yet.' }), el('a', { className: 'button', href: './', textContent: 'Import one' })]));
+      drawPicker = () => {
+        const picker = $('[data-picker]');
+        picker.hidden = false;
+        picker.replaceChildren(...(logs.length
+          ? [el('h2', { textContent: t('Pick a turn log') }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? t('{title} · live now', { title: s.title }) : s.title })))]
+          : [el('p', { textContent: t('No turn logs yet.') }), el('a', { className: 'button', href: './', textContent: t('Import one') })]));
+      };
+      drawPicker();
       return;
     }
     [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
@@ -605,6 +626,28 @@ async function start() {
     games = splitGames(log.events).filter((g) => g.events.length);
     if (nothingToReplay()) return;
     showGame(Math.max(0, Math.min(games.length - 1, Number(params.get('game') ?? 1) - 1)));
-  } catch (e) { say(e.message); }
+  } catch (e) { say(e); }
 }
 start();
+
+// The heading and the tab's title; showGame names the game in the heading.
+function nameThePage() {
+  document.title = pageTitle();
+  $('[data-title]').textContent = log?.title ?? t('Battle');
+}
+// What this page's script drew, again in the other language: the same step, and a correction's form as it was filled in.
+onLocaleChange(() => {
+  nameThePage();
+  drawPicker?.();
+  if (!log) return;
+  sets.relabel();
+  if (!replay) { if (live()) renderLive(); return; }
+  const at = document.querySelector('[data-steps] .editor');
+  draft = at?.draft() ?? null;
+  shown = {};
+  if (editing) suggestNames();
+  gameLabels();
+  if (replay.steps.length && !$('[data-replay]').hidden) render();
+  draft = null;
+});
+nameThePage();

@@ -266,3 +266,14 @@ The owner, on the sketch of the review: "The listed spread is narrow. Maybe need
 - Items are still those with at least 2% use, and where the ability is not known, the usual one is assumed.
 - After review M-20261224-09: an unsure HP reading limits no stat in the search. It still narrows the listed sets, which are marked unsure; when it would leave none of them, it is set aside instead.
 - A Pokémon that Mega Evolves in the game is one Pokémon: one card, under the name it starts with, judged against the listed sets of its Mega form with the stone, and each reading with the form it had then. A log's "Floette" is Floette-Eternal, the one this game has.
+
+## The app in English and Traditional Chinese (2026-12-24)
+
+The owner: "The site should have a language switch, too. Support traditional Chinese & English." He approved the sketch with the names in Chinese too.
+
+- PokéCal's own Language list, at the right of the header on both pages. The choice is kept in the browser; the first visit follows the browser's languages, by PokéCal's rule (zh-TW or zh-Hant is Chinese, anything else English).
+- In Chinese, Pokémon, moves, items, abilities, types and natures have the names PokéCal shows, from its catalogs. Logs, saved corrections and copied teams stay in English; a correction can be typed in either language.
+- The message under the field stays as the game wrote it, in the video's language. What ffmpeg, yt-dlp or the reader itself reports stays in English.
+- Import's "Language" list is now "Game language", so it is not taken for the new one.
+- The switch changes the page in place. Loading it again would end a window being shared.
+- The server goes on writing English. The page finds the Chinese of a server sentence by the English it was made from (`TOLD` in `ui/locales/zh-tw.mjs`), so what older sessions have stored is translated too.

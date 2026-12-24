@@ -1,3 +1,5 @@
+import { translatePage } from './language.js';
+
 // Turns the Import page into the Battle page in place, so the window being shared stays shared: a browser ends a share
 // when its document goes away. The page's markup is replay.html's own, and its script starts once that is in place.
 // Fetched first, so that a page that can't be opened is known before a capture starts.
@@ -11,6 +13,7 @@ export async function battlePage() {
     history.replaceState(null, '', `./replay.html?id=${encodeURIComponent(id)}`);
     document.title = page.title;
     document.body.replaceChildren(...page.body.childNodes);
+    translatePage();
     await import('./replay.js');
   };
 }
