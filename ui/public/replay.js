@@ -106,19 +106,33 @@ function drawArrow(focus) {
     line.setAttribute('marker-end', 'url(#arrow-head)');
     svg.append(line);
   }
-  const anchor = from && (targets.length ? { x: (from.x + targets[0].x) / 2, y: turnY + from.inward * NAME_OFFSET_PX } : { x: from.x, y: from.y + from.inward * 16 });
-  if (!anchor) return;
+  if (!from) return;
   const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: 'super effective' }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: 'resisted' }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: 'no effect' }) : null;
   label.replaceChildren(focus.move, effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: 'critical hit' }) : '');
   label.hidden = false;
-  // The name stands past the line, in the space between the parts that go on to the other side, nearest to the middle.
-  const half = label.offsetWidth / 2;
-  const crossing = across.map((to) => to.x).sort((a, b) => a - b);
-  const ends = [-NAME_GAP_PX, ...crossing, box.width + NAME_GAP_PX];
-  const spots = ends.slice(1).map((end, i) => [ends[i] + NAME_GAP_PX + half, end - NAME_GAP_PX - half]).filter(([low, high]) => low <= high)
-    .map(([low, high]) => Math.max(low, Math.min(high, anchor.x))).sort((a, b) => Math.abs(a - anchor.x) - Math.abs(b - anchor.x));
-  label.style.left = `${spots[0] ?? anchor.x}px`;
-  label.style.top = `${anchor.y}px`;
+  if (!targets.length) {
+    label.style.left = `${from.x}px`;
+    label.style.top = `${from.y + from.inward * 16}px`;
+    return;
+  }
+  // The name stands beside the line, clear of the parts that leave it, as near as it can to the middle between the
+  // attacker and its target: past the line, or on the attacker's side of it when the name is too wide for that.
+  const half = label.offsetWidth / 2, middleX = (from.x + targets[0].x) / 2;
+  const yourSide = stage.querySelector('.side-block:not(.opp) .side-label');
+  const words = document.createRange();
+  words.selectNodeContents(yourSide);
+  const wordsEnd = words.getBoundingClientRect().right - box.left + NAME_GAP_PX;
+  const spotOn = (way) => {
+    const lines = [...targets.filter((to) => to.inward === -way), ...(way === from.inward ? [] : [from])].map((p) => p.x).sort((a, b) => a - b);
+    // Below the divider the name also keeps off the words "Your side".
+    const ends = [(way > 0 ? wordsEnd : 0) - NAME_GAP_PX, ...lines, box.width + NAME_GAP_PX];
+    const spots = ends.slice(1).map((end, i) => [ends[i] + NAME_GAP_PX + half, end - NAME_GAP_PX - half]).filter(([low, high]) => low <= high)
+      .map(([low, high]) => Math.max(low, Math.min(high, middleX))).sort((a, b) => Math.abs(a - middleX) - Math.abs(b - middleX));
+    return spots.length ? { x: spots[0], way } : null;
+  };
+  const spot = spotOn(from.inward) ?? spotOn(-from.inward) ?? { x: Math.max(half, Math.min(box.width - half, middleX)), way: from.inward };
+  label.style.left = `${spot.x}px`;
+  label.style.top = `${turnY + spot.way * NAME_OFFSET_PX}px`;
 }
 
 // Marks a row of buttons against the current position: those before it are done, the one at it is current.
