@@ -236,7 +236,8 @@ test('a full HP starts the next game as the turn reads it: a lost "%" or "/" is 
     return of(b.log(), 'match').length;
   };
   assert.equal(two({ opp_left: ['噴火龍', '100'] }), 2, 'the "%" was lost');
-  assert.equal(two({ you_right: ['皮可西', '95195'] }), 2, 'the "/" read as a digit, a maximum of two digits');
+  assert.equal(two({ you_right: ['皮可西', '2027202'] }), 2, 'the "/" read as a digit');
+  assert.equal(two({ you_right: ['皮可西', '95195'] }), 1, 'hurt, the "/" read as a digit: nothing has 95 for its HP');
   assert.equal(two({ opp_left: ['噴火龍', '40'] }), 1, 'hurt, the "%" lost');
   assert.equal(two({ you_right: ['皮可西', '95/202'] }), 1, 'hurt');
 });
@@ -562,4 +563,11 @@ test('two crops of one line are read once, the surer; two lines are both kept', 
   assert.deepEqual(texts(crop('順国！', 0.6, 50, 40), crop('順風！', 0.9, 76, 40)), ['順風！']);
   assert.deepEqual(texts(crop('體力回復了！', 0.9, 0, 70), crop('體力回复了！', 0.8, 60, 70)), ['體力回復了！']);
   assert.deepEqual(texts(crop('順風！', 0.9, 50, 40), crop('ー', 0.6, 60, 20)), ['順風！']);
+});
+
+test('a pivot move that was blocked, its user then fainting, does not hand its place on as a switch', () => {
+  const b = opening();
+  b.say(18, '熾焰咆哮虎使出了拋下狠話！'); b.say(24, '熾焰咆哮虎倒下了！'); b.say(30, '上吧！賽富豪！');
+  b.choose(40, { ...START, you_right: ['賽富豪', '164/164'] });
+  assert.deepEqual(of(b.log(), 'switch').map((e) => [e.slot, e.out, e.in]), [['right', null, 'Gholdengo']]);
 });

@@ -48,13 +48,15 @@ test('an HP read without its slash or percent sign still shows a battle, and a m
   for (const other of ['49,400VP', '3', 'No.12']) assert.deepEqual(first({ opp_left_hp: other }), [], other);
 });
 
-test('a full HP shows a battle whatever its size: the turn reads "95195" as 95 of 95, so the screen counts too', () => {
+test('a full HP shows a battle down to the lowest a Pokémon can have: the turn reads "110110" as 110 of 110', () => {
   // Nicknamed plates and no icons: only the HP can show the battle.
   const plates = (hp) => ({ ...EMPTY, opp_left: '小可愛', you_left: '阿呆', you_left_hp: hp });
   const first = (hp) => parse([msg(0.5, ''), choose(3), choose(3.25, plates(hp)), choose(3.5, plates(hp))]).filter((e) => e.type === 'turn');
-  assert.deepEqual(first('95195').map((e) => e.t), [3]);
+  assert.deepEqual(first('110110').map((e) => e.t), [3]);
   assert.deepEqual(first('1777177').map((e) => e.t), [3]);
-  assert.deepEqual(first('95185'), [], 'halves that differ are no full HP');
+  assert.deepEqual(first('110185'), [], 'halves that differ are no full HP');
+  // Below base HP + 75 of the lowest there is none: "95195" is 95 of 195 with its slash read as a digit.
+  for (const low of ['95195', '9999', '101101', '109109']) assert.deepEqual(first(low), [], low);
 });
 
 test('a number no Pokémon has for its HP is no full HP, and a box read as a percentage is not read as points', () => {
@@ -64,7 +66,7 @@ test('a number no Pokémon has for its HP is no full HP, and a box read as a per
   assert.deepEqual(first({ opp_left_hp: '207207' }), [], 'the opponent shows a percentage: equal halves are no HP there');
   // On a battle's screen the same reads give no maximum either.
   const hp = (own) => parse([msg(0.5, ''), choose(3), choose(3.25, { ...PLATES, you_left_hp: own }), choose(3.5, { ...PLATES, you_left_hp: own })]).find((e) => e.type === 'turn').active.you.left.hp;
-  for (const own of ['1111', '05/05', '09/09']) assert.equal(hp(own), undefined, own);
+  for (const own of ['1111', '05/05', '09/09', '99/99', '109109']) assert.equal(hp(own), undefined, own);
 });
 
 test('a low percentage on the choose screen keeps its value, with a zero before it or not; "00" is none', () => {

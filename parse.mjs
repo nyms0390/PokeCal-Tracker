@@ -45,8 +45,8 @@ const hpMarked = (raw) => /\d\s*[/%％]/.test(raw);
 const hpLike = (raw) => (raw.match(/\d/g) ?? []).length >= 2 && (raw.match(/\p{L}/gu) ?? []).length <= 1;
 // HP in points that is full, its "/" read, read as a digit or lost ("177/177", "1777177", "1777 177", "177177") -> the
 // maximum. Not a number below what any Pokémon has: "1111" is no 11 of 11.
-// At level 50 a Pokémon's HP is its base HP and 60 at the least.
-const MIN_MAX_HP = 60 + Math.min(...lex.allPokemon.map((q) => q.baseStats?.hp ?? Infinity));
+// In this game a Pokémon's HP is its base HP, 75 and its stat points, so base HP and 75 at the least.
+const MIN_MAX_HP = 75 + Math.min(...lex.allPokemon.map((q) => q.baseStats?.hp ?? Infinity));
 function fullOwnHp(raw) {
   const max = fullPair(raw);
   return max >= MIN_MAX_HP ? max : null;
@@ -1281,7 +1281,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (l.kind === 'swap') [b.left, b.right] = [b.right, b.left];
       // A pivot move takes its user out, unless the next choose screen still shows it where it stood (blocked, missed).
       else if (l.kind === 'move') { if (l.sp && l.pivots(l.sp) && after()?.[slotIn(l.sp.name)]?.species !== l.sp.name) goesOut(l, i); }
-      else if (l.kind === 'faint') { if (l.sp) { const slot = slotIn(l.sp.name); freed.push(slot); if (slot) b[slot] = null; } }
+      else if (l.kind === 'faint') { if (l.sp) { const slot = slotIn(l.sp.name); freed.push(slot); if (slot) b[slot] = null; if (leaving?.species === l.sp.name) leaving = null; } }
       else if (l.kind === 'out') goesOut(l, i);
       else if (l.dragged) {
         // Dragged out in place of the foe's target, which no line names: its plate on the next choose screen says where.
