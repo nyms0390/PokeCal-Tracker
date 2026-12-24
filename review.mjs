@@ -972,27 +972,20 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     const given = all.map(asUnit);
     const asked = links.map((l) => ({ ...l, a: all.indexOf(l.a), b: all.indexOf(l.b) }));
     const listedSets = jointListed(given, asked);
-    // An unsure reading limits no stat. When the sure ones leave some Pokémon no legal spread, neither does one that no
-    // legal spread explains on its own, nor one the listed sets set aside or dispute; then whatever still touches it.
+    // An unsure reading limits no stat, and neither does one the listed sets set aside or dispute. The ranges can't tell
+    // by themselves that two readings go against each other: solved one side at a time, some range is mostly left.
     const sure = asked.filter((l) => !l.unsure);
     const holds = (boxesNow) => boxesNow.every((box) => box.natures.length);
-    let possible = sure;
-    let boxes = jointSearch(given, sure);
-    if (!holds(boxes)) {
-      possible = sure.filter((l) => holds(jointSearch(given, [l], { rounds: 1 })));
+    let possible = asked.filter((l, k) => !l.unsure && !['aside', 'disputed'].includes(listedSets.links[k]));
+    let boxes = jointSearch(given, possible);
+    // What is left goes with a listed set, but maybe not with the item rules, which the ranges take as certain.
+    while (!holds(boxes)) {
+      const [was, none] = [possible.length, boxes.map((box) => !box.natures.length)];
+      possible = possible.filter((l) => !none[l.a] && !none[l.b]);
+      if (possible.length === was) break;
       boxes = jointSearch(given, possible);
-      if (!holds(boxes)) {
-        possible = possible.filter((l) => listedSets.links[asked.indexOf(l)] === 'used');
-        boxes = jointSearch(given, possible);
-      }
-      while (!holds(boxes)) {
-        const [was, none] = [possible.length, boxes.map((box) => !box.natures.length)];
-        possible = possible.filter((l) => !none[l.a] && !none[l.b]);
-        if (possible.length === was) break;
-        boxes = jointSearch(given, possible);
-      }
-      boxes = boxes.map((box, x) => ({ ...box, skipped: box.skipped + sure.filter((l) => (l.a === x || l.b === x) && !possible.includes(l)).length }));
     }
+    boxes = boxes.map((box, x) => ({ ...box, skipped: box.skipped + sure.filter((l) => (l.a === x || l.b === x) && !possible.includes(l)).length }));
     links.forEach((l, k) => {
       l.check.state = listedSets.links[k];
       l.check.possible = l.unsure || possible.includes(asked[k]);

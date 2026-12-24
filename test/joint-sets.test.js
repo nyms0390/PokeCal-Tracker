@@ -249,6 +249,10 @@ test('two readings no sets explain both are named, and narrow no range', () => {
   const text = formatReview(both);
   assert.match(text, /No listed sets explain every reading/);
   assert.equal(text.match(/disagrees with another reading/g).length, 4); // each reading on both Pokémon
+  // Without team sheets too, where each side alone could still be stretched to fit.
+  const open = reviewLog(ctx, [match(), ...[20, 45].flatMap((n, i) => [turn(i + 1, [['Incineroar']], [['Milotic']]), move('you', 'Incineroar', 'Flare Blitz', ['opp.left']), hp('opp', 'Milotic', 100, 100 - n)])]);
+  assert.deepEqual(hits(open), [['disputed', false], ['disputed', false]]);
+  for (const v of open.verdicts) assert.ok(v.search.skipped === 2 && v.search.natures.every((n) => Object.values(n.stats).every(([low, high]) => low === 0 && high === 32)));
   // A third reading settles it: the odd one out is set aside.
   assert.deepEqual(hits(review(45, 20, 45)).map(([state]) => state), ['used', 'aside', 'used']);
 });
