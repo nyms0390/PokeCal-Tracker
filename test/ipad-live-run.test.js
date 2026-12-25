@@ -297,6 +297,18 @@ test("the iPad reads both sides' pop-ups, each from its own place", () => {
   }
 });
 
+test("the Switch player view reads both sides' pop-ups, each from its own place", () => {
+  const P = loadProfile(`${root}profiles/player-zh.json`);
+  // The text of a pop-up as measured on a 1080p player-view video: two lines beside the picture of the item or Pokémon,
+  // left-aligned on the own side and right-aligned on the opponent's. The third has as few strokes as the shortest seen,
+  // an ability of two characters (about 130, under the iPad's limit of 300).
+  for (const [name, box] of [['ability', [105, 266, 150, 50]], ['ability_opp', [1100, 267, 73, 53]], ['ability_opp', [1130, 300, 43, 20]]]) {
+    const s = new Sampler(P), f = strokes(P, box);
+    const read = [0, 0.25, 0.5].flatMap((t) => s.next(f, t, false).jobs.map((j) => j[0])).filter((r) => r.startsWith('ability'));
+    assert.deepEqual([...new Set(read)], [name]);
+  }
+});
+
 // The message box and the pop-ups are read until what was read stands still, then left alone until their strokes change.
 test('a text is read on every sample until three reads in a row agree, and again when it changes', () => {
   const P = ipad(), s = new Sampler(P), [x, y] = P.msgText;
