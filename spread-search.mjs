@@ -10,6 +10,7 @@ export const SP_BUDGET = 66;
 export const SP_MAX = 32;
 const ALL = Array.from({ length: SP_MAX + 1 }, (_, sp) => sp);
 const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
+const solvers = new WeakMap(); // reading -> the items it was solved for -> its solver
 
 // readings: { measure(state, { allowCrit }), judge(measured, state), hpMatters(state), as(state) }. `measure` gives a flat object of
 // numbers, or null when the engine cannot say; `judge` says whether those explain the reading. hpMatters: the Pokémon's
@@ -21,10 +22,20 @@ const EMPTY = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
 //   unless `fixed` (a team sheet shows the nature).
 // Answers { natures: [{ name, share, stats: { hp: [low, high], ... } }], items: [name], crit, skipped }:
 //   share: the nature's ladder use among those that still fit (null when none of those listed fits);
-//   crit: only a critical hit nobody read explains the readings; skipped: readings not used, as no single pair of stats decides them.
+//   crit: only a critical hit nobody read explains the readings; skipped: readings not used, as no single pair of stats decides them
+//   (unused: those readings themselves).
 export function searchSpreads({ items, natures, readings, fixed = false }) {
-  const solved = readings.map((r) => solver(r, items)).filter(Boolean);
+  // A reading is asked again when another one is left out (review.mjs): what was worked out for it is kept with it.
+  const kept = items.map((i) => `${i.name}|${i.state.pokemon?.id ?? ''}`).join();
+  const each = readings.map((r) => {
+    const mine = solvers.get(r) ?? new Map();
+    solvers.set(r, mine);
+    if (!mine.has(kept)) mine.set(kept, solver(r, items));
+    return mine.get(kept);
+  });
+  const solved = each.filter(Boolean);
   const skipped = readings.length - solved.length;
+  const unused = readings.filter((r, i) => !each[i]);
   const listed = natures.filter((n) => NATURES[n.name]);
   const every = Object.keys(NATURES).map((name) => ({ name, weight: 0 }));
   for (const allowCrit of [false, true]) {
@@ -45,11 +56,11 @@ export function searchSpreads({ items, natures, readings, fixed = false }) {
       const total = found.reduce((a, n) => a + n.weight, 0);
       return {
         natures: found.sort((a, b) => b.weight - a.weight).map(({ name, weight, stats }) => ({ name, share: total ? weight / total : null, stats })),
-        items: items.map((i) => i.name).filter((n) => possible.has(n)), crit: allowCrit, skipped,
+        items: items.map((i) => i.name).filter((n) => possible.has(n)), crit: allowCrit, skipped, unused,
       };
     }
   }
-  return { natures: [], items: [], crit: false, skipped };
+  return { natures: [], items: [], crit: false, skipped, unused };
 }
 
 // Adds to `stats` every amount that some spread within the budget can have; false when there is none.
@@ -60,16 +71,18 @@ function join(solved, state, item, allowCrit, stats) {
     if (s.stats.length === 2) pairs.push(s);
     else {
       const k = s.stats[0] ?? 'hp'; // depends on no stat: right or wrong for all alike
-      lists[k] = lists[k].filter((sp) => s.fits(state, item, { [k]: sp }, allowCrit));
+      const grid = s.grid(state, item, allowCrit);
+      lists[k] = lists[k].filter((sp) => grid[sp]);
       if (!lists[k].length) return false;
     }
   }
+  const grids = pairs.map((p) => p.grid(state, item, allowCrit));
   let any = false;
   for (const hp of lists.hp) {
     const at = { ...lists };
-    for (const p of pairs) {
+    for (const [i, p] of pairs.entries()) {
       const k = p.stats[1];
-      at[k] = at[k].filter((sp) => p.fits(state, item, { hp, [k]: sp }, allowCrit));
+      at[k] = at[k].filter((sp) => grids[i][hp * (SP_MAX + 1) + sp]);
     }
     const rest = STAT_KEYS.slice(1);
     if (rest.some((k) => !at[k].length)) continue;
@@ -101,11 +114,29 @@ function solver(reading, items) {
   const stats = STAT_KEYS.filter((k) => depends.has(k));
   if (stats.length > 2 || (stats.length === 2 && stats[0] !== 'hp')) return null;
   const value = (state, k, sp) => calculateStat({ base: state.pokemon.baseStats[k], stat: k, sp, nature: state.nature });
-  const measured = new Map(), judged = new Map();
+  const measured = new Map(), judged = new Map(), states = new Map(), grids = new Map();
   return {
     stats, itemKind: reading.itemKind,
+    // The answer for every amount of its stat (one stat: [sp]), or of HP and its other stat ([hp * 33 + sp]). Natures
+    // that leave these stats alike have the same answers, so the search over all natures asks each only once.
+    grid(candidate, item, allowCrit) {
+      const id = `${allowCrit}|${item}|${stats.map((k) => `${value(candidate, k, 0)}-${value(candidate, k, SP_MAX)}`).join()}`;
+      if (!grids.has(id)) {
+        const n = SP_MAX + 1, [first = 'hp', second] = stats;
+        const grid = new Uint8Array(second ? n * n : n);
+        for (let a = 0; a < n; a++) {
+          if (!second) grid[a] = Number(this.fits(candidate, item, { [first]: a }, allowCrit));
+          else for (let b = 0; b < n; b++) grid[a * n + b] = Number(this.fits(candidate, item, { [first]: a, [second]: b }, allowCrit));
+        }
+        grids.set(id, grid);
+      }
+      return grids.get(id);
+    },
     fits(candidate, item, sp, allowCrit) {
-      const state = reading.as ? reading.as(candidate) : candidate;
+      // The set as it stood at the reading is the same for every split of the stat points: built once per item and nature.
+      const of = `${item}|${candidate.nature}|${candidate.pokemon?.id ?? ''}`;
+      if (!states.has(of)) states.set(of, reading.as ? reading.as(candidate) : candidate);
+      const state = states.get(of);
       // A hit's size mostly does not change with the target's HP points, only what share of its HP that is.
       const swapHp = depends.has('hp') && !hpMovesDamage && !reading.hpMatters?.(state);
       const own = stats.filter((k) => !(k === 'hp' && swapHp));

@@ -35,11 +35,13 @@ test('stat stages carry over Mega Evolution, so a +2 Water Spout fits the listed
   assert.equal(blastoise.checks[0].assumed, false);
 });
 
-test('without the boost the same hit fits no listed set', () => {
+test('without the boost no set at all explains the same hit: it is named and set aside, and rules nothing out', () => {
   const review = reviewLog(ctx, waterSpoutLog({ shellSmash: false }), { teamPaste: POLITOED });
   const blastoise = review.verdicts.find((v) => v.species === 'Blastoise');
-  assert.equal(blastoise.fitting.length, 0);
-  assert.match(formatReview(review), /No listed set fits every reading/);
+  assert.equal(blastoise.checks[0].fits.filter((f) => f.ok).length, 0);
+  assert.equal(blastoise.checks[0].state, 'aside');
+  assert.equal(blastoise.fitting.length, blastoise.total);
+  assert.match(formatReview(review), /Water Spout did 175 HP .*set aside/);
 });
 
 test('readings that depend on an assumed set of yours are shown but not counted', () => {
@@ -65,8 +67,9 @@ test('move order checks Speed only between moves of the same known priority', ()
   const garchomp = review.verdicts.find((v) => v.species === 'Garchomp');
   assert.equal(garchomp.checks.length, 1);
   assert.equal(garchomp.checks[0].kind, 'speed');
-  // Politoed (no Speed SP) outsped Garchomp: only sets slower than it fit, and none are listed.
-  assert.equal(garchomp.fitting.length, 0);
+  // Politoed (no Speed SP) outsped Garchomp: only sets slower than it fit, and there is none, listed or legal.
+  assert.equal(garchomp.checks[0].fits.filter((f) => f.ok).length, 0);
+  assert.equal(garchomp.checks[0].state, 'aside');
   assert.equal(review.verdicts.some((v) => v.species === 'Maushold'), false);
 });
 
@@ -227,8 +230,9 @@ test('Sturdy counts against a KO only where the ability is known, and explains a
   assert.equal(ko.fitting.length, ko.total);
   assert.equal(ko.search.crit, false);
   assert.ok(magnezone(1).fitting.length > 0);
-  assert.equal(magnezone(0, 'Sturdy').fitting.length, 0);
-  assert.equal(magnezone(1, 'Magnet Pull').fitting.length, 0);
+  const explained = (v) => v.checks[0].fits.filter((f) => f.ok).length;
+  assert.deepEqual([explained(magnezone(0, 'Sturdy')), magnezone(0, 'Sturdy').checks[0].state], [0, 'aside']);
+  assert.deepEqual([explained(magnezone(1, 'Magnet Pull')), magnezone(1, 'Magnet Pull').checks[0].state], [0, 'aside']);
   assert.ok(magnezone(0, 'Magnet Pull').fitting.length > 0);
 });
 

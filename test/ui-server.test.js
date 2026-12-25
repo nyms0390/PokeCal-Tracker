@@ -412,3 +412,40 @@ test('the review of a game needs your stat points once, then follows the correct
   assert.equal((await fetch(`${base}/api/logs/nothing/review`)).status, 404);
   await fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
 });
+
+test('the form of a Pokémon whose name does not tell it can be chosen, per match, and given back to the readings', async () => {
+  const e = (x) => JSON.stringify({ conf: 'sure', ...x });
+  const game = (n) => [
+    e({ type: 'match', players: { you: 'me', opp: `them ${n}` }, yourTeam: '' }),
+    e({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Indeedee', hp: { pct: 100 } } } } }),
+    e({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Hydro Pump', targets: ['opp.left'] }),
+    e({ type: 'hp', side: 'opp', slot: 'left', species: 'Indeedee', from: 100, to: 40, unit: 'pct', cause: 'move' }),
+  ];
+  const { id } = await (await post('/api/import/file?name=forms.jsonl', [...game(1), ...game(2)].join('\n') + '\n')).json();
+  assert.equal((await post(`/api/logs/${id}/team`, 'Politoed @ Sitrus Berry\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Hydro Pump\n')).status, 200);
+  const card = async (n) => { const v = await (await fetch(`${base}/api/logs/${id}/review?game=${n}`)).json(); return { ...v.cards.find((c) => c.species === 'Indeedee'), pictures: Object.keys(v.pokemon) }; };
+  const choose = (body) => post(`/api/logs/${id}/form`, JSON.stringify(body));
+  const auto = await card(1);
+  assert.deepEqual([auto.forms, auto.picked, auto.formUnsure, auto.base], [['Indeedee-F', 'Indeedee'], null, true, 'Indeedee']);
+
+  assert.equal((await choose({ game: 1, side: 'opp', species: 'Indeedee', form: 'Indeedee' })).status, 200);
+  const picked = await card(1);
+  assert.deepEqual([picked.form, picked.picked, picked.formUnsure], ['Indeedee', 'Indeedee', false]);
+  assert.ok(picked.total < auto.total);
+  assert.ok(picked.pictures.includes('Indeedee'));
+  // Another match of the session keeps its own.
+  assert.equal((await card(2)).picked, null);
+
+  for (const bad of [{ game: 1, side: 'opp', species: 'Indeedee', form: 'Rotom-Wash' }, { game: 1, side: 'opp', species: 'Politoed', form: 'Politoed' }, { game: 1, side: 'them', species: 'Indeedee', form: 'Indeedee' }, { game: 1, side: 'you', species: 'Indeedee', form: 'Indeedee' }, { game: 1, side: 'opp', species: 'Rotom', form: 'Rotom-Wash' }]) assert.equal((await choose(bad)).status, 400);
+  assert.equal((await post(`/api/logs/${id}/form`, 'not json')).status, 400);
+  assert.equal((await choose({ game: 9, side: 'opp', species: 'Indeedee', form: 'Indeedee' })).status, 404);
+  assert.equal((await card(1)).picked, 'Indeedee');
+
+  assert.equal((await choose({ game: 1, side: 'opp', species: 'Indeedee', form: null })).status, 200);
+  assert.deepEqual(await card(1), auto);
+  // A file that is not what was saved is taken as no choice.
+  writeFileSync(join(sessionsDir, id, 'forms.json'), 'null');
+  assert.deepEqual(await card(1), auto);
+  assert.equal((await choose({ game: 1, side: 'opp', species: 'Indeedee', form: 'Indeedee-F' })).status, 200);
+  assert.equal((await card(1)).picked, 'Indeedee-F');
+});
