@@ -94,6 +94,7 @@ function describe(e) {
     case 'mega': return `${side(e)} ${e.species} Mega Evolved`;
     case 'hp': return `${side(e) || '?'} ${e.species ?? '?'} HP ${unit(e, e.from)} → ${unit(e, e.to)}${e.crit ? ' (crit)' : ''}${e.effect ? ` (${e.effect})` : ''}${e.cause && e.cause !== 'move' ? ` [${e.cause}${e.item ? ` ${e.item}` : ''}]` : ''}`;
     case 'faint': return `${side(e)} ${e.species} fainted`;
+    case 'field': return `${e.side ? `${e.side} ` : ''}${e.value ?? e.what} ${e.on ? 'started' : 'ended'}${e.by ? ` (${e.by.species}: ${e.by.move ?? e.by.ability})` : ''}`;
     case 'stat': return `${side(e)} ${e.species} ${Object.entries(e.stages ?? {}).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')}`;
     case 'end': return `game over: ${e.winner === 'you' ? 'you won' : e.winner === 'opp' ? 'you lost' : 'result unknown'}${e.forfeit ? ' (forfeit)' : ''}`;
     default: return `${side(e)} ${e.type} ${JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['t', 'src', 'conf', 'raw', 'type', 'side', 'slot'].includes(k))))}`;
@@ -137,7 +138,7 @@ async function readNew() {
   for (const e of events) {
     if (e.type === 'turn') turn = e.n;
     if (e.type === 'match') game = e.game ?? 1;
-    const key = e.type === 'match' ? `match|${game}` : `${e.type}|${e.t}|${e.side ?? ''}|${e.slot ?? ''}|${game}|${e.n ?? ''}`;
+    const key = e.type === 'match' ? `match|${game}` : `${e.type}|${e.t}|${e.side ?? ''}|${e.slot ?? ''}|${game}|${e.n ?? ''}${e.type === 'field' ? `|${e.what}|${e.value ?? ''}` : ''}`;
     const line = `${e.type === 'match' ? '' : `T${turn} `}${describe(e)}`;
     const old = printed.get(key);
     if (old === line) continue;

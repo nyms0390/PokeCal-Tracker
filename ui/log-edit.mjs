@@ -19,6 +19,10 @@ const STATS = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
 const STATUSES = ['slp', 'brn', 'par', 'frz', 'psn', 'tox'];
 const CAUSES = ['move', 'weather', 'terrain', 'item', 'ability', 'status', 'hazard', 'recoil', 'heal', 'confusion', 'leech-seed', 'bound', 'curse'];
 
+// What a `field` line may name, by what it is about; Tailwind and screens stand on one side.
+const CONDITIONS = { weather: ['rain', 'sun', 'sand', 'snow'], terrain: ['grassy', 'electric', 'psychic', 'misty'], trickRoom: null, gravity: null, tailwind: null, screen: ['Reflect', 'Light Screen', 'Aurora Veil'] };
+const SIDED = ['tailwind', 'screen'];
+
 const side = { key: 'side', label: 'Side', kind: 'choice', options: SIDES, required: true };
 const slot = { key: 'slot', label: 'Slot', kind: 'choice', options: SLOTS, required: true };
 const species = { key: 'species', label: 'Pokémon', kind: 'species', required: true };
@@ -41,10 +45,14 @@ export const FIELDS = {
   mega: [side, slot, species, { key: 'form', label: 'Mega form', kind: 'species', required: true }],
   reveal: [side, species, { key: 'item', label: 'Item', kind: 'text' }, { key: 'ability', label: 'Ability', kind: 'text' }],
   stat: [side, slot, species, { key: 'stages', label: 'Stat changes', kind: 'stages' }],
+  field: [{ key: 'what', label: 'Condition', kind: 'choice', options: Object.keys(CONDITIONS), required: true },
+    { key: 'value', label: 'Which one', kind: 'choice', options: Object.values(CONDITIONS).flatMap((x) => x ?? []) },
+    { key: 'side', label: 'Side', kind: 'choice', options: SIDES },
+    { key: 'on', label: 'Starts (off: ends)', kind: 'flag' }],
   end: [{ key: 'winner', label: 'Winner', kind: 'choice', options: SIDES, nullable: true }, { key: 'forfeit', label: 'Forfeit', kind: 'flag' }, { key: 'draw', label: 'Draw', kind: 'flag' }],
 };
 export const STEP_TYPES = Object.keys(FIELDS);
-export const STEP_NAME = { lead: 'Lead sent out', turn: 'Choose screen', move: 'Move', hp: 'HP change', faint: 'Faint', switch: 'Switch', mega: 'Mega Evolution', reveal: 'Item or ability', stat: 'Stat change', end: 'Game end' };
+export const STEP_NAME = { lead: 'Lead sent out', turn: 'Choose screen', move: 'Move', hp: 'HP change', field: 'Weather or field', faint: 'Faint', switch: 'Switch', mega: 'Mega Evolution', reveal: 'Item or ability', stat: 'Stat change', end: 'Game end' };
 export { SIDES, SLOTS, REFS, STATS, STATUSES };
 
 const baseOf = (name) => String(name ?? '').trim().replace(/-Mega(-[XYZ])?$/, '');
@@ -137,6 +145,18 @@ function withFields(event, fields, { adding = false } = {}) {
   }
   if (next.type === 'hp') for (const key of ['from', 'to']) if (typeof next[key] === 'number') checkNumber(spec.find((f) => f.key === key), next[key], next.unit === 'pct' ? 100 : null);
   if (next.type === 'reveal' && !next.item === !next.ability) throw new EditError('Item or ability: give one of the two.');
+  if (next.type === 'field') {
+    // The line holds what its condition has and nothing else: a weather has no side, Trick Room no name.
+    const values = CONDITIONS[next.what];
+    if (values && !values.includes(next.value)) throw bad(spec.find((f) => f.key === 'value'), `needs one of ${values.join(', ')}.`);
+    if (!values) delete next.value;
+    if (SIDED.includes(next.what) && !SIDES.includes(next.side)) throw bad(spec.find((f) => f.key === 'side'), `needs one of ${SIDES.join(', ')}.`);
+    if (!SIDED.includes(next.what)) delete next.side;
+    next.on = next.on === true;
+    // Who set it and since when no longer follow from a line that was changed.
+    delete next.by;
+    delete next.late;
+  }
   return { ...next, src: 'manual', conf: 'sure' };
 }
 

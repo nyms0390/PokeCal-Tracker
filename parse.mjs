@@ -651,6 +651,35 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const statusOf = {}; // "side:species" -> 'slp' | 'brn' | 'par' | 'frz' | 'psn' | 'tox', from status messages
   const tailwind = { you: false, opp: false };
   const screens = { you: new Set(), opp: new Set() };
+  let gravity = false;
+  // A `field` line: a condition of the field or of one side starts or ends, at the message that says so, with who set
+  // it where a move or an ability just before names them (the turns it has left depend on what they hold).
+  // `late`: it was already on when it was first seen, so nothing says since when.
+  const SETTING_MOVES = { rain: ['Rain Dance'], sun: ['Sunny Day'], sand: ['Sandstorm'], snow: ['Snowscape', 'Chilly Reception'], grassy: ['Grassy Terrain'], electric: ['Electric Terrain'], psychic: ['Psychic Terrain'], misty: ['Misty Terrain'], trickRoom: ['Trick Room'], gravity: ['Gravity'], tailwind: ['Tailwind'] };
+  const SETTING_ABILITIES = { rain: ['Drizzle'], sun: ['Drought', 'Orichalcum Pulse'], sand: ['Sand Stream', 'Sand Spit'], snow: ['Snow Warning'], grassy: ['Grassy Surge', 'Seed Sower'], electric: ['Electric Surge', 'Hadron Engine'], psychic: ['Psychic Surge'], misty: ['Misty Surge'] };
+  function setBy(t, what, value) {
+    const moves = what === 'screen' ? [value] : SETTING_MOVES[value ?? what] ?? [];
+    if (lastMove && t - lastMove.t <= 12 && moves.includes(lastMove.move) && lastMove.species) return { side: lastMove.side, species: lastMove.species, move: lastMove.move };
+    const abilities = SETTING_ABILITIES[value] ?? [];
+    for (let i = events.length - 1; i >= 0 && t - events[i].t <= 8; i--) {
+      const e = events[i];
+      const name = e.type === 'mega' ? e.form : e.type === 'switch' ? e.in : e.type === 'lead' ? e.species : null;
+      if (e.type === 'reveal' && abilities.includes(e.ability)) return { side: e.side, species: e.species, ability: e.ability };
+      const ability = name ? lex.allPokemon.find((p) => p.name === name)?.abilities?.find((a) => abilities.includes(a)) : null;
+      if (ability && (e.side === 'you' || e.side === 'opp')) return { side: e.side, species: name, ability };
+    }
+    return null;
+  }
+  // A message that says a condition starts is one start, also when the log has it as on already (its end was not
+  // read): the turns it has left count from here. The same message read twice within a few seconds is one.
+  const lastStart = {};
+  function fieldLine(base, what, on, { value, side, late } = {}) {
+    const key = `${what}|${value ?? ''}|${side ?? ''}`;
+    if (on && lastStart[key] != null && base.t - lastStart[key] <= 10) return;
+    if (on) lastStart[key] = base.t; else delete lastStart[key];
+    const by = on && !late ? setBy(base.t, what, value) : null;
+    emit({ ...base, type: 'field', conf: 'sure', what, ...(value ? { value } : {}), ...(side ? { side } : {}), on, ...(by ? { by } : {}), ...(late ? { late: true } : {}) });
+  }
   let lastConfused = null; // {side, species, t}: "X is confused!" comes just before a self-hit
 
   const lastT = frames.at(-1).t;
@@ -767,7 +796,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (trickRoomUntil != null && turnNumber > trickRoomUntil) trickRoomUntil = null;
       const trickRoom = trickRoomUntil != null ? { trickRoom: true, trickRoomTurns: trickRoomUntil - turnNumber + 1 } : {};
       emit({ type: 'turn', n: ev.tu.n, t: ev.t, src: 'ocr', conf: 'likely', raw: `${field.raw ?? ''} | ${snap.raw}`,
-        field: { ...(field.weather ? { weather: field.weather, weatherTurns: field.weatherTurns } : weather ? { weather } : {}), ...(terrain ? { terrain } : {}), ...trickRoom,
+        field: { ...(field.weather ? { weather: field.weather, weatherTurns: field.weatherTurns } : weather ? { weather } : {}), ...(terrain ? { terrain } : {}), ...trickRoom, ...(gravity ? { gravity: true } : {}),
           ...(tailwind.you || tailwind.opp ? { tailwind: Object.fromEntries(Object.entries(tailwind).filter(([, v]) => v)) } : {}),
           ...(screens.you.size || screens.opp.size ? { screens: Object.fromEntries(['you', 'opp'].filter((x) => screens[x].size).map((x) => [x, [...screens[x]]])) } : {}) },
         active: snap.active });
@@ -1000,21 +1029,36 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           break;
         }
         case 'terrain-end':
+          if (terrain) fieldLine(base, 'terrain', false, { value: terrain });
           terrain = null;
           break;
         case 'trick-room':
+          fieldLine(base, 'trickRoom', true);
           trickRoomUntil = turnNumber + 4;
           break;
         case 'trick-room-end':
+          if (trickRoomUntil != null) fieldLine(base, 'trickRoom', false);
           trickRoomUntil = null;
           break;
+        case 'gravity':
+          fieldLine(base, 'gravity', true);
+          gravity = true;
+          break;
+        case 'gravity-end':
+          if (gravity) fieldLine(base, 'gravity', false);
+          gravity = false;
+          break;
         case 'weather':
+          // A line that says the weather goes on names one that was already there.
+          if (weather !== tp.weather || tp.resolves === false) fieldLine(base, 'weather', true, { value: tp.weather, late: tp.resolves !== false });
           weather = tp.weather;
           break;
         case 'weather-end':
+          if (weather) fieldLine(base, 'weather', false, { value: weather });
           weather = null;
           break;
         case 'terrain': {
+          fieldLine(base, 'terrain', true, { value: tp.terrain });
           terrain = tp.terrain;
           // Surge abilities announce terrain right after a switch-in; reveal the ability then.
           if (lastSwitchIn && s.t - lastSwitchIn.t < 5) {
@@ -1060,6 +1104,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           break;
         }
         case 'weather-damage': {
+          if (!weather) fieldLine(base, 'weather', true, { value: tp.weather, late: true });
           weather ??= tp.weather;
           hpEvent(base, monOf(g.who), 'weather', { weather: tp.weather });
           break;
@@ -1156,21 +1201,36 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           else if (!(tp.status === 'psn' && statusOf[m.key] === 'tox')) statusOf[m.key] = tp.status;
           break;
         }
-        case 'tailwind':
-          tailwind[teamSide(g.team)] = true;
+        case 'tailwind': {
+          const side = teamSide(g.team);
+          fieldLine(base, 'tailwind', true, { side });
+          tailwind[side] = true;
           break;
-        case 'tailwind-end':
-          tailwind[teamSide(g.team)] = false;
+        }
+        case 'tailwind-end': {
+          const side = teamSide(g.team);
+          if (tailwind[side]) fieldLine(base, 'tailwind', false, { side });
+          tailwind[side] = false;
           break;
-        case 'screen':
-          screens[teamSide(g.team)].add(SCREEN_NAMES[g.screen] ?? g.screen);
+        }
+        case 'screen': {
+          const side = teamSide(g.team), value = SCREEN_NAMES[g.screen] ?? g.screen;
+          fieldLine(base, 'screen', true, { value, side });
+          screens[side].add(value);
           break;
-        case 'screen-end':
-          screens[teamSide(g.team)].delete(SCREEN_NAMES[g.screen] ?? g.screen);
+        }
+        case 'screen-end': {
+          const side = teamSide(g.team), value = SCREEN_NAMES[g.screen] ?? g.screen;
+          if (screens[side].has(value)) fieldLine(base, 'screen', false, { value, side });
+          screens[side].delete(value);
           break;
-        case 'screen-break':
-          screens[teamSide(g.team)].clear();
+        }
+        case 'screen-break': {
+          const side = teamSide(g.team);
+          for (const value of screens[side]) fieldLine(base, 'screen', false, { value, side });
+          screens[side].clear();
           break;
+        }
         case 'ally-switch': {
           const m = monOf(g.who);
           if (m.side !== 'you' && m.side !== 'opp') break;
@@ -1878,6 +1938,7 @@ function fixForms(events, frames) {
   if (events[0].oppPreview) events[0].oppPreview = events[0].oppPreview.map((n) => to('opp', n));
   for (const e of events) {
     if (e.side) for (const f of ['species', 'in', 'out']) if (typeof e[f] === 'string') e[f] = to(e.side, e[f]);
+    if (e.type === 'field' && e.by?.species) e.by.species = to(e.by.side, e.by.species);
     if (e.type === 'turn') for (const side of ['you', 'opp']) for (const a of Object.values(e.active?.[side] ?? {})) if (a?.species) a.species = to(side, a.species);
   }
 }

@@ -42,7 +42,8 @@ export const MESSAGES = {
   // Battle: the field
   Game: '場次', 'Game {n}': '第 {n} 場', Field: '場面', Video: '影片', Panel: '面板', Playback: '播放控制', Turns: '回合',
   'Their side': '對手', 'Your side': '我方', 'Before turn 1': '第 1 回合前', Start: '開始', Bench: '後備', 'Their {name}': '對手 {name}',
-  '{what}: yours': '{what}：我方', '{what}: theirs': '{what}：對手', 'Trick Room': '戲法空間', Rain: '下雨', Sun: '大晴天', Sandstorm: '沙暴', Snow: '下雪',
+  'Trick Room': '戲法空間', Rain: '下雨', 'Harsh sunlight': '大晴天', '{what} started': '{what}開始了', '{what} ended': '{what}結束了', 'No weather or field effects': '沒有天氣或場地效果',
+  '{n} turns left': '剩 {n} 回合', '{n} turn left': '剩 {n} 回合', '{n}+ turns left': '至少剩 {n} 回合', '{n}+ turn left': '至少剩 {n} 回合', Sandstorm: '沙暴', Snow: '下雪',
   'Grassy Terrain': '青草場地', 'Electric Terrain': '電氣場地', 'Psychic Terrain': '精神場地', 'Misty Terrain': '薄霧場地',
   SLP: '睡眠', BRN: '灼傷', PAR: '麻痺', FRZ: '冰凍', PSN: '中毒', TOX: '劇毒', Fainted: '倒下', fainted: '倒下',
   HP: 'HP', Atk: '攻擊', Def: '防禦', SpA: '特攻', SpD: '特防', Spe: '速度', Acc: '命中', Eva: '閃避',
@@ -109,7 +110,7 @@ export const MESSAGES = {
   'sets that fit': '符合的配置', 'of {total}': '共 {total}', Damage: '傷害', Item: '道具', 'HP unsure, not counted': 'HP 不確定，未計入', 'HP reading unsure': 'HP 讀取不確定',
 
   // Battle: a broadcast's two players
-  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{what}: {side}': '{what}：{side}', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
+  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
   'Pasted set': '貼上的配置', 'All {n} set fit': '{n} 組都符合', 'All {n} sets fit': '{n} 組都符合', '% = chance, by ladder usage': '% = 機率，依天梯使用率計算', 'games {first}–{last} together': '第 {first} 至 {last} 場一起計算',
   'No Pokémon was read in this game.': '這一場沒有讀到寶可夢。', 'disagrees with another reading': '與另一筆讀取矛盾', 'not counted': '未計入',
 
@@ -118,6 +119,7 @@ export const MESSAGES = {
   'Add a step after': '在後面新增步驟', 'Start a new game here': '從這裡開始新的一場', 'Join with previous game': '與前一場合併', 'Delete this step from the turn log?': '要從回合紀錄刪除這一步嗎？',
   'Start a new game at this step? Everything from here on moves to the new game.': '要從這一步開始新的一場嗎？之後的內容都會移到新的一場。', 'Join this game with the one before it?': '要把這一場與前一場合併嗎？',
   'Lead sent out': '首發', 'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
+  Condition: '狀態', 'Which one': '哪一種', 'Starts (off: ends)': '開始（未勾選：結束）', 'Weather or field': '天氣或場地', Gravity: '重力', Tailwind: '順風', Screen: '牆', Reflect: '反射壁', 'Light Screen': '光牆', 'Aurora Veil': '極光幕',
   Side: '哪一方', Slot: '位置', Pokémon: '寶可夢', Turn: '回合', 'Line-up': '場上寶可夢', Targets: '目標', Unit: '單位', Cause: '原因', Effect: '效果', 'Critical hit': '擊中要害', Out: '收回', In: '派出', 'Mega form': '超級進化形態', Ability: '特性', 'Stat changes': '能力變化', Winner: '獲勝方', Forfeit: '棄權',
   'edit|From': '變化前', 'edit|To': '變化後',
   Yours: '我方', Theirs: '對手', Left: '左', Right: '右', '%': '%', Points: '點數', 'Super effective': '效果絕佳', Resisted: '效果不好', Immune: '沒有效果', 'No effect': '沒有效果',

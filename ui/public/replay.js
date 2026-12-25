@@ -2,7 +2,7 @@
 import { isBroadcast } from './broadcast.mjs';
 import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
 import { teamView, waitsForGame, waitView } from './team-view.mjs';
-import { eventLine, hpChange, hpText, hpLabel, stepRows, stepText } from './replay-text.mjs';
+import { conditionName, eventLine, hpChange, hpText, hpLabel, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove, turnsLeft } from './replay-text.mjs';
 import { editor } from './edit.js';
 import { knowNames, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
@@ -17,7 +17,6 @@ import { screenText } from './screens.mjs';
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
 const STATUS = { slp: 'SLP', brn: 'BRN', par: 'PAR', frz: 'FRZ', psn: 'PSN', tox: 'TOX' };
 const STAGE = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
-const FIELD = { weather: (v) => t({ rain: 'Rain', sun: 'Sun', sand: 'Sandstorm', snow: 'Snow' }[v] ?? v), terrain: (v) => t(`${v[0].toUpperCase()}${v.slice(1)} Terrain`) };
 const SPEEDS = [0.5, 1, 2, 4];
 const STEP_MS = 1400; // one step at 1× speed
 const ARROW_GAP_PX = 6; // between a card's edge and the arrow
@@ -202,18 +201,42 @@ function hitOf(step) {
   const { change, loss } = hpChange(e);
   return { ref, from: from == null ? null : within(from), text: change, loss };
 }
+// What is on at a step. The whole field's conditions (weather, terrain, Trick Room, Gravity) have a row of their own on
+// top of the field, there at every step so nothing under it moves; a side's (screens, Tailwind) stand beside its label.
+// Where the field is not shown (the video of a capture), the row names the sides' too.
+const CONDITION_ICON = {
+  sun: '<circle cx="8" cy="8" r="3"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.2 1.2M11.8 11.8 13 13M3 13l1.2-1.2M11.8 4.2 13 3"/>',
+  rain: '<path d="M4.5 9.5a3 3 0 1 1 .6-5.9 3.6 3.6 0 0 1 6.9 1 2.5 2.5 0 0 1-.5 4.9z"/><path d="M5.5 12l-.7 2M8.5 12l-.7 2M11.5 12l-.7 2"/>',
+  sand: '<path d="M2 5h8a2 2 0 1 0-2-2M2 8h11M2 11h7a2 2 0 1 1-2 2"/>',
+  snow: '<path d="M8 1.5v13M2.4 4.75l11.2 6.5M13.6 4.75 2.4 11.25"/>',
+  terrain: '<path d="M2 14c1-4 2-6 3-7 0 3 .5 5 1 7M7 14c.5-5 1.5-8 3-10 0 4 .5 7 1 10M11.5 14c.5-3 1.5-4.5 2.5-5.5"/>',
+  trickRoom: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 8h11M8 2.5v11"/>',
+  gravity: '<path d="M8 2v9M4.5 7.5 8 11l3.5-3.5M3 14h10"/>',
+};
+function conditionChip(c, side) {
+  const kind = c.what === 'weather' ? c.value : c.what === 'terrain' ? 'terrain' : c.what;
+  const chip = el('span', { className: `condition ${side ? 'of-side' : `${c.what} ${c.value ?? ''}`}${c.fresh ? ' fresh' : ''}` });
+  if (side) chip.append(el('span', { className: `dot ${side}` }));
+  else if (CONDITION_ICON[kind]) chip.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 16 16" aria-hidden="true">${CONDITION_ICON[kind]}</svg>`);
+  chip.append(el('span', { textContent: conditionName(c) }));
+  const left = turnsLeft(c);
+  if (left) chip.append(el('small', { textContent: left }));
+  return chip;
+}
+function drawConditions(conditions) {
+  const names = sideNames();
+  $('[data-field]').replaceChildren(
+    el('span', { className: 'conditions-title', textContent: t('Field') }),
+    ...(conditions.field.length ? conditions.field.map((c) => conditionChip(c, null)) : [el('span', { className: 'conditions-none', textContent: t('No weather or field effects') })]),
+    ...['opp', 'you'].flatMap((side) => (conditions[side].length ? [el('span', { className: 'conditions-title of-side', textContent: names[side] }), ...conditions[side].map((c) => { const chip = conditionChip(c, side); chip.classList.add('in-row'); return chip; })] : [])));
+  for (const side of ['opp', 'you']) $(`[data-conditions="${side}"]`).replaceChildren(...conditions[side].map((c) => conditionChip(c, side)));
+}
 // The field at one step: the turn, the field conditions, both sides with their benches, and the step in words.
 // `moving`: the step is new to the eye, so an HP bar slides to its value.
 function drawField(step, moving) {
   const state = step.state;
   $('[data-turn]').textContent = turnText(state.turn);
-  $('[data-field]').replaceChildren(...[
-    state.field.weather ? el('span', { className: 'pill selected', textContent: `${FIELD.weather(state.field.weather)}${state.field.weatherTurns ? ` · ${state.field.weatherTurns}` : ''}` }) : null,
-    state.field.terrain ? el('span', { className: 'pill good', textContent: FIELD.terrain(state.field.terrain) }) : null,
-    state.field.trickRoom ? el('span', { className: 'pill selected', textContent: t('Trick Room') }) : null,
-    ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', 'Tailwind')) })),
-    ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', x)) }))),
-  ].filter(Boolean));
+  drawConditions(state.conditions);
   const hit = hitOf(step);
   for (const side of ['opp', 'you']) {
     $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => { const ref = `${side}.${slot}`; return monCard(state.active[side][slot], ref, step.focus, hit?.ref === ref ? hit : null, moving); }));
@@ -289,21 +312,33 @@ function render() {
   // Every turn of the game is listed under its heading, a move with what it did under it. While correcting, the
   // editor stands in place of the current step, so the list is then built again at every step.
   if (shown.replay !== replay || editing || shown.editing) {
-    let turn = null;
-    $('[data-steps]').replaceChildren(...stepRows(replay.steps).flatMap((row) => {
-      const s = row.step;
-      // What happened before the first choose screen has no turn line of its own to stand under.
-      const head = s.turnIndex !== turn && row.kind !== 'turn' ? el('li', { className: 'turn-head', textContent: turnText(s.turn) }) : null;
-      turn = s.turnIndex;
-      if (editing && s.index === at) return [head, el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }))].filter(Boolean);
-      const words = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
-      // A step a person changed or added says so.
-      if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
-      const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },
-        row.kind === 'turn' || row.kind === 'end' || row.under ? null : el('span', { className: `dot ${row.side ?? ''}` }), words, el('span', { className: 'time', textContent: clock(s.event.t) }));
-      b.dataset.index = s.index;
-      b.addEventListener('click', () => { b.blur(); go(s.index); });
-      return [head, el('li', {}, b)].filter(Boolean);
+    const edit = (s) => el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }));
+    $('[data-steps]').replaceChildren(...turnGroups(stepRows(replay.steps)).flatMap((g) => {
+      const first = g.head?.step;
+      // The turn's heading folds the turn to this one line and opens it again; folded, it still says who fainted.
+      // What happened before the first choose screen has no turn line of its own, so its heading has no time.
+      const words = el('span', { className: 'words', textContent: turnText(first ? first.turn : null) });
+      if (first?.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
+      const head = el('button', { type: 'button', className: 'step turn' }, el('span', { className: 'chev' }), words,
+        el('span', { className: 'sum' }, ...g.fainted.map((f) => el('span', {}, el('span', { className: `dot ${f.side ?? ''}` }), el('b', { textContent: f.who }), getLocale() === 'en' ? ' ' : null, t('fainted')))),
+        el('span', { className: 'time', textContent: first ? clock(first.event.t) : '' }));
+      head.dataset.turn = g.turnIndex;
+      if (first) head.dataset.index = first.index;
+      head.addEventListener('click', () => { head.blur(); chosenTurns = turnToggled(chosenTurns, g.turnIndex, replay.steps[at].turnIndex, heldTurn()); foldTurns(); });
+      return [editing && first?.index === at ? edit(first) : el('li', {}, head), ...g.rows.map((row) => {
+        const s = row.step;
+        if (editing && s.index === at) return edit(s);
+        const text = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
+        // A step a person changed or added says so.
+        if (s.event.src === 'manual') text.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
+        const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },
+          row.kind === 'end' || row.under ? null : el('span', { className: `dot ${row.side ?? ''}` }), text, el('span', { className: 'time', textContent: clock(s.event.t) }));
+        b.dataset.index = s.index;
+        b.addEventListener('click', () => { b.blur(); go(s.index); });
+        const li = el('li', {}, b);
+        li.dataset.turn = g.turnIndex;
+        return li;
+      })];
     }));
   }
   shown = { replay, editing };
@@ -311,6 +346,12 @@ function render() {
   $('[data-edit]').hidden = live(); // a log that is still being written can't be corrected
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
+  // Coming to another turn opens it and folds the one left. Another game starts with nothing chosen.
+  const game = `${log.id}:${gameIndex}`;
+  if (turnsOf.game !== game) { turnsOf = { game, turn: step.turnIndex }; chosenTurns = new Map(); }
+  chosenTurns = turnsAfterMove(chosenTurns, turnsOf.turn, step.turnIndex);
+  turnsOf.turn = step.turnIndex;
+  foldTurns();
   mark('[data-turns] button', step.turnIndex, 'true');
   fitTurnLabels();
   for (const i of document.querySelectorAll('[data-turns] i')) { const n = Number(i.dataset.step); i.classList.toggle('done', n < at); i.classList.toggle('now', n === at); }
@@ -325,11 +366,29 @@ function render() {
   renderLive();
   showPanel();
   // Last, because the parts above set how high the list is.
-  const current = $('[data-steps] [aria-current], [data-steps] .editor');
+  // In a turn a person folded, its line stands for the step.
+  const current = $('[data-steps] li:not([hidden]) > [aria-current], [data-steps] .editor');
   if (current) keepInList(current);
   // A correction is asked for by the person, and in a narrow window its form stands in a list shown whole.
   if (editing) current?.scrollIntoView({ block: 'nearest' });
   drawArrow(step.focus);
+}
+
+// Only the turn shown is open; every other turn is one line, until a person opens or folds one (`chosenTurns`).
+// A correction is made in the list, so its turn is open whatever was chosen.
+let chosenTurns = new Map(), turnsOf = { game: null, turn: null };
+const heldTurn = () => (editing ? replay.steps[at].turnIndex : null);
+function foldTurns() {
+  const shownTurn = replay.steps[at].turnIndex;
+  const open = (turn) => turnIsOpen(chosenTurns, turn, shownTurn, heldTurn());
+  for (const li of document.querySelectorAll('[data-steps] li[data-turn]')) li.hidden = !open(Number(li.dataset.turn));
+  for (const b of document.querySelectorAll('[data-steps] button[data-turn]')) {
+    const turn = Number(b.dataset.turn);
+    b.setAttribute('aria-expanded', String(open(turn)));
+    b.classList.toggle('here', turn === shownTurn);
+    // Folded by hand, the turn shown has its line stand for the step.
+    if (Number(b.dataset.index) === at || (turn === shownTurn && !open(turn))) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  }
 }
 
 // Scrolls the step list, not the page: steps change by themselves (playing, live) while the person looks at something else.
@@ -583,8 +642,6 @@ function nameSides() {
   // The step list marks a side by a dot, not by a word in every row.
   $('[data-legend]').replaceChildren(...['you', 'opp'].map((side) => el('span', {}, el('span', { className: `dot ${side}` }), names[side])));
 }
-// What stands on one side of the field: Tailwind, a screen.
-const ofSide = (side, what) => (broadcast() ? t('{what}: {side}', { what, side: sideNames()[side] }) : t(side === 'you' ? '{what}: yours' : '{what}: theirs', { what }));
 
 // The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
 let panel = 'steps';
@@ -644,8 +701,8 @@ function renderLive() {
   q('event').hidden = on;
   if (on) q('event-raw').hidden = true;
   showSummary();
-  // The field conditions stand beside the turn in a replay; live, the tools are there and the conditions go below.
-  if (on) q('live-conditions').append(q('field')); else q('event').before(q('field'));
+  // The field's conditions stand on top of the field in a replay; live, under the picture or the field, by the message.
+  if (on) q('live-conditions').append(q('field')); else q('field-view').prepend(q('field'));
   const box = q('message-box'), note = q('message-note'), actions = q('message-actions');
   if (!on) {
     lookForTeam();
