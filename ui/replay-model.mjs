@@ -161,6 +161,7 @@ export function buildReplay(events, match = null) {
       if (mon) { mon.fainted = true; mon.hpUnread = false; mon.hp = mon.hp?.max != null ? { cur: 0, max: mon.hp.max } : mon.hp?.cur != null ? { cur: 0, max: null } : { pct: 0 }; }
       focus = { ...focus, targets: ref ? [ref] : [] };
     } else if (e.type === 'switch') {
+      lastMove = null; // what is hurt after a switch was not hit by the move before it
       if (SIDES.includes(e.side) && e.in) {
         const already = slotHolding(e.side, e.in);
         // Where it enters: where the leaving Pokémon stands, else the named slot, else an empty or fainted slot.
