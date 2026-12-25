@@ -58,7 +58,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 - Every text on a page is in English and Traditional Chinese: write the English through `t()` (or `data-t` in the HTML) and add its Chinese to `ui/locales/zh-tw.mjs`; a sentence the server writes goes under `TOLD` there. `test/language.test.js` names what is missing.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
 - CI (`.github/workflows/ci.yml`) runs `npm test` on Linux and Windows for every PR; keep it passing. Pin every `uses:` to a full commit SHA with a trailing `# vX.Y.Z` comment, never a tag or branch.
-- `.github/workflows/muse-review-mail.yml` mails Muse from the owner's Gmail on every PR open, reopen and push, which starts Muse's review. It needs the repository secret `GMAIL_APP_PASSWORD`.
+- `.github/workflows/muse-review-mail.yml` mails Muse from the owner's Gmail when a PR is merged, which starts Muse's review; opening, pushing to or closing a PR without merging sends nothing. It needs the repository secret `GMAIL_APP_PASSWORD`.
 
 ## Current goal and priorities
 
