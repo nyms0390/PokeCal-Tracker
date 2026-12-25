@@ -38,18 +38,25 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
   // list is drawn again (a capture grew, another row was deleted, the language changed); what was typed stays.
   let renaming = null;
 
-  function nameForm(s) {
-    const input = el('input', { type: 'text', value: renaming.value, maxLength: 120, autocomplete: 'off' });
+  // The form's words, in the page's language now.
+  function wordForm(form) {
+    const [input, save, cancel] = form.children;
     input.setAttribute('aria-label', t('Name of this battle'));
     input.placeholder = t('Empty: named by who played');
-    input.addEventListener('input', () => { renaming.value = input.value; });
-    const form = el('form', { className: 'name-form' }, input, el('button', { type: 'submit', textContent: t('Save') }), el('button', { type: 'button', className: 'link', textContent: t('Cancel') }));
+    save.textContent = t('Save');
+    cancel.textContent = t('Cancel');
+  }
+  function nameForm(s) {
+    const input = el('input', { type: 'text', value: renaming.value, maxLength: 120, autocomplete: 'off' });
+    const form = el('form', { className: 'name-form' }, input, el('button', { type: 'submit' }), el('button', { type: 'button', className: 'link' }));
+    wordForm(form);
     const close = () => { renaming = null; refresh(); };
     form.lastChild.addEventListener('click', close);
     input.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api(`/api/logs/${encodeURIComponent(s.id)}/name`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: input.value }) }); say(''); } catch (err) { say(err); }
+      // A name that could not be saved stays in the form.
+      try { await api(`/api/logs/${encodeURIComponent(s.id)}/name`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: input.value }) }); say(''); } catch (err) { say(err); return; }
       close();
     });
     return form;
@@ -76,7 +83,7 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
       remover.addEventListener('click', () => remove(s, called));
     }
     const pills = s.games?.length ? gamePills(s.games) : [];
-    return el('div', { className: 'battle-row' },
+    const line = el('div', { className: 'battle-row' },
       el('div', {}, name, el('div', { className: 'from', textContent: sourceText(s) })),
       failed ? el('span', { className: 'status-line', textContent: told(s.message ?? 'Reading failed.') })
         : live ? el('span', { className: 'games' }, el('span', { className: 'pill danger', textContent: t('LIVE') }), ...pills)
@@ -84,17 +91,21 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
             : el('span', { className: 'muted', textContent: told(s.message ?? s.hint ?? 'No battle found') }),
       el('span', { className: 'when', textContent: s.created ? when(s.created) : '' }),
       el('span', { className: 'actions' }, live ? replayLink(s, t('Follow'), 'button primary') : failed || !pills.length ? null : replayLink(s, t('Open')), remover));
+    line.dataset.id = s.id;
+    return line;
   }
 
-  // A name being typed keeps the focus and the caret it had.
+  // The row whose name is being typed stays the very same node while the rest is drawn again, so the focus (also on
+  // Save or Cancel), the caret and a character still being composed are kept; only its words follow the language.
   function redraw() {
-    const was = host.querySelector('.name-form input'), held = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
     if (renaming && !logs.some((s) => s.id === renaming.id)) renaming = null;
+    const kept = renaming ? [...host.children].find((r) => r.dataset.id === renaming.id && r.querySelector('.name-form')) : null;
+    if (kept) wordForm(kept.querySelector('.name-form'));
     empty.hidden = logs.length > 0;
     some.hidden = !logs.length;
-    host.replaceChildren(...logs.map(row));
-    const now = host.querySelector('.name-form input');
-    if (held && now) { now.focus(); now.setSelectionRange(...held); }
+    const rows = logs.map((s) => (kept && s.id === renaming.id ? kept : row(s)));
+    for (const child of [...host.children]) if (child !== kept) child.remove();
+    rows.forEach((node, i) => { if (host.children[i] !== node) host.insertBefore(node, host.children[i] ?? null); });
   }
 
   // Asked again every few seconds while a capture runs, also after a request that failed.

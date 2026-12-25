@@ -21,9 +21,10 @@ test('one line takes a path or a YouTube link, and says which it is', () => {
   assert.equal(sourceOf('   '), null);
 });
 
-test('a dropped file is a saved log by its ending, and a video otherwise', () => {
-  for (const name of ['turn-log.jsonl', 'OCR.JSONL', 'log.json', 'log.txt']) assert.equal(fileKind(name), 'log', name);
-  for (const name of ['match.mp4', 'match.mov', 'window2.ts', 'recording']) assert.equal(fileKind(name), 'video', name);
+test('a dropped file is a video by its ending, and a saved file otherwise', () => {
+  for (const name of ['match.mp4', 'MATCH.MOV', 'window2.ts', 'a.mkv', 'a.webm', 'a.m4v', 'a.avi']) assert.equal(fileKind(name), 'video', name);
+  // Anything else goes to the reader of saved files, which says why it is not one (review M-20261225-08).
+  for (const name of ['turn-log.jsonl', 'OCR.JSONL', 'log.json', 'log.txt', 'battle.log', 'turn-log', 'photo.png', 'archive.zip', 'log.jsonl.gz']) assert.equal(fileKind(name), 'log', name);
 });
 
 test('the list is told each game\'s players and the two Pokémon each side led with', () => {
@@ -46,6 +47,8 @@ test('a side goes by its player, and by its leads when no name was read', () => 
   // one capture can hold a ladder session: several opponents are not called by one of them
   const session = ['Ann', null, 'Bo', 'Ann'].map((opp) => ({ players: { you: 'nyms', opp }, leads: { you: ['Rotom', 'Sceptile'], opp: ['Garchomp', 'Sneasler'] } }));
   assert.deepEqual(sidesOf(session), { you: { player: 'nyms', leads: ['Rotom', 'Sceptile'] }, opp: { player: null, players: 2, leads: ['Garchomp', 'Sneasler'] } });
+  // one player whose name was read in two spellings is one player
+  assert.equal(sidesOf([{ players: { you: 'nyms', opp: 'Liam' } }, { players: { you: 'NYMS', opp: 'liam ' } }]).opp.player, 'Liam');
   // a log from before this change has neither
   assert.equal(sidesOf([{ turns: 3 }]), null);
 });

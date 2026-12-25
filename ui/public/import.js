@@ -299,9 +299,12 @@ async function importVideoFile(file) {
 // One place takes every file: a saved log or OCR file by its ending, a video otherwise.
 const takeFile = (file) => (fileKind(file.name) === 'log' ? importFile(file) : importVideoFile(file));
 const zone = $('[data-drop]');
-zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+// Only files are taken here: a link or text dragged onto the line is the browser's to put in it.
+const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+zone.addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); zone.classList.add('over'); });
 zone.addEventListener('dragleave', () => zone.classList.remove('over'));
 zone.addEventListener('drop', (e) => {
+  if (!files(e)) return;
   e.preventDefault();
   zone.classList.remove('over');
   const file = e.dataTransfer?.files?.[0];

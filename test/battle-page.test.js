@@ -80,3 +80,37 @@ test('a game is summed up by its result, its turns and the Pokémon each side sh
   assert.equal(g3.result, null);
   for (const side of ['you', 'opp']) assert.equal(new Set(g3.seen[side].map((m) => m.species.replace(/-Mega.*/, ''))).size, g3.seen[side].length);
 });
+
+// Review M-20261225-07: sentences the page must not make up.
+const tiny = (events) => buildReplay([
+  { type: 'turn', n: 1, t: 0, active: { you: { left: { species: 'Rotom', hp: { pct: 100 } }, right: { species: 'Sceptile', hp: { pct: 100 } } }, opp: { left: { species: 'Kingambit', hp: { pct: 100 } }, right: { species: 'Garchomp', hp: { pct: 100 } } } } },
+  ...events,
+], { players: {} });
+
+test('a move is not said to have hit a Pokémon that came in after it', () => {
+  const g = tiny([
+    { type: 'move', t: 1, side: 'opp', slot: 'left', species: 'Kingambit', move: 'Kowtow Cleave', targets: ['you.left'] },
+    { type: 'hp', t: 2, side: 'you', slot: 'left', species: 'Rotom', from: 100, to: 0, unit: 'pct', cause: 'move' },
+    { type: 'faint', t: 3, side: 'you', slot: 'left', species: 'Rotom' },
+    { type: 'switch', t: 4, side: 'you', slot: 'left', out: 'Rotom', in: 'Delphox' },
+    { type: 'hp', t: 5, side: 'you', slot: 'left', species: 'Delphox', from: 100, to: 60, unit: 'pct', cause: 'move' },
+  ]);
+  assert.equal(eventLine(g.steps.find((s) => s.event.t === 2)).what, 'Kingambit’s Kowtow Cleave hit Rotom');
+  const late = g.steps.find((s) => s.event.t === 5);
+  assert.deepEqual([late.focus.actor, late.focus.move], [null, null]);
+  assert.deepEqual(eventLine(late), { what: 'Delphox', result: '−40% (60% left)', loss: true });
+});
+
+test('an HP change that was not read is not told as a hit', () => {
+  const g = tiny([
+    { type: 'move', t: 1, side: 'opp', slot: 'right', species: 'Garchomp', move: 'Earthquake', targets: ['you.left', 'you.right'] },
+    { type: 'hp', t: 2, side: 'you', slot: 'right', species: 'Sceptile', from: null, to: null, unit: 'pct', cause: 'move', src: 'inferred' },
+  ]);
+  assert.deepEqual(eventLine(g.steps.find((s) => s.event.t === 2)), { what: 'Sceptile', result: 'HP not read', loss: false });
+});
+
+test('HP that stayed the same is "no damage" only after a move', () => {
+  assert.equal(hpChange({ from: 100, to: 100, unit: 'pct', cause: 'move' }).change, 'no damage');
+  assert.equal(hpChange({ from: 150, to: 150, unit: 'hp', cause: 'item', item: 'Leftovers' }).change, 'no change');
+  assert.equal(hpChange({ from: 150, to: 150, unit: 'hp', cause: 'status', status: 'brn' }).change, 'no change');
+});

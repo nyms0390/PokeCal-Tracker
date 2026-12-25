@@ -39,7 +39,7 @@
             <label class="hint" id="add-label" for="source-line" data-t>Drop a video, a turn log or an OCR file here, or paste a path or a YouTube link</label>
             <div class="line">
               <input type="text" id="source-line" name="source" placeholder="~/Videos/match.mp4  ·  https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false" data-source-line>
-              <input type="file" data-file-input class="visually-hidden" id="file-input">
+              <input type="file" data-file-input class="visually-hidden" id="file-input" accept=".jsonl,.json,.txt,.log,video/*,.ts,.mkv,.mov,.m2ts,.mts,.flv,.avi,.wmv">
               <label class="button" for="file-input" data-t>Browse…</label>
               <button type="submit" data-read disabled data-t>Read</button>
             </div>

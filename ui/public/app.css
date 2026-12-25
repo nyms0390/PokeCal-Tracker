@@ -136,6 +136,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .side-row { display: flex; gap: 12px; flex: none; }
 .side-block { display: flex; flex-direction: column; gap: 8px; }
 .side-heads { display: flex; justify-content: space-between; gap: 12px; }
+/* Their side's label stays at the right edge while their bench, and its label, is still empty. */
+.side-block.opp .side-heads > :last-child { margin-left: auto; }
 /* A side's two Pokémon and, in the room beside them, those it has off the field. */
 /* A bench with no room for one Pokémon beside the pair goes on a line of its own; it is never squeezed. */
 .side-line { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
@@ -212,8 +214,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .play path { display: none; }
 .play[data-shows="play"] .i-play, .play[data-shows="pause"] .i-pause, .play[data-shows="replay"] .i-replay { display: inline; }
 /* A turn is as wide as it has steps, and each step is a tick. */
-.turns { flex: 1; min-width: 240px; display: flex; gap: 8px; }
-.turn-tick { flex: 1 1 0; min-width: 34px; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.turns { flex: 1 1 240px; min-width: 0; display: flex; gap: 8px; }
+.turn-tick { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
 .ticks { display: flex; gap: 2px; align-items: center; height: 12px; }
 .ticks i { flex: 1; min-width: 1px; height: 8px; border-radius: 2px; background: var(--line); }
 .ticks i.done { background: var(--accent); opacity: 0.55; }
@@ -226,7 +228,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   .or { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .link-part, .opts { grid-template-columns: 1fr 1fr; }
   .link-part .supporting { grid-column: 1 / -1; padding: 0; }
-  .replay-main { grid-template-columns: 1fr; }
+  .replay-main { grid-template-columns: minmax(0, 1fr); } /* never wider than the window, whatever stands in it */
   /* Under the field: no height to follow, so a limit of its own. A correction's form is shown whole. */
   .steps { contain: none; }
   .steps:not(:has(.editor)) { max-height: 320px; }
