@@ -13,7 +13,7 @@ import { createFeed } from '../ui/frames.mjs';
 import { createSessions } from '../ui/sessions.mjs';
 import { defaultCaptures } from '../ui/captures.mjs';
 import { frames, FFMPEG } from '../reader/source.mjs';
-import { fitArea, litArea, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
+import { fitArea, holdTo, litArea, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
 import { choices, nearestRatio, profileOf, ratios, ratioText } from '../ui/screens.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -391,4 +391,13 @@ test('the picture\'s shape with a view and a language names the screen, and one 
     // Two profiles alike in all three could not be told apart in the lists.
     assert.equal(new Set(all.map((p) => `${p.aspect} ${p.view} ${p.language}`)).size, all.length);
   } finally { await a.close(); }
+});
+
+test('a dragged side comes to rest on the nearest line within reach, and stays where it was dragged otherwise', () => {
+  const lines = [0.1, 0.104, 0.5];
+  assert.equal(holdTo(0.102, lines, 0.01), 0.1);
+  assert.equal(holdTo(0.1035, lines, 0.01), 0.104);
+  assert.equal(holdTo(0.3, lines, 0.01), 0.3);
+  assert.equal(holdTo(0.3, null, 0.01), 0.3);
+  assert.equal(holdTo(0.49, lines, 0), 0.49);
 });

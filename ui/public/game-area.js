@@ -50,6 +50,15 @@ export function moveCorner(area, corner, x, y) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+// Where a dragged side comes to rest: on the nearest of `lines` within `reach`, else where it was dragged to. The
+// game's edge is a line of the picture, and a hand stops a pixel or two beside it, which the reader then reads squeezed.
+export function holdTo(v, lines, reach) {
+  let best = v;
+  for (const l of lines ?? []) if (Math.abs(l - v) <= reach && (best === v || Math.abs(l - v) < Math.abs(best - v))) best = l;
+  return best;
+}
+const HOLD_PX = 8; // on the screen: a corner this near a line is on it
+
 // ---------- in the page ----------
 const LOOK_WIDTH = 640; // black borders are looked for on a picture this wide
 
@@ -63,7 +72,9 @@ export function guessArea(video, aspect) {
 }
 
 // Shows `video` whole in `host` with the area's box over it. `onMove(area)` is called for each change a person makes.
-export function areaEditor(host, video, area, onMove) {
+// `lines()`: the picture's straight lines ({ x, y } in fractions); a dragged corner is held to the ones it comes near,
+// unless Alt is down. The arrow keys move it freely, a pixel of the picture at a time.
+export function areaEditor(host, video, area, onMove, lines = () => null) {
   const node = (className) => Object.assign(document.createElement('div'), { className });
   const shot = node('area-shot'), box = node('area-box');
   let now = area;
@@ -77,7 +88,10 @@ export function areaEditor(host, video, area, onMove) {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); b.focus(); b.setPointerCapture(e.pointerId);
       const r = shot.getBoundingClientRect(), from = at(), dx = from.x - (e.clientX - r.left) / r.width, dy = from.y - (e.clientY - r.top) / r.height;
-      const move = (m) => set(moveCorner(now, corner, (m.clientX - r.left) / r.width + dx, (m.clientY - r.top) / r.height + dy));
+      const move = (m) => {
+        const x = (m.clientX - r.left) / r.width + dx, y = (m.clientY - r.top) / r.height + dy, held = m.altKey ? null : lines();
+        set(moveCorner(now, corner, holdTo(x, held?.x, HOLD_PX / r.width), holdTo(y, held?.y, HOLD_PX / r.height)));
+      };
       const end = () => { b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); };
       b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
     });

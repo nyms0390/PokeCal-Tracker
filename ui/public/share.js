@@ -27,6 +27,9 @@ export const feeding = () => sendingTo;
 export const lostFor = () => (sendingTo && !stream ? Date.now() - lostAt : 0);
 export const source = () => (video ? { width: video.videoWidth, height: video.videoHeight, video } : null);
 export const gameArea = () => area;
+// The long straight lines the last look found in the shared picture, { x, y } in fractions of it: the box a person
+// drags is held to them (areaEditor in game-area.js).
+export const lines = () => straight;
 // `aspect`: the area is a guess for a game of this shape, made again when the window changes size. Without it the
 // area was set by hand and stays where it is.
 export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; ratio = video.videoWidth / video.videoHeight; lookedAt = 0; changed(); }
@@ -64,7 +67,7 @@ export function remember(profile, picked = false) {
 const LOOK_MS = { menu: 0, unsure: 1000, sure: 5000, failed: 15000 };
 const LOOK_WIDTH = 2560; // the widest picture sent
 const SAME = 0.004; // areas this close are one: a line a pixel off is no reason to move the box
-let lookCanvas = null;
+let lookCanvas = null, straight = { x: [], y: [] };
 
 // What the last look found: null before the first answer, else { sure, profile?, times?, ratio?, failed? }: `sure` with
 // the screen (`profile`) that was read, `times` looks in a row; or not sure with the shape of the likeliest rectangle
@@ -87,9 +90,12 @@ async function look() {
     const was = area;
     const query = new URLSearchParams({ ...(was ? { also: [was.x, was.y, was.w, was.h].map((n) => n.toFixed(5)).join(',') } : {}), ...(wanted ? { first: wanted } : {}), ...(sendingTo ? { log: sendingTo } : {}), share: shareName });
     const res = await fetch(`/api/locate?${query}`, { method: 'POST', body: jpeg });
+    if (stream !== mine) return;
+    const answer = res.ok ? await res.json() : null;
+    // The picture's lines are the window's own, whatever became of the box meanwhile.
+    if (stream === mine && answer?.lines) straight = answer.lines;
     if (stream !== mine || area !== was) return; // the share or the box changed meanwhile: look again
-    if (!res.ok) { cannotLook(); return; }
-    const answer = await res.json();
+    if (!answer) { cannotLook(); return; }
     if (answer.skipped) return;
     failed = false; menuOpen = !!answer.found?.menu;
     if (answer.found) {
@@ -151,13 +157,13 @@ export async function pick() {
   v.addEventListener('resize', () => {
     if (video !== v || !area) return;
     // Another size: what was found is found again.
-    located = lastGuess = null; failed = false;
+    located = lastGuess = null; straight = { x: [], y: [] }; failed = false;
     if (fitTo) setGameArea(guessArea(v, fitTo), fitTo); else { lookedAt = 0; changed(); }
   });
   await v.play();
   drop();
   stream = next; video = v; shareName = crypto.randomUUID(); menuOpen = false;
-  located = lastGuess = null; failed = false; lookedAt = 0;
+  located = lastGuess = null; straight = { x: [], y: [] }; failed = false; lookedAt = 0;
   lookTimer ??= setInterval(lookIfDue, 250);
   const mine = next;
   next.getVideoTracks()[0].addEventListener('ended', () => { if (stream === mine) { stream = null; lostAt = Date.now(); changed(); } });
@@ -203,7 +209,7 @@ export function feed(id, aspect) {
 export function endShare() {
   sendingTo = null; canvas = null; area = fitTo = null; readerUp = false;
   ticker?.terminate(); ticker = null;
-  clearInterval(lookTimer); lookTimer = null; located = lastGuess = null;
+  clearInterval(lookTimer); lookTimer = null; located = lastGuess = null; straight = { x: [], y: [] };
   drop(); video = null;
   changed();
 }

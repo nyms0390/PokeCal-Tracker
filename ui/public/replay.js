@@ -749,7 +749,7 @@ function renderLive() {
     const what = lost || !mine ? (lost ? t('No picture') : t(log.picture ? 'Reading {title}' : 'Waiting for a picture from {title}…', { title: told(log.source.name) })) : null;
     rebuild(q('picture'), what ?? `${shareCount} ${fixing ? 'fix' : JSON.stringify(area)}`, () => {
       if (what) q('picture').replaceChildren(el('p', { className: 'no-picture', textContent: what }));
-      else if (fixing) { areaEditor(q('picture'), share.view(), fixing.area ?? area, (next) => { fixing.area = next; }); translatePage(); }
+      else if (fixing) { areaEditor(q('picture'), share.view(), fixing.area ?? area, (next) => { fixing.area = next; }, share.lines); translatePage(); }
       else showArea(q('picture'), share.view(), area);
     });
   }

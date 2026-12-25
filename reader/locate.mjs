@@ -40,7 +40,11 @@ function shrink(frame, width) {
 // Every rectangle of one of the shapes (`ratios`, width by height) with a line or the picture's edge on each side.
 // -> [{ box, ratio, sides: [left, top, right, bottom], lines, edges }], sides as the part of each that changes, -1 for
 // the picture's own edge; `lines` and `edges` count them.
-export function candidates(frame, ratios, { width = LOOK_WIDTH } = {}) {
+export const candidates = (frame, ratios, { width = LOOK_WIDTH, inner = false } = {}) => rectangles(frame, ratios, straight(frame, width), inner);
+// The long straight lines of a picture, upright (`x`) and level (`y`), in fractions of its width and height: what a
+// person's own box is held to while they drag it (ui/public/game-area.js).
+const linesOf = ({ X, Y, W, H }) => ({ x: X.slice(1, -1).map((v) => +(v / W).toFixed(5)), y: Y.slice(1, -1).map((v) => +(v / H).toFixed(5)) });
+function straight(frame, width) {
   const { L, W, H, kx, ky } = shrink(frame, width);
   const dv = (x, y) => Math.abs(L[y * W + x] - L[y * W + x - 1]) >= STEP, dh = (x, y) => Math.abs(L[y * W + x] - L[(y - 1) * W + x]) >= STEP;
   // How much of a line changes: counted once, then any stretch of it is two look-ups.
@@ -67,8 +71,9 @@ export function candidates(frame, ratios, { width = LOOK_WIDTH } = {}) {
   const cols = new Float32Array(W + 1), rows = new Float32Array(H + 1), ends = { x: new Map(), y: new Map() };
   for (let x = 1; x < W; x++) { const e = stretch((y) => dv(x, y), H); if (e[1] - e[0] >= LONG * H) { cols[x] = e[1] - e[0]; ends.x.set(x, e); } }
   for (let y = 1; y < H; y++) { const e = stretch((x) => dh(x, y), W); if (e[1] - e[0] >= LONG * W) { rows[y] = e[1] - e[0]; ends.y.set(y, e); } }
-  const X = [0, ...peaks(cols, W), W], Y = [0, ...peaks(rows, H), H];
-
+  return { W, H, kx, ky, vline, hline, ends, X: [0, ...peaks(cols, W), W], Y: [0, ...peaks(rows, H), H] };
+}
+function rectangles(frame, ratios, { W, H, kx, ky, vline, hline, ends, X, Y }, inner) {
   const out = [];
   const near = (line, at, a, b) => Math.max(line(at, a, b), line(at - 1, a, b), line(at + 1, a, b));
   // `pair`: found from two opposite lines that are as long as the shape asks, when neither of the other two shows.
@@ -105,15 +110,21 @@ export function candidates(frame, ratios, { width = LOOK_WIDTH } = {}) {
       }
     }
   }
-  // One of each: lines two pixels apart give the same rectangle twice. And none that lies inside another with as
-  // many sides found: a panel of the game, or the game without its border.
+  // One of each: lines two pixels apart give the same rectangle twice. One that lies inside another with as many
+  // sides found is a panel of the game, or the game without its border, and by its lines never the game. Unless it is
+  // the game itself, shown smaller inside a video (a streamer's layout around it): `inner` marks these, likeliest
+  // first, for locate() to read when nothing reads in the others.
   const sure = (c) => c.lines + c.edges;
   const inside = (c, d) => c !== d && c.q[0] >= d.q[0] - 2 && c.q[1] >= d.q[1] - 2 && c.q[2] <= d.q[2] + 2 && c.q[3] <= d.q[3] + 2 && sure(d) >= sure(c) && d.lines >= c.lines;
-  const kept = [];
+  const alike = (c, k) => k.ratio === c.ratio && k.q.every((v, i) => Math.abs(v - c.q[i]) <= 3);
+  const kept = [], within = [];
   for (const c of out.sort((a, b) => sure(b) - sure(a) || b.lines - a.lines || b.box[2] - a.box[2])) {
-    if (!kept.some((k) => (k.ratio === c.ratio && k.q.every((v, i) => Math.abs(v - c.q[i]) <= 3)) || inside(c, k))) kept.push(c);
+    if (kept.some((k) => alike(c, k))) continue;
+    if (kept.some((k) => inside(c, k))) { if (c.lines === 4 && !within.some((k) => alike(c, k))) within.push(c); } else kept.push(c);
   }
-  return kept.filter((c) => !kept.some((d) => inside(c, d))).map(({ q, ...c }) => c);
+  const outer = kept.filter((c) => !kept.some((d) => inside(c, d)));
+  const bare = ({ q, ...c }) => c;
+  return inner ? [...outer.map(bare), ...byLikelihood(within).map((c) => ({ ...bare(c), inner: true }))] : outer.map(bare);
 }
 
 // The order to try and to trust candidates in while nothing can be read: by how much of their sides is a line. The
@@ -161,8 +172,9 @@ function teamShown(P, frame, box) {
   if (P.teamScreen) {
     // inPlace: the menu stands where this box has it, to the tabs' few pixels. Found only a little off, it says which
     // screen this is and is read where it stands, but not where the game is.
-    const where = teamArea(P, inBox(frame, box));
-    if (menuAt(where)) return { ...seen, menu: true, inPlace: Boolean(teamTab(where)) };
+    const where = teamArea(P, inBox(frame, box)), menu = menuAt(where);
+    // off: how far from there it stands, of its width.
+    if (menu) return { ...seen, menu: true, inPlace: Boolean(teamTab(where)), off: Math.max(Math.abs(menu.area.cx - where.cx), Math.abs(menu.area.cy - where.cy)) / where.cw };
   }
   return P.sheet && sheetAt(inBox(frame, box)) ? { ...seen, sheet: true } : null;
 }
@@ -195,11 +207,14 @@ async function battleReads(rec, P, frame, box) {
 
 // The game in `frame`: which box and which of `profiles` read. `also`: boxes to try besides the ones found (the box in
 // use, one set by hand), `first`: the name of the profile to prefer among equals.
-// -> { found: { box, profile, points, menu?, sheet? } | null, guess: { box, ratio } | null }
+// -> { found: { box, profile, points, menu?, sheet? } | null, guess: { box, ratio } | null, lines: { x, y } }
+// `lines`: the picture's long straight lines, in fractions of its width and height.
 // `found` is what could be read; `guess` is the likeliest rectangle by its lines alone, for when nothing can.
 export async function locate({ rec, profiles, frame, also = [], first = null, limit = 6 }) {
   const ratios = [...new Set(profiles.map((p) => p.aspect))];
-  const found = byLikelihood(candidates(frame, ratios));
+  const grid = straight(frame, LOOK_WIDTH), lined = rectangles(frame, ratios, grid, true);
+  const lines = linesOf(grid);
+  const found = byLikelihood(lined.filter((c) => !c.inner));
   const whole = wholePicture(frame, ratios), fits = ratios.flatMap((ratio) => largest(frame, ratio).map((box) => ({ box, ratio })));
   // A picture of a game's shape is the game until something reads elsewhere: its lines are then the game's own panels.
   // Unless the likeliest rectangle is the picture less a bar (three of its sides are the picture's own edges), or a
@@ -213,17 +228,20 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   // The whole picture first when it has a game's shape; last the largest area of each shape in it, which no line gives
   // when the picture is the game cut a little short.
   for (const c of [...(whole ? [whole] : []), ...found.slice(0, limit), ...fits]) if (!tries.some((t) => same(t, c))) tries.push(c);
+  // Then the rectangles inside those: the game shown smaller inside a video, with a streamer's layout around it. Only
+  // what reads there can tell it from a panel, so they are never the guess, and are read only when nothing read above.
+  const within = lined.filter((c) => c.inner && !tries.some((t) => same(t, c))).slice(0, limit);
   // The likeliest by its lines stays unless another reads clearly more, or more of the HP: a border just inside the game's edge reads
   // as well as the game, give or take a name.
   let best = null;
   // A team menu or sheet first: it is told by colours alone, no battle shows beside it, and its tabs can be up for only a
   // second or two each, so nothing is read before it is known. A sheet's box is
   // moved until its title bars fit, as the menu's is.
-  const shown = tries.flatMap((c) => profiles.filter((p) => p.aspect === c.ratio).map((P) => ({ ...c, P, r: teamShown(P, frame, c.box) })));
-  const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points, inPlace: r.inPlace })), frame);
-  if (menu) return { found: menu, guess };
+  const shown = [...tries, ...within].flatMap((c) => profiles.filter((p) => p.aspect === c.ratio).map((P) => ({ ...c, P, r: teamShown(P, frame, c.box) })));
+  const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points, inPlace: r.inPlace, off: r.off })), frame);
+  if (menu) return { found: menu, guess, lines };
   const sheets = shown.filter(({ r }) => r?.sheet), [sheet] = sheets;
-  if (sheet) return { found: { box: sheetBox(sheets.map((c) => c.box), frame), profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess };
+  if (sheet) return { found: { box: sheetBox(sheets.map((c) => c.box), frame), profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess, lines };
   for (const c of tries) {
     for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
       const r = await battleReads(rec, P, frame, c.box);
@@ -234,8 +252,19 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
     // unless another reads clearly more: it may be a little off, with half its HP outside their places.
     if (best?.hp >= 4) break;
   }
+  // Inside the others the game is looked for until one box reads every HP: a layout's own numbers can stand in three
+  // HP places of the box around it.
+  if (!(best?.hp >= 4)) {
+    for (const c of within) {
+      for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
+        const r = await battleReads(rec, P, frame, c.box);
+        if (r.sure && (!best || r.points > best.points + 1 || r.hp > best.hp)) best = { box: c.box, profile: P.name, points: r.points, hp: r.hp };
+      }
+      if (best?.hp >= 4) break;
+    }
+  }
   if (best) delete best.hp;
-  return { found: best, guess };
+  return { found: best, guess, lines };
 }
 
 // The team the picture shows where locate() found the game: a tab of your own team menu or a broadcast's team sheet, as
@@ -261,13 +290,37 @@ export async function teamIn(rec, profiles, frame, found, { library = () => null
 // The iPad's menu is the Switch's in the middle of a taller screen, so there both screens show it, at one place: then
 // the taller is the game. How well each one's box fitted does not count, since the menu they show is the same.
 // Another screen can have the tabs' and cards' colours by chance: no border stands where a card's should there (BORDERED).
+const SAME_PLACE = 0.002; // of the menu's width: boxes whose menus stand this close show one menu
+// The order of two screens that show one menu: the taller first, unless the menu fills the other and a line runs along
+// its top and its bottom. The taller screen's own background goes on above and below its menu; a line there is where
+// the game ends, with a page or a streamer's layout beyond it.
+function screenFirst(a, b, frame) {
+  const whole = (m) => m.P.teamScreen[2] === m.P.refW && m.P.teamScreen[3] === m.P.refH;
+  const ends = (m) => whole(m) && lineAcross(frame, m.box[1], m.box) >= LINE && lineAcross(frame, m.box[1] + m.box[3], m.box) >= LINE;
+  return ends(b) - ends(a) || a.ratio - b.ratio;
+}
+// How much of a box's width changes across row `y`: the brightness a few pixels above against a few below. The
+// picture's own edge is a line.
+function lineAcross(frame, y, [x, , w]) {
+  const d = Math.max(2, Math.round(frame.width / LOOK_WIDTH) + 1);
+  if (y - d < 0 || y + d >= frame.height) return 1;
+  const lum = (px, py) => { const p = (py * frame.width + px) * 3; return Math.max(frame.data[p], frame.data[p + 1], frame.data[p + 2]); };
+  let n = 0, all = 0;
+  for (let px = Math.max(0, x); px < Math.min(frame.width, x + w); px += 2, all++) if (Math.abs(lum(px, y - d) - lum(px, y + d)) >= 2 * STEP) n++;
+  return all ? n / all : 0;
+}
 const STRAY = 0.03; // a screen whose box was this far (of its width) from the one that follows did not show this menu
 // A menu that no box has in its place moves none: a video can show the menu off its place while its battles stand right
 // (2026-12-26: the menu 13 px lower, the battle screen not), so the likeliest box that showed it stays as it is.
 function menuBox(all, frame) {
   if (!all.length) return null;
   const menus = all.filter((m) => m.inPlace);
-  if (!menus.length) { const { box, P, points } = [...all].sort((a, b) => a.ratio - b.ratio)[0]; return { box, profile: P.name, points, menu: true }; }
+  // Of those, the box that has it nearest its place; among boxes that have it equally near, the screen as below.
+  if (!menus.length) {
+    const nearest = Math.min(...all.map((m) => m.off));
+    const { box, P, points } = all.filter((m) => m.off <= nearest + SAME_PLACE).sort((a, b) => screenFirst(a, b, frame))[0];
+    return { box, profile: P.name, points, menu: true };
+  }
   const place = ({ P, box }) => { const { cx, cy, cw, ch } = teamArea(P, inBox(frame, box)); return [cx, cy, cw, ch]; };
   const [x, y, w] = snap(menus.map(place), (box) => menuFit(inBox(frame, box)), frame);
   if (menuFit(inBox(frame, [x, y, w, Math.round((w * 9) / 16)])) < BORDERED) return null;
@@ -278,7 +331,7 @@ function menuBox(all, frame) {
     const box = [Math.max(0, Math.min(frame.width - gw, Math.round(x - mx * k))), Math.max(0, Math.min(frame.height - gh, Math.round(y - my * k))), gw, gh];
     if (box.every((v, i) => Math.abs(v - m.box[i]) <= STRAY * gw)) games.push({ ...m, box });
   }
-  const { box, P, points } = games.sort((a, b) => a.ratio - b.ratio)[0] ?? menus[0];
+  const { box, P, points } = games.sort((a, b) => screenFirst(a, b, frame))[0] ?? menus[0];
   return { box, profile: P.name, points, menu: true };
 }
 const sheetBox = (boxes, frame) => snap(boxes, (box) => { const f = inBox(frame, box); return Math.max(sheetFit(f, 'right'), sheetFit(f, 'left')); }, frame);
