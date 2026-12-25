@@ -297,3 +297,31 @@ test('the set a match was played with is never ruled out, however the game round
   }
   assert.ok(tested >= 50, `${tested} matches tested`);
 });
+
+test('a form somebody chose is the only one tried, whatever the readings would point to', () => {
+  const log = [match(), lead('Indeedee'), mine('Hydro Pump'), hurt('Indeedee', 100, 40)];
+  const auto = verdict(log, 'Indeedee');
+  assert.deepEqual(auto.choices, ['Indeedee-F', 'Indeedee']);
+  assert.equal(auto.picked, null);
+  assert.equal(auto.named, false);
+  const of = (form) => reviewLog(ctx, log, { teamPaste: POLITOED, forms: { 'opp:Indeedee': form } }).verdicts.find((v) => v.species === 'Indeedee');
+  for (const form of ['Indeedee', 'Indeedee-F']) {
+    const v = of(form);
+    assert.equal(v.form, form);
+    assert.equal(v.picked, form);
+    assert.deepEqual([...new Set(v.candidates.map((c) => c.form))], [form]);
+    assert.equal(v.total, opponentCandidates(ctx, form).length);
+    assert.deepEqual(v.choices, ['Indeedee-F', 'Indeedee']); // still there to choose from
+  }
+  // A name that is no form of it, or a choice for the other side, changes nothing.
+  assert.equal(of('Rotom-Wash').total, auto.total);
+  assert.equal(reviewLog(ctx, log, { teamPaste: POLITOED, forms: { 'you:Indeedee': 'Indeedee' } }).verdicts.find((v) => v.species === 'Indeedee').total, auto.total);
+  // The choice stands against a name in the log too.
+  const named = [match(), lead('Indeedee-F'), mine('Hydro Pump'), hurt('Indeedee-F', 100, 40)];
+  const logged = reviewLog(ctx, named, { teamPaste: POLITOED }).verdicts[0];
+  assert.equal(logged.named, true);
+  assert.equal(logged.form, 'Indeedee-F');
+  assert.equal(reviewLog(ctx, named, { teamPaste: POLITOED, forms: { 'opp:Indeedee': 'Indeedee' } }).verdicts[0].form, 'Indeedee');
+  // A species with one form has nothing to choose.
+  assert.deepEqual(verdict([match(), lead('Kingambit'), mine('Hydro Pump'), hurt('Kingambit', 100, 40)], 'Kingambit').choices, []);
+});

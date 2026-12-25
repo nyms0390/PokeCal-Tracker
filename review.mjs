@@ -274,7 +274,9 @@ function ownState(ctx, species, { paste, observedMaxHp, item, ability = null, na
 
 const key = (side, slot) => `${side}.${slot}`;
 
-export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
+// forms: a form somebody chose for a Pokémon whose name does not tell it, { 'opp:Indeedee': 'Indeedee-F' } (side, then
+// the species' plain name). It is the only form tried, whatever the log names.
+export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {}) {
   // A nickname the reader could not place is still text in the log: the paste says whose it is.
   const nicknames = teamNicknames(ctx, teamPaste);
   const events = withSpecies(log, 'you', nicknames);
@@ -369,9 +371,12 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       const item = mega ? megaStone(ctx, mega.name) : sheet.item ?? reveal.item ?? null;
       const ability = shown.ability ?? reveal.ability ?? null; // of the form it starts in
       // The sheet names the form. Otherwise every form the name can stand for that can have the ability it showed.
-      const named = !mega && entryOf(ctx, shown.form)?.baseSpecies === base.name ? [entryOf(ctx, shown.form)] : formsOf(ctx, entry);
+      // The forms its plain name can stand for, and the one somebody chose among them.
+      const choices = mega ? [] : formsOf(ctx, base);
+      const picked = choices.length > 1 ? choices.find((f) => f.name === chosen[`${side}:${base.name}`]) ?? null : null;
+      const named = picked ? [picked] : !mega && entryOf(ctx, shown.form)?.baseSpecies === base.name ? [entryOf(ctx, shown.form)] : formsOf(ctx, entry);
       const able = named.filter((f) => !ability || (f.abilities ?? []).some((a) => normalizeId(a) === normalizeId(ability)));
-      const forms = mega ? [mega] : able.length ? able : named;
+      const forms = mega ? [mega] : picked ? [picked] : able.length ? able : named;
       const form = forms[0];
       let candidates = opponentCandidates(ctx, form.name, { item, ability: mega ? null : ability, nature: sheet.nature }).map((c) => ({ ...c, form: form.name }));
       if (forms.length > 1) {
@@ -389,7 +394,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
       }
       // What the sheet fixed, for the report.
       const fromSheet = [sheet.item && 'item', sheet.ability && 'ability', sheet.nature && 'nature'].filter(Boolean);
-      units.set(id, { side, species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, forms: exact ? [form] : forms, mega, ability, exact: Boolean(exact), itemKnown: Boolean(item || exact), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null });
+      units.set(id, { side, species: mega ? mega.name.replace(/-Mega(-[XYZ])?$/, '') : entry.name, form, forms: exact ? [form] : forms, mega, ability, exact: Boolean(exact), itemKnown: Boolean(item || exact), candidates, checks: [], misread: new Set(), sheet: fromSheet, nature: sheet.nature ?? null, base: base.name, choices: exact || choices.length < 2 ? [] : choices.map((f) => f.name), picked: picked?.name ?? null });
     }
     return units.get(id);
   };
@@ -1135,7 +1140,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
     }
     const checks = t.checks.map((c) => (state.has(c) ? Object.assign(c, { state: state.get(c) }) : c));
     return {
-      species: t.species, form: formName(t, forms, search), forms, unlisted, listedShare: listedShare(t), setAside: checks.some((c) => c.state && c.state !== 'used'), sheet: t.sheet, search, candidates: t.candidates, checks, total: scored.length, fitting,
+      species: t.species, form: formName(t, forms, search), forms, base: t.base, choices: t.choices, picked: t.picked, named: t.forms.length === 1, unlisted, listedShare: listedShare(t), setAside: checks.some((c) => c.state && c.state !== 'used'), sheet: t.sheet, search, candidates: t.candidates, checks, total: scored.length, fitting,
       share: scored.reduce((n, c, i) => n + (fits[i] ? c.prior : 0), 0),
       best: [...scored].sort((a, b) => a.misses - b.misses || b.weight - a.weight).slice(0, 5), ruledOut: scored.filter((c, i) => !fits[i]).sort((a, b) => b.prior - a.prior).slice(0, 3),
     };
@@ -1216,7 +1221,7 @@ export function reviewLog(ctx, log, { teamPaste = '' } = {}) {
         return { ...c, assumed: false, fits: t.candidates.map((cand, i) => ({ id: cand.id, ok: goes(i) })) };
       });
       const forms = formsBy(t, fitting);
-      return { unit: t, side: t.side, species: t.species, form: formName(t, forms, { ...boxes[x], form: pointed[x] }), forms, listedShare: listedShare(t), exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
+      return { unit: t, side: t.side, species: t.species, form: formName(t, forms, { ...boxes[x], form: pointed[x] }), forms, base: t.base, choices: t.choices, picked: t.picked, named: t.forms.length === 1, listedShare: listedShare(t), exact: t.exact, sheet: t.sheet, search: checks.length ? boxes[x] : null, candidates: t.candidates, checks, total: scored.length, fitting, share: fitting.length / scored.length, setAside: checks.some((c) => c.state === 'aside'), best: scored.slice(0, 5), ruledOut: scored.filter((c) => c.misses).slice(0, 3) };
     });
   }
 

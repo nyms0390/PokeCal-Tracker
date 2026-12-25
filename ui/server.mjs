@@ -355,13 +355,34 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     // A broadcast's best-of-three is read together.
     const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
     const events = together.flatMap((i) => eventsOf(games[i])), teamPaste = sessions.team(id);
+    // Forms chosen by hand are kept by match: another match of the session can have the other form.
+    const forms = Object.fromEntries(Object.entries(sessions.forms(id)).flatMap(([k, form]) => { const [first, side, species] = k.split('|'); return Number(first) === together[0] ? [[`${side}:${species}`, form]] : []; }));
     // Reading both sides of a broadcast takes seconds when no team sheet was shown, and its games share the answer.
-    const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste]);
-    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste }), events, { numbers: together.map((i) => i + 1), names: together.map((i) => games[i].match?.game ?? i + 1) }) };
+    const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste, forms]);
+    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste, forms }), events, { numbers: together.map((i) => i + 1), names: together.map((i) => games[i].match?.game ?? i + 1) }) };
     const { view } = reviewed;
     const cards = view.sides?.flatMap((s) => s.cards) ?? view.cards;
     for (const card of cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
-    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(cards.map((c) => c.species)) };
+    return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(cards.flatMap((c) => [c.species, c.form])) };
+  }
+
+  // The form of a Pokémon whose name does not tell it, chosen on the Battle page; form null lets the readings decide
+  // again. Kept beside the turn log, for the match the game belongs to.
+  async function saveForm(id, { game, side, species, form }) {
+    finished(id);
+    const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
+    const g = games[Number(game ?? 1) - 1];
+    if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
+    const { ctx, formsOf, sameMatch } = await loadReviewer();
+    const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
+    const [first] = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
+    const entry = ctx.pokemonLookup.get(String(species ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const choices = formsOf(ctx, entry).map((f) => f.name);
+    if (!['you', 'opp'].includes(side) || choices.length < 2 || (form != null && !choices.includes(form))) throw new HttpError(400, 'That is not a form this Pokémon can be.');
+    const forms = sessions.forms(id), key = `${first}|${side}|${entry.name}`;
+    if (form == null) delete forms[key]; else forms[key] = form;
+    sessions.saveForms(id, forms);
+    return { ok: true };
   }
 
   // Your team, pasted because the recording does not show its stat points. Kept with the turn log, for all its games.
@@ -408,8 +429,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       return { feed };
     }
     if (req.method === 'POST' && p === '/api/locate') return { json: await find(url, req) };
-    const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team)$/);
+    const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team|form)$/);
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
+    if (sets && sets[2] === 'form' && req.method === 'POST') { let asked; try { asked = JSON.parse((await bytes(req, 1024)).toString('utf8')); } catch { throw new HttpError(400, 'That is not a form this Pokémon can be.'); } return { json: await saveForm(decodeId(sets[1]), asked ?? {}) }; }
     if (sets && sets[2] === 'team' && req.method === 'POST') return { json: await saveTeam(decodeId(sets[1]), (await bytes(req, MAX_TEAM)).toString('utf8')) };
     const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen)$/);
     if (act && req.method === 'POST') {
