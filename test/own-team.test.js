@@ -9,12 +9,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProfile } from '../reader/gates.mjs';
-import { readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
+import { menuAt, readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
 import { buildLibrary } from '../reader/icons.mjs';
 import { teamIn } from '../reader/locate.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon, speciesName } from '../lexicon.mjs';
 import { teamCards, teamPaste, teamsFromReads } from '../own-team.mjs';
+import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
 
 const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,11 +33,13 @@ function frameWith({ tab = 'ability', width = 1280, height = 720, cards = 6, arr
     for (let j = Math.floor(y * k); j < Math.ceil((y + h) * k); j++) for (let i = Math.floor(x * k); i < Math.ceil((x + w) * k); i++) data.set(rgb, (j * width + i) * 3);
   };
   if (tab) {
-    paint(TEAM_SCREEN.tabs.ability, tab === 'ability' ? LIME : LAVENDER);
-    paint(TEAM_SCREEN.tabs.status, tab === 'status' ? LIME : LAVENDER);
+    // A tab is about 247 × 29, around the patch the reader looks at.
+    paint([403, 134, 247, 29], tab === 'ability' ? LIME : LAVENDER);
+    paint([650, 134, 225, 29], tab === 'status' ? LIME : LAVENDER);
   }
   const origins = TEAM_SCREEN.rows.flatMap((y) => TEAM_SCREEN.cols.map((x) => [x, y]));
-  origins.slice(0, cards).forEach(([x, y]) => paint([x, y, 520, 130], BODY));
+  // A card is 497 × 126, as locate.test.js paints it: the menu is found by its cards' borders.
+  origins.slice(0, cards).forEach(([x, y]) => paint([x, y, 497, 126], BODY));
   // An arrow: a small pink (▲) or blue (▼) mark in a stat's arrow box.
   for (const { card, stat, dir } of arrows) {
     const [col, row] = TEAM_SCREEN.stats[stat];
@@ -53,6 +56,30 @@ test('the team sheet is found on either tab, at any frame size, only with all si
   assert.equal(teamTab(frameWith({ tab: 'ability', width: 640, height: 360 })), 'ability');
   assert.equal(teamTab(frameWith({ cards: 5 })), null);
   assert.equal(teamTab(frameWith({ tab: null })), null);
+});
+
+// 2026-12-26: a video shared from a window showed the menu 13 px lower than its box said (the tabs' patches leave 4 px
+// of room), and no team was read from it.
+test('a menu that stands a few pixels off the picture\'s box is found where it stands', () => {
+  for (const [dx, dy, tab, width, height] of [[0, 13, 'ability', 1280, 720], [0, 13, 'status', 1280, 720], [-12, -9, 'ability', 1280, 720], [15, 20, 'status', 1920, 1080]]) {
+    const f = frameWith({ tab, width, height }), k = width / 1280;
+    // The same picture with its box off: the menu is (dx, dy) from where the box says.
+    const off = { ...f, cx: Math.round(-dx * k), cy: Math.round(-dy * k), cw: width, ch: height };
+    assert.equal(teamTab(off), null, 'not at the place the box gives');
+    const menu = menuAt(off);
+    assert.equal(menu?.tab, tab, `${dx},${dy}`);
+    assert.ok(Math.abs(menu.area.cx) <= 2 * k && Math.abs(menu.area.cy) <= 2 * k, `${[menu.area.cx, menu.area.cy]}`);
+    // Found once, it is looked for there first.
+    assert.deepEqual(menuAt(off, menu).area.cy, menu.area.cy);
+  }
+  const inPlace = menuAt(frameWith({ tab: 'status' }));
+  assert.deepEqual([inPlace.tab, inPlace.area.cx, inPlace.area.cy], ['status', 0, 0]);
+  // Too far off, without its sixth card or without its tabs it is no menu.
+  const far = frameWith();
+  assert.equal(menuAt({ ...far, cx: 0, cy: -60, cw: 1280, ch: 720 }), null);
+  assert.equal(menuAt(frameWith({ cards: 5 })), null);
+  assert.equal(menuAt(frameWith({ tab: null })), null);
+  assert.equal(menuAt(frameWith({ cards: 0 }), inPlace), null);
 });
 
 test('the nature is read from the arrows\' colours: pink after the raised stat, blue after the lowered one', async () => {
@@ -651,6 +678,45 @@ test('the card\'s picture settles a form the stats, ability and moves leave open
   const other = mons(true); other[0] = { ...other[0], icon: { ...other[0].icon, species: 'Tatsugiri-Stretchy' } };
   const [clash] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(true), t: 0 }, { tab: 'status', mons: other.map((m) => ({ stats: {}, up: null, down: null, icon: m.icon })), t: 3 }]);
   assert.equal(clash.sets[0].species, 'Tatsugiri');
+});
+
+// 2026-12-26: two of a team's six cards showed nicknames (娜娜, 炭炙螂), and both sets were left out.
+test('a card that shows a nickname is the Pokémon in its picture, when its ability or its stats are that Pokémon\'s', () => {
+  const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
+  const icon = (species) => ({ icon: { species, shiny: false, score: 14, margin: 14 } });
+  const card = (name, ab, item, moves, pic) => ({ species: name, ability: zh(lex.abilities, ab), item: zh(lex.items, item), moves: moves.map((m) => zh(lex.moves, m)), ...(pic ? icon(pic) : {}) });
+  const rillaboom = ['Grassy Surge', 'Assault Vest', ['High Horsepower', 'Fake Out', 'Grassy Glide', 'Wood Hammer']];
+  const mons = (pictures) => [
+    card('娜娜', ...rillaboom, pictures && 'Rillaboom'),
+    // A nickname that is another Pokémon's name: the ability is the pictured one's, not a Garchomp's.
+    card(zh(lex.pokemon, 'Garchomp'), 'Weak Armor', 'Weakness Policy', ['Heat Wave', 'Protect', 'Trick Room', 'Scorching Sands'], pictures && 'Armarouge'),
+    // A picture alone names nothing: Chlorophyll is no Incineroar's ability.
+    card('小虎', 'Chlorophyll', 'Sitrus Berry', ['Fake Out', 'Protect', 'Flare Blitz', 'Parting Shot'], pictures && 'Incineroar'),
+    ...ABILITY.mons.slice(3),
+  ];
+  const [plain] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(false), t: 0 }]);
+  assert.equal(plain.sets[0].species, null);
+  assert.doesNotMatch(teamPaste(plain), /Rillaboom|Armarouge/);
+  const [seen] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(true), t: 0 }, { tab: 'ability', mons: mons(true), t: 2 }]);
+  assert.deepEqual(seen.sets.slice(0, 2).map((x) => [x.species, x.nickname, x.ability, x.unsure]), [['Rillaboom', '娜娜', 'Grassy Surge', []], ['Armarouge', zh(lex.pokemon, 'Garchomp'), 'Weak Armor', []]]);
+  assert.ok(seen.sets[2].unsure.includes('species'));
+  // The paste names it as a paste does, and the waiting view's card carries the nickname.
+  const paste = teamPaste(seen);
+  assert.match(paste, /^娜娜 \(Rillaboom\) @ Assault Vest\nAbility: Grassy Surge\nLevel: 50\n- High Horsepower/);
+  assert.match(paste, /\(Armarouge\) @ Weakness Policy/);
+  assert.doesNotMatch(paste, /小虎|Incineroar/);
+  assert.equal(teamCards(seen)[0].nickname, '娜娜');
+  assert.ok(!('nickname' in teamCards(seen)[3]));
+  // The stats back a picture too, where the ability was not read.
+  const p = lex.allPokemon.find((q) => q.name === 'Rillaboom');
+  const stat = (k, sp, nature) => ({ value: String(calculateStat({ base: p.baseStats[k], stat: k, sp, nature })), sp: String(sp) });
+  const stats = { hp: stat('hp', 32, 'Adamant'), atk: stat('atk', 32, 'Adamant'), def: stat('def', 0, 'Adamant'), spa: stat('spa', 0, 'Adamant'), spd: stat('spd', 0, 'Adamant'), spe: stat('spe', 2, 'Adamant') };
+  const blank = { stats: Object.fromEntries(['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map((k) => [k, { value: '', sp: '' }])), up: null, down: null };
+  const noAbility = [{ ...card('娜娜', ...rillaboom, 'Rillaboom'), ability: '' }, ...ABILITY.mons.slice(1)];
+  const [alone] = teamsFromReads(lex, [{ tab: 'ability', mons: noAbility, t: 0 }]);
+  assert.ok(alone.sets[0].unsure.includes('species'));
+  const [backed] = teamsFromReads(lex, [{ tab: 'ability', mons: noAbility, t: 0 }, { tab: 'status', mons: [{ stats, up: 'atk', down: 'spa', ...icon('Rillaboom') }, blank, blank, blank, blank, blank], t: 3 }]);
+  assert.deepEqual([backed.sets[0].species, backed.sets[0].nature, backed.sets[0].unsure.includes('species')], ['Rillaboom', 'Adamant', false]);
 });
 
 test('a picture of the stats\' other form does not rename a Pokémon whose stats say which it is', () => {
