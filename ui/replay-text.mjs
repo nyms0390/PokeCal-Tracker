@@ -103,6 +103,31 @@ export function stepRows(steps) {
   });
 }
 
+// The step list by turn, so that a turn can be folded to one line: its heading (none for what stands before the first
+// choose screen), the rows under it, and what the folded line still tells, the Pokémon that fainted in it.
+export function turnGroups(rows) {
+  const groups = [];
+  for (const row of rows) {
+    let g = groups.at(-1);
+    if (!g || g.turnIndex !== row.step.turnIndex) groups.push(g = { turnIndex: row.step.turnIndex, head: null, rows: [], fainted: [] });
+    if (row.kind === 'turn' && !g.head && !g.rows.length) { g.head = row; continue; }
+    g.rows.push(row);
+    if (row.step.event.type === 'faint') g.fainted.push({ side: row.side, who: row.who });
+  }
+  return groups;
+}
+// Which turns are open: the one shown, and whatever a person opened or folded by hand (`chosen`: turn index -> open).
+// `held`: a turn that is open whatever was chosen and can't be folded, the one a correction's form stands in.
+export const turnIsOpen = (chosen, turnIndex, shown, held = null) => turnIndex === held || (chosen.get(turnIndex) ?? turnIndex === shown);
+export const turnToggled = (chosen, turnIndex, shown, held = null) => (turnIndex === held ? chosen : new Map(chosen).set(turnIndex, !turnIsOpen(chosen, turnIndex, shown)));
+// Coming to another turn opens it and folds the one left; what was chosen for other turns stays.
+export function turnsAfterMove(chosen, from, to) {
+  if (from === to) return chosen;
+  const next = new Map(chosen);
+  next.delete(from); next.delete(to);
+  return next;
+}
+
 // The line above the field for the step shown. Damage from a move names the move and who used it; any other step
 // reads as its row does.
 export function eventLine(step) {

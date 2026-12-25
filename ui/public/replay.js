@@ -2,7 +2,7 @@
 import { isBroadcast } from './broadcast.mjs';
 import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
 import { teamView, waitsForGame, waitView } from './team-view.mjs';
-import { eventLine, hpChange, hpText, hpLabel, stepRows, stepText } from './replay-text.mjs';
+import { eventLine, hpChange, hpText, hpLabel, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove } from './replay-text.mjs';
 import { editor } from './edit.js';
 import { knowNames, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
@@ -289,21 +289,33 @@ function render() {
   // Every turn of the game is listed under its heading, a move with what it did under it. While correcting, the
   // editor stands in place of the current step, so the list is then built again at every step.
   if (shown.replay !== replay || editing || shown.editing) {
-    let turn = null;
-    $('[data-steps]').replaceChildren(...stepRows(replay.steps).flatMap((row) => {
-      const s = row.step;
-      // What happened before the first choose screen has no turn line of its own to stand under.
-      const head = s.turnIndex !== turn && row.kind !== 'turn' ? el('li', { className: 'turn-head', textContent: turnText(s.turn) }) : null;
-      turn = s.turnIndex;
-      if (editing && s.index === at) return [head, el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }))].filter(Boolean);
-      const words = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
-      // A step a person changed or added says so.
-      if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
-      const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },
-        row.kind === 'turn' || row.kind === 'end' || row.under ? null : el('span', { className: `dot ${row.side ?? ''}` }), words, el('span', { className: 'time', textContent: clock(s.event.t) }));
-      b.dataset.index = s.index;
-      b.addEventListener('click', () => { b.blur(); go(s.index); });
-      return [head, el('li', {}, b)].filter(Boolean);
+    const edit = (s) => el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }));
+    $('[data-steps]').replaceChildren(...turnGroups(stepRows(replay.steps)).flatMap((g) => {
+      const first = g.head?.step;
+      // The turn's heading folds the turn to this one line and opens it again; folded, it still says who fainted.
+      // What happened before the first choose screen has no turn line of its own, so its heading has no time.
+      const words = el('span', { className: 'words', textContent: turnText(first ? first.turn : null) });
+      if (first?.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
+      const head = el('button', { type: 'button', className: 'step turn' }, el('span', { className: 'chev' }), words,
+        el('span', { className: 'sum' }, ...g.fainted.map((f) => el('span', {}, el('span', { className: `dot ${f.side ?? ''}` }), el('b', { textContent: f.who }), getLocale() === 'en' ? ' ' : null, t('fainted')))),
+        el('span', { className: 'time', textContent: first ? clock(first.event.t) : '' }));
+      head.dataset.turn = g.turnIndex;
+      if (first) head.dataset.index = first.index;
+      head.addEventListener('click', () => { head.blur(); chosenTurns = turnToggled(chosenTurns, g.turnIndex, replay.steps[at].turnIndex, heldTurn()); foldTurns(); });
+      return [editing && first?.index === at ? edit(first) : el('li', {}, head), ...g.rows.map((row) => {
+        const s = row.step;
+        if (editing && s.index === at) return edit(s);
+        const text = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
+        // A step a person changed or added says so.
+        if (s.event.src === 'manual') text.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
+        const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },
+          row.kind === 'end' || row.under ? null : el('span', { className: `dot ${row.side ?? ''}` }), text, el('span', { className: 'time', textContent: clock(s.event.t) }));
+        b.dataset.index = s.index;
+        b.addEventListener('click', () => { b.blur(); go(s.index); });
+        const li = el('li', {}, b);
+        li.dataset.turn = g.turnIndex;
+        return li;
+      })];
     }));
   }
   shown = { replay, editing };
@@ -311,6 +323,12 @@ function render() {
   $('[data-edit]').hidden = live(); // a log that is still being written can't be corrected
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
+  // Coming to another turn opens it and folds the one left. Another game starts with nothing chosen.
+  const game = `${log.id}:${gameIndex}`;
+  if (turnsOf.game !== game) { turnsOf = { game, turn: step.turnIndex }; chosenTurns = new Map(); }
+  chosenTurns = turnsAfterMove(chosenTurns, turnsOf.turn, step.turnIndex);
+  turnsOf.turn = step.turnIndex;
+  foldTurns();
   mark('[data-turns] button', step.turnIndex, 'true');
   fitTurnLabels();
   for (const i of document.querySelectorAll('[data-turns] i')) { const n = Number(i.dataset.step); i.classList.toggle('done', n < at); i.classList.toggle('now', n === at); }
@@ -325,11 +343,29 @@ function render() {
   renderLive();
   showPanel();
   // Last, because the parts above set how high the list is.
-  const current = $('[data-steps] [aria-current], [data-steps] .editor');
+  // In a turn a person folded, its line stands for the step.
+  const current = $('[data-steps] li:not([hidden]) > [aria-current], [data-steps] .editor');
   if (current) keepInList(current);
   // A correction is asked for by the person, and in a narrow window its form stands in a list shown whole.
   if (editing) current?.scrollIntoView({ block: 'nearest' });
   drawArrow(step.focus);
+}
+
+// Only the turn shown is open; every other turn is one line, until a person opens or folds one (`chosenTurns`).
+// A correction is made in the list, so its turn is open whatever was chosen.
+let chosenTurns = new Map(), turnsOf = { game: null, turn: null };
+const heldTurn = () => (editing ? replay.steps[at].turnIndex : null);
+function foldTurns() {
+  const shownTurn = replay.steps[at].turnIndex;
+  const open = (turn) => turnIsOpen(chosenTurns, turn, shownTurn, heldTurn());
+  for (const li of document.querySelectorAll('[data-steps] li[data-turn]')) li.hidden = !open(Number(li.dataset.turn));
+  for (const b of document.querySelectorAll('[data-steps] button[data-turn]')) {
+    const turn = Number(b.dataset.turn);
+    b.setAttribute('aria-expanded', String(open(turn)));
+    b.classList.toggle('here', turn === shownTurn);
+    // Folded by hand, the turn shown has its line stand for the step.
+    if (Number(b.dataset.index) === at || (turn === shownTurn && !open(turn))) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  }
 }
 
 // Scrolls the step list, not the page: steps change by themselves (playing, live) while the person looks at something else.

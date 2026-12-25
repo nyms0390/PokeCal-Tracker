@@ -404,3 +404,12 @@ The owner, after a ladder session on the iPad: "The recognized self team set is 
 - **Two rules of the team reading changed with it**, because the page now shows their result while the menu is open. Looking through several teams of the menu was one visit whose showings disagreed, so nothing was settled: a tab read again with most of its cards different now starts a new visit. And a field two showings disagreed on stayed unsettled however often it was shown again: now the last two showings that read it decide, so "Show the 能力 tab again" can be answered.
 - **Differs from the mockup**: with only the 狀態 tab read no sets are shown (the mockup drew names there; that tab has none). Their sets is not a tab while a capture runs, between games too (the review needs a finished log). The line under a missing part reads "the review guesses that part", for any field. Screens without a team menu (broadcasts) keep the old waiting line.
 - **Not run**: a live capture on the iPad with this page, and Safari. Checked in Chromium with the saved readings of his run played back through the real capture path, and with made-up states for the cases that run did not have.
+
+## Earlier turns fold in the steps list (2026-12-26)
+
+The owner, after trying the app with a video: "Can you collapse the previous turn logs in the right column?" Two sketches of the real page (`ui-design/sketch/v26-steps-*` in the project folder); he picked **B: the folded line says who fainted**.
+
+- **Only the turn shown is open.** Every other turn, earlier and later, and what stands before turn 1, is one line: its heading, its time, and the Pokémon that fainted in it with their side's dot. A turn in which nobody fainted has its heading and time alone.
+- **A click on a heading opens or folds that turn** and does not move the step shown (it used to jump to the turn; the turn bar under the field still does). Coming to another turn, by stepping, playing or a live capture reading on, opens it and folds the one left. Turns opened by hand stay open until folded by hand or left.
+- **Not offered to him as a choice he took**: keeping the turns after the one shown open in a saved game (the card's third option).
+- **Not run**: Safari, a live capture. Checked in Chromium on the saved live match, English and Chinese, wide and narrow.
