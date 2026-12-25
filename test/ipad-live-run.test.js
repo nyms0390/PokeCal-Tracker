@@ -406,3 +406,23 @@ test('the two slips seen on an English broadcast: a stray mark, and a slip made 
   assert.deepEqual(of(log, 'faint').map((e) => `${e.side} ${e.species}`), ['opp Froslass']);
   assert.deepEqual(of(log, 'hp').filter((e) => e.cause === 'recoil').map((e) => e.species), ['Incineroar']);
 });
+
+test('a weather label misread on one choose screen does not change the weather', () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.say(6, '開始下雪了！');
+    b.choose(10, { ...START, field: ['下雪狀態5/5', ''] });
+    b.say(20, '對手的愛管侍使出了守住！');
+    // As on the live run of 2026-12-25: 下雪狀態 read once as 下雨能, once as 下雪状熊.
+    b.choose(30, { ...START, field: ['下雨能4/5', ''] }); b.choose(30.5, { ...START, field: ['下雪状熊4/5', ''] });
+  });
+  assert.deepEqual(of(log, 'turn').map((e) => [e.field.weather, e.field.weatherTurns]), [['snow', 5], ['snow', 4]]);
+});
+
+test('most reads of the weather label decide, with no message to go by', () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.choose(10, { ...START, field: ['下雨能5/5', ''] }); b.choose(10.5, { ...START, field: ['下雪狀態5/5', ''] }); b.choose(11, { ...START, field: ['下雪狀態5/5', ''] });
+  });
+  assert.deepEqual(of(log, 'turn').map((e) => e.field.weather), ['snow']);
+});

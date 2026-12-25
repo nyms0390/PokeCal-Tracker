@@ -574,16 +574,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   }
 
-  function fieldAt(turn) {
-    // Prefer a read with the turn counter: the banner may still be fading in on the first choose frame.
-    const withCount = turn.frames.filter((f) => /\d\s*\/\s*\d/.test(text(f, 'field')));
-    for (const f of [...withCount, ...turn.frames]) {
+  // The weather label of a turn's choose screens. `said`: the weather the messages gave so far.
+  function fieldAt(turn, said) {
+    const reads = turn.frames.flatMap((f) => {
       const t = text(f, 'field');
       const w = t.match(/(下雨|大晴天|日照|沙暴|下雪|冰雹)/);
       const n = t.match(/(\d)\s*\/\s*(\d)/);
-      if (w) return { weather: { 下雨: 'rain', 大晴天: 'sun', 日照: 'sun', 沙暴: 'sand', 下雪: 'snow', 冰雹: 'snow' }[w[1]], weatherTurns: n ? +n[1] : undefined, raw: t };
-    }
-    return {};
+      return w ? [{ weather: { 下雨: 'rain', 大晴天: 'sun', 日照: 'sun', 沙暴: 'sand', 下雪: 'snow', 冰雹: 'snow' }[w[1]], weatherTurns: n ? +n[1] : undefined, raw: t }] : [];
+    });
+    // Prefer a read with the turn counter: the banner may still be fading in on the first choose frame.
+    const counted = reads.filter((r) => r.weatherTurns != null), from = counted.length ? counted : reads;
+    // The label is read on every choose screen of the turn, and one read can take 雪 for 雨: most reads say which
+    // weather it is, and when they are even, the one the messages gave.
+    const count = (w) => from.filter((r) => r.weather === w).length;
+    const most = Math.max(0, ...from.map((r) => count(r.weather)));
+    const top = from.filter((r) => count(r.weather) === most);
+    return top.find((r) => r.weather === said) ?? top[0] ?? {};
   }
 
   // ---------- 4. events ----------
@@ -721,7 +727,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       // The result screen after a win/lose message can match the choose-screen signature (empty plates).
       if (events.some((e) => e.type === 'end')) continue;
       const snap = turnSnapshot(ev.tu);
-      const field = fieldAt(ev.tu);
+      const field = fieldAt(ev.tu, weather);
       placesUntold(ev.t);
       for (const side of ['you', 'opp']) {
         for (const slot of ['left', 'right']) {

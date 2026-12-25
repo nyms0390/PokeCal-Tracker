@@ -290,7 +290,7 @@ try {
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
-    keep?.write(f0.data);
+    keep?.write(f0.data, idx);
     const f = { ...f0 };
     if (live) {
       // Grow the picture box as brighter scenes show more of it (a dark scene never shrinks it).
