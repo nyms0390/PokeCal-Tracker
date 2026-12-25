@@ -18,22 +18,29 @@ function readLog(path) {
   });
 }
 
+// What parse.mjs makes of a fixture's saved OCR output.
+function parsed(fixture) {
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  try {
+    const out = join(dir, 'turn-log.jsonl');
+    execFileSync(process.execPath, ['parse.mjs', join('fixtures', fixture, 'ocr.jsonl'), out], { cwd: trackerDir, stdio: 'pipe' });
+    return readLog(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 for (const fixture of ['live-1', 'ipad-ladder-1', 'floette-window2', 'live-2']) {
   test(`tracker parse matches the saved turn log: ${fixture}`, () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
-    try {
-      const out = join(dir, 'turn-log.jsonl');
-      execFileSync(process.execPath, ['parse.mjs', join('fixtures', fixture, 'ocr.jsonl'), out], { cwd: trackerDir, stdio: 'pipe' });
-      assert.deepEqual(readLog(out), readLog(join(trackerDir, 'fixtures', fixture, 'turn-log.jsonl')));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    assert.deepEqual(parsed(fixture), readLog(join(trackerDir, 'fixtures', fixture, 'turn-log.jsonl')));
   });
 }
 
 // live-2: a ladder session captured live (two matches). The owner forfeited the first; the opponent forfeited the second.
+// Checked on what the parser makes of the saved OCR output, so that these facts of the session are asked of the
+// parser itself and not of a saved file.
 test("a live session splits into one log per match, ending on forfeits", () => {
-  const log = readLog(join(trackerDir, 'fixtures', 'live-2', 'turn-log.jsonl'));
+  const log = parsed('live-2');
   const matches = log.filter((e) => e.type === 'match');
   const ends = log.filter((e) => e.type === 'end');
   assert.deepEqual(matches.map((m) => [m.game, m.players.you]), [[1, 'nyms'], [2, 'nyms']]);
