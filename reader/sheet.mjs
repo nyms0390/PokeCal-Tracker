@@ -106,7 +106,7 @@ export function sheetAt(f, last = null) {
     const area = moved([last.area.cx, last.area.cy, last.area.cw, last.area.ch]), side = sheetSide(area);
     if (side && fit(area) >= last.fit * STAYS) return { area, side, fit: last.fit };
   }
-  if (barColoured(f) < BARS) return null;
+  if (!sheetLike(f)) return null;
   const from = [f.cx || 0, f.cy || 0, f.cw || f.width, f.ch || f.height], px = Math.max(1, Math.round(from[2] / SHEET.ref[0]));
   // Sideways the fit tells the sheet's place only with the bars at their height, and the other way round: both at once first.
   const box = snap([from], (b) => fit(moved(b)), f, { inside: false, coarse: 4 * px, step: px, least: BARRED / 2 });
@@ -120,6 +120,9 @@ export const BARRED = 10;
 // on a broadcast's other panel of both teams, under 0.01 in battles. The six bars alone are 0.04: nothing is looked for
 // with less than most of that.
 const BARS = 0.03;
+// Whether a picture is worth looking for a sheet in. The reader asks after a miss: such a picture costs a search each
+// sample, so it waits a few samples before the next (track.mjs).
+export const sheetLike = (f) => barColoured(f) >= BARS;
 function barColoured(f) {
   const cw = f.cw || f.width, ch = f.ch || f.height, [W, H] = SHEET.ref;
   let n = 0, of = 0;

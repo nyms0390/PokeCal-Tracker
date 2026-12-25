@@ -87,7 +87,7 @@ export function menuAt(f, last = null) {
     const area = { ...f, cx: last.area.cx, cy: last.area.cy, cw: last.area.cw, ch: last.area.ch }, tab = teamTab(area);
     if (tab && menuFit(area) >= last.fit * STAYS) return { area, tab, fit: last.fit };
   }
-  if (cardColoured(f) < CARDS || !tabBarNear(f)) return null;
+  if (!menuLike(f)) return null;
   const from = [f.cx || 0, f.cy || 0, f.cw || f.width, f.ch || f.height];
   // Places a pixel apart at 720p: a border is that soft.
   const box = snap([from], (b) => menuFit({ ...f, cx: b[0], cy: b[1], cw: b[2], ch: b[3] }), f, { inside: false, middle: true, step: Math.max(1, Math.round(from[2] / TEAM_SCREEN.ref[0])), least: BORDERED / 2 });
@@ -95,6 +95,9 @@ export function menuAt(f, last = null) {
   const [cx, cy, cw, ch] = box, area = { ...f, cx, cy, cw, ch }, tab = teamTab(area), fit = tab ? menuFit(area) : 0;
   return tab && fit >= BORDERED ? { area, tab, fit } : null;
 }
+// Whether a picture is worth looking for the menu in. The reader asks after a miss: such a picture costs a search each
+// sample, so it waits a few samples before the next (track.mjs).
+export const menuLike = (f) => cardColoured(f) >= CARDS && tabBarNear(f);
 const sameFrame = (f, g) => f.width === g.width && f.height === g.height;
 // Another screen can have the tabs' and cards' colours by chance (the iPad's team list with its pop-up open, the screen
 // before the menu). No border stands where a card's should there: menuFit measured 0.4 against 45 to 54 on real menus,

@@ -80,6 +80,8 @@ test('a menu that stands a few pixels off the picture\'s box is found where it s
   assert.equal(menuAt(frameWith({ cards: 5 })), null);
   assert.equal(menuAt(frameWith({ tab: null })), null);
   assert.equal(menuAt(frameWith({ cards: 0 }), inPlace), null);
+  // While it stays where it was found it is not looked for again: also from a box too far off to find it from.
+  assert.equal(menuAt({ ...far, cx: 0, cy: -60, cw: 1280, ch: 720 }, inPlace)?.area.cy, 0);
 });
 
 test('the nature is read from the arrows\' colours: pink after the raised stat, blue after the lowered one', async () => {
@@ -707,6 +709,13 @@ test('a card that shows a nickname is the Pokémon in its picture, when its abil
   assert.doesNotMatch(paste, /小虎|Incineroar/);
   assert.equal(teamCards(seen)[0].nickname, '娜娜');
   assert.ok(!('nickname' in teamCards(seen)[3]));
+  // The ability backs the picture only as it is read: one that reads as the pictured Pokémon's with a glyph wrong does
+  // not (威力 for an Incineroar's 威嚇), and the card's name is no nickname when it is that Pokémon's own name misread.
+  const garbled = [{ ...card('小虎', 'Intimidate', 'Sitrus Berry', ['Fake Out', 'Protect', 'Flare Blitz', 'Parting Shot'], 'Incineroar'), ability: '威力' }, ...ABILITY.mons.slice(1)];
+  assert.ok(teamsFromReads(lex, [{ tab: 'ability', mons: garbled, t: 0 }])[0].sets[0].unsure.includes('species'));
+  const misread = [card(`XY${zh(lex.pokemon, 'Incineroar')}`, 'Intimidate', 'Sitrus Berry', ['Fake Out', 'Protect', 'Flare Blitz', 'Parting Shot'], 'Incineroar'), ...ABILITY.mons.slice(1)];
+  const [own] = teamsFromReads(lex, [{ tab: 'ability', mons: misread, t: 0 }]);
+  assert.deepEqual([own.sets[0].species, own.sets[0].nickname ?? null], ['Incineroar', null]);
   // The stats back a picture too, where the ability was not read.
   const p = lex.allPokemon.find((q) => q.name === 'Rillaboom');
   const stat = (k, sp, nature) => ({ value: String(calculateStat({ base: p.baseStats[k], stat: k, sp, nature })), sp: String(sp) });

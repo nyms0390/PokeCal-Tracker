@@ -9,7 +9,7 @@
 // Until one of these shows there is nothing to read, and locate() gives its best guess from the lines.
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
-import { BORDERED, menuAt, menuFit, readTeamTab, teamArea } from './team-screen.mjs';
+import { BORDERED, menuAt, menuFit, readTeamTab, teamArea, teamTab } from './team-screen.mjs';
 import { snap } from './snap.mjs';
 import { readSheet, sheetAt, sheetFit } from './sheet.mjs';
 
@@ -158,7 +158,12 @@ const inBox = (frame, [cx, cy, cw, ch]) => ({ ...frame, cx, cy, cw, ch });
 export const reads = async (rec, P, frame, box) => teamShown(P, frame, box) ?? battleReads(rec, P, frame, box);
 function teamShown(P, frame, box) {
   const seen = { points: 4, label: false, hp: 0, names: 0, sure: true };
-  if (P.teamScreen && menuAt(teamArea(P, inBox(frame, box)))) return { ...seen, menu: true };
+  if (P.teamScreen) {
+    // inPlace: the menu stands where this box has it, to the tabs' few pixels. Found only a little off, it says which
+    // screen this is and is read where it stands, but not where the game is.
+    const where = teamArea(P, inBox(frame, box));
+    if (menuAt(where)) return { ...seen, menu: true, inPlace: Boolean(teamTab(where)) };
+  }
   return P.sheet && sheetAt(inBox(frame, box)) ? { ...seen, sheet: true } : null;
 }
 async function battleReads(rec, P, frame, box) {
@@ -215,7 +220,7 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   // second or two each, so nothing is read before it is known. A sheet's box is
   // moved until its title bars fit, as the menu's is.
   const shown = tries.flatMap((c) => profiles.filter((p) => p.aspect === c.ratio).map((P) => ({ ...c, P, r: teamShown(P, frame, c.box) })));
-  const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points })), frame);
+  const menu = menuBox(shown.filter(({ r }) => r?.menu).map(({ r, ...c }) => ({ ...c, points: r.points, inPlace: r.inPlace })), frame);
   if (menu) return { found: menu, guess };
   const sheets = shown.filter(({ r }) => r?.sheet), [sheet] = sheets;
   if (sheet) return { found: { box: sheetBox(sheets.map((c) => c.box), frame), profile: sheet.P.name, points: sheet.r.points, sheet: true }, guess };
@@ -257,8 +262,12 @@ export async function teamIn(rec, profiles, frame, found, { library = () => null
 // the taller is the game. How well each one's box fitted does not count, since the menu they show is the same.
 // Another screen can have the tabs' and cards' colours by chance: no border stands where a card's should there (BORDERED).
 const STRAY = 0.03; // a screen whose box was this far (of its width) from the one that follows did not show this menu
-function menuBox(menus, frame) {
-  if (!menus.length) return null;
+// A menu that no box has in its place moves none: a video can show the menu off its place while its battles stand right
+// (2026-12-26: the menu 13 px lower, the battle screen not), so the likeliest box that showed it stays as it is.
+function menuBox(all, frame) {
+  if (!all.length) return null;
+  const menus = all.filter((m) => m.inPlace);
+  if (!menus.length) { const { box, P, points } = [...all].sort((a, b) => a.ratio - b.ratio)[0]; return { box, profile: P.name, points, menu: true }; }
   const place = ({ P, box }) => { const { cx, cy, cw, ch } = teamArea(P, inBox(frame, box)); return [cx, cy, cw, ch]; };
   const [x, y, w] = snap(menus.map(place), (box) => menuFit(inBox(frame, box)), frame);
   if (menuFit(inBox(frame, [x, y, w, Math.round((w * 9) / 16)])) < BORDERED) return null;

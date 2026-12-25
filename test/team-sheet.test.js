@@ -82,6 +82,9 @@ test('a sheet that stands a few pixels off the picture\'s box is found where it 
   const f = sheetOff({ dy: 13 }), first = sheetAt(f);
   assert.deepEqual(sheetAt(f, first).area.cy, first.area.cy);
   assert.equal(sheetAt(frameWith({ cards: 0 }), first), null);
+  // While it stays there it is not looked for again: also from a box too far off to find it from.
+  assert.equal(sheetAt({ ...f, cx: 0, cy: -60, cw: 1280, ch: 720 }), null);
+  assert.equal(sheetAt({ ...f, cx: 0, cy: -60, cw: 1280, ch: 720 }, first)?.area.cy, first.area.cy);
 });
 
 test('the boxes to read follow the panel: one name, then eight fields for each of six cards', () => {

@@ -147,6 +147,19 @@ test('your own team menu, open before any battle, tells the box and the screen',
   }
 });
 
+// 2026-12-26: a video showed the menu 13 px lower than its battles stand. The menu says which screen it is and is read
+// where it stands; the game's box, which the battles are read in, does not follow it.
+test('a menu a little off its place is read there and leaves the game\'s box where it is', async () => {
+  const { f, box } = browserWindow(1200, 80, 16 / 9), k = box[2] / 1280, down = 13;
+  const menu = ([x, y, w, h], colour) => paint(f, [box[0] + x * k, box[1] + (y + down) * k, w * k, h * k], colour);
+  menu([403, 134, 247, 29], [184, 233, 15]); menu([650, 134, 225, 29], [150, 161, 225]);
+  for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x, y, 497, 126], [131, 119, 188]);
+  const { found } = await locate({ rec, profiles, frame: f, also: [box], first: 'broadcast-en' });
+  assert.deepEqual([found?.profile, found?.menu, found?.box], ['player-zh', true, box]);
+  const seen = await teamIn(rec, profiles, f, found);
+  assert.deepEqual([seen.teamScreen.tab, seen.teamScreen.mons.length], ['ability', 6]);
+});
+
 // Review M-20261223-06: on a real menu a card's own lines and the next row's cards made steps as strong as the borders,
 // so each screen's box settled at a different place and the iPad went for the Switch.
 test('an iPad menu with lines inside its cards is the iPad, whichever of its boxes is in use', async () => {

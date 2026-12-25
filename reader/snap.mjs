@@ -9,10 +9,11 @@
 // `coarse`: first the best of the places this many pixels apart, up, down and sideways together, within the same reach.
 // For a fit that says little up and down while the box is off sideways (or the other way round), where moving one way
 // at a time starts off wrong.
+// `stay`: false for a start that is itself only roughly known, which then has no claim to stay.
 // `step`: how far apart the places tried are, in pixels. `least`: the fit a box must reach once it has been moved up and
 // down and sideways; below it nothing is there to fit and the answer is null, at a fifth of the work.
 const FITS = 0.88, ALIKE = 0.03;
-export function snap(boxes, fit, { width, height }, { inside = true, middle = false, coarse = 0, step = 1, least = -Infinity } = {}) {
+export function snap(boxes, fit, { width, height }, { inside = true, middle = false, coarse = 0, step = 1, least = -Infinity, stay = true } = {}) {
   const start = boxes.map((box) => ({ box, fit: fit(box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
   let best = start;
   const reach = Math.round(best.box[2] * 0.02), shape = best.box[2] / best.box[3];
@@ -47,5 +48,5 @@ export function snap(boxes, fit, { width, height }, { inside = true, middle = fa
       best = row[Math.round((a + b) / 2)];
     } else best = tried.filter(alike).sort((a, b) => (a.d ?? 0) - (b.d ?? 0))[0];
   }
-  return start.fit >= best.fit * FITS ? start.box : best.box;
+  return stay && start.fit >= best.fit * FITS ? start.box : best.box;
 }

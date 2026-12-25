@@ -57,14 +57,12 @@ function showings(reads) {
 }
 
 // One 能力 showing -> per card: species (base name), ability, item, moves, each voted over the reads; `name`: the name
-// as the card shows it. icons: the Pokémon each card's picture shows (a catalog name or null), whose abilities and moves
-// the reads are snapped to on a card whose name is no Pokémon's (a nickname).
-function abilityCards(lex, sh, icons = []) {
+// as the card shows it.
+function abilityCards(lex, sh) {
   return [0, 1, 2, 3, 4, 5].map((i) => {
     const cards = sh.reads.map((r) => r.mons[i]).filter(Boolean);
     const sp = mode(cards.map((c) => { const m = match(lex.pokemon, clean(c.species)); return near(m) ? m.name : null; }));
-    const of = sp ?? icons[i] ?? null;
-    const entry = lex.allPokemon.find((p) => p.name === of) ?? lex.pokemon.entries.find((p) => p.baseSpecies === of);
+    const entry = lex.allPokemon.find((p) => p.name === sp) ?? lex.pokemon.entries.find((p) => p.baseSpecies === sp);
     const learn = (entry?.moves ?? []);
     const moveNames = lex.moves.entries.filter((m) => learn.includes(m.id ?? id(m.name))).map((m) => m.name);
     const field = (pick, tab, prefer) => mode(cards.map((c) => { const m = match(tab, clean(pick(c)), { prefer }); return near(m) ? m.name : null; }));
@@ -110,7 +108,8 @@ function setOf(lex, a0, s) {
   const unsure = [];
   // The card shows a Pokémon's nickname where it has one, and a nickname says nothing about the species (it can even
   // be another Pokémon's name). The picture does: its Pokémon is the card's when the name is no Pokémon's, or when what
-  // is read exactly (the ability, the six stats) is that Pokémon's and not the named one's. A picture is matched, not
+  // is read (the ability, the six stats) is that Pokémon's and not the named one's. On a card without a Pokémon's name
+  // the ability is read with no help from the picture (abilityCards knows no species there), so it counts on its own. A picture is matched, not
   // read, so it never stands alone: without an ability or stats that back it the species stays unsure.
   const baseOf = (name) => lex.allPokemon.find((p) => p.name === name)?.baseSpecies ?? name;
   const formsOf = (name) => lex.allPokemon.filter((p) => (p.name === name || p.baseSpecies === name) && !/-Mega/.test(p.name));
@@ -121,7 +120,9 @@ function setOf(lex, a0, s) {
   const a = byPicture ? { ...a0, species: pictured } : a0;
   if (!a.species) return { species: null, unsure: ['species'] };
   if (byPicture && !backs(pictured)) unsure.push('species');
-  const nickname = byPicture ? a.name || null : null;
+  // The name is a nickname unless it reads as the pictured Pokémon's own name with a glyph or two wrong.
+  const read = byPicture && a.name ? match(lex.pokemon, a.name) : null;
+  const nickname = byPicture && a.name && !(read && baseOf(read.name) === pictured) ? a.name : null;
   const arrows = s && s.up && s.down && s.up !== s.down ? NATURE[s.up][s.down] : s && !s.up && !s.down ? 'Serious' : null;
   // How many of the shown stats a form gives with the read stat points and a nature.
   const fitWith = (q, n) => STATS.filter((k) => s.stats[k].value != null && statOf(q, k, s.stats[k].sp ?? 0, n) === s.stats[k].value).length;
@@ -227,7 +228,7 @@ export function teamsFromReads(lex, reads) {
     const shows = showings(v.reads);
     // The picture is on both tabs: what every showing of the visit that matched it agrees on.
     const icons = [0, 1, 2, 3, 4, 5].map((i) => plain(agreed(shows.map((x) => mode(x.reads.map((r) => r.mons[i]?.icon?.species ?? null))))));
-    const ab = shows.filter((x) => x.tab === 'ability').map((x) => abilityCards(lex, x, icons));
+    const ab = shows.filter((x) => x.tab === 'ability').map((x) => abilityCards(lex, x));
     if (!ab.length) return [];
     const st = shows.filter((x) => x.tab === 'status').map(statusCards);
     const sets = [0, 1, 2, 3, 4, 5].map((i) => {
