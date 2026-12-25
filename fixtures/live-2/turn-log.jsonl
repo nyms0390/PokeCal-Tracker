@@ -1,4 +1,8 @@
 {"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":1,"players":{"you":"nyms","opp":null},"yourTeam":"","oppPreview":[],"t":85.01,"src":"ocr","conf":"unsure","raw":""}
+{"t":650.27,"src":"ocr","raw":"派出了很早就醒來的暴飛龍和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Salamence"}
+{"t":650.27,"src":"ocr","raw":"派出了很早就醒來的暴飛龍和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
+{"t":654.27,"src":"ocr","raw":"上吧！八爪武師！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"left","species":"Grapploct"}
+{"t":654.27,"src":"ocr","raw":"上吧！八爪武師！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"right","species":"Malamar"}
 {"t":659.02,"src":"ocr","raw":"八爪武師的攻擊降低了！","type":"stat","conf":"sure","side":"you","slot":"left","species":"Grapploct","stages":{"atk":-1}}
 {"t":661.27,"src":"ocr","raw":"烏賊王的攻擊提高了！","type":"stat","conf":"sure","side":"you","slot":"right","species":"Malamar","stages":{"atk":1}}
 {"type":"turn","n":1,"t":665.77,"src":"ocr","conf":"likely","raw":" | you.left: 八川武師 179 7179 | you.right: 烏賊王 1917191 | you.right: 烏賊王 1912191 | you.right: 烏賊王 191/191 | opp.left: 賽富京 ~100%* | opp.left: 賽富京 ~100% | opp.right: 绿飛龍 100% | opp.right: 暴飛龍 100%","field":{},"active":{"you":{"left":{"species":"Grapploct","hp":{"cur":179,"max":179}},"right":{"species":"Malamar","hp":{"cur":191,"max":191}}},"opp":{"left":{"species":"Gholdengo","hp":{"pct":100}},"right":{"species":"Salamence","hp":{"pct":100}}}}}
@@ -16,6 +20,10 @@
 {"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"reveal","conf":"likely","side":"opp","species":"Gholdengo","item":"Life Orb"}
 {"t":765.02,"src":"ocr","raw":"打敗了！","type":"end","conf":"likely","winner":"opp","forfeit":true}
 {"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":2,"players":{"you":"nyms","opp":"Sannoke"},"yourTeam":"","oppPreview":[],"t":767.02,"src":"ocr","conf":"unsure","raw":""}
+{"t":833.02,"src":"ocr","raw":"Sannoke派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Raichu"}
+{"t":833.02,"src":"ocr","raw":"Sannoke派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
+{"t":837.02,"src":"ocr","raw":"上吧！不怕人的姆克鷹！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"left","species":"Staraptor"}
+{"t":837.02,"src":"ocr","raw":"上吧！不怕人的姆克鷹！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"right","species":"Malamar"}
 {"type":"reveal","t":841.52,"src":"ocr","conf":"sure","raw":"姆克鷹的 / 威嚇","side":"you","species":"Staraptor","ability":"Intimidate"}
 {"t":842.77,"src":"ocr","raw":"對手的雷丘和對手的賽富豪的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Raichu","stages":{"atk":-1}}
 {"t":842.77,"src":"ocr","raw":"對手的雷丘和對手的賽富豪的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","stages":{"atk":-1}}

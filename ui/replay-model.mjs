@@ -160,6 +160,11 @@ export function buildReplay(events, match = null) {
     } else if (e.type === 'faint') {
       if (mon) { mon.fainted = true; mon.hpUnread = false; mon.hp = mon.hp?.max != null ? { cur: 0, max: mon.hp.max } : mon.hp?.cur != null ? { cur: 0, max: null } : { pct: 0 }; }
       focus = { ...focus, targets: ref ? [ref] : [] };
+    } else if (e.type === 'lead') {
+      if (SIDES.includes(e.side) && SLOTS.includes(e.slot) && e.species) {
+        if (!slotHolding(e.side, e.species)) enter(e.side, e.slot, e.species, { firstAtFull: true });
+        focus = { ...focus, targets: [`${e.side}.${slotHolding(e.side, e.species)}`] };
+      }
     } else if (e.type === 'switch') {
       if (SIDES.includes(e.side) && e.in) {
         const already = slotHolding(e.side, e.in);

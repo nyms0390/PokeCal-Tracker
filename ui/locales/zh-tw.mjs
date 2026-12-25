@@ -106,7 +106,7 @@ export const MESSAGES = {
   'No time': '無時間', 'this one': '這一步', Save: '儲存', Add: '新增', Back: '返回', 'New step after {time}': '在 {time} 之後新增步驟', 'Kind of step': '步驟種類',
   'Add a step after': '在後面新增步驟', 'Start a new game here': '從這裡開始新的一場', 'Join with previous game': '與前一場合併', 'Delete this step from the turn log?': '要從回合紀錄刪除這一步嗎？',
   'Start a new game at this step? Everything from here on moves to the new game.': '要從這一步開始新的一場嗎？之後的內容都會移到新的一場。', 'Join this game with the one before it?': '要把這一場與前一場合併嗎？',
-  'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
+  'Lead sent out': '首發', 'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
   Side: '哪一方', Slot: '位置', Pokémon: '寶可夢', Turn: '回合', 'Line-up': '場上寶可夢', Targets: '目標', Unit: '單位', Cause: '原因', Effect: '效果', 'Critical hit': '擊中要害', Out: '收回', In: '派出', 'Mega form': '超級進化形態', Ability: '特性', 'Stat changes': '能力變化', Winner: '獲勝方', Forfeit: '棄權',
   'edit|From': '變化前', 'edit|To': '變化後',
   Yours: '我方', Theirs: '對手', Left: '左', Right: '右', '%': '%', Points: '點數', 'Super effective': '效果絕佳', Resisted: '效果不好', Immune: '沒有效果', 'No effect': '沒有效果',

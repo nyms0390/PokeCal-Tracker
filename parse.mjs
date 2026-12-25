@@ -18,6 +18,7 @@ const repo = opt('--repo', undefined);
 const lex = loadLexicon(repo);
 const rows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const allFrames = rows.filter((r) => r.regions);
+const live = !!rows[0]?.live; // from a capture, which may still be running
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');
 const profile = JSON.parse(readFileSync(profileArg.endsWith('.json') ? profileArg : new URL(`./profiles/${profileArg}.json`, import.meta.url), 'utf8'));
 const EN = profile.language === 'en';
@@ -568,6 +569,23 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     return { active, raw: [...new Set(raws)].slice(0, 8).join(' | ') };
   }
+  // The leads as they are sent out, one `lead` a slot, so that a game starts there and not at its first choose screen. Your line names the left one first, the opponent's the right one (they face you). Once
+  // that screen is read (`first`) its plates say who stands where, and who a name was that the line left open.
+  function leadSteps(first) {
+    for (const { side, base, sent } of leadLines) {
+      if (first && base.t >= turns[0].t) continue; // two sent out at once later in the game
+      const order = side === 'opp' ? ['right', 'left'] : ['left', 'right'];
+      const plates = Object.entries(first?.[side] ?? {});
+      const slots = sent.map((sp) => (sp && plates.find(([, a]) => a.species === sp.name)?.[0]) ?? null);
+      sent.forEach((sp, i) => {
+        // A name the plates do not have is taken from the slot left over, unless it was read exactly (it left at once).
+        const slot = slots[i] ?? order.find((x) => !slots.includes(x) && (x === order[i] || slots[1 - i])) ?? order[i];
+        const there = !slots[i] && sp?.dist !== 0 ? first?.[side]?.[slot] : null;
+        const name = there?.species ?? sp?.name;
+        if (name) emit({ ...base, type: 'lead', conf: there ? 'likely' : conf(sp), side, slot, species: name });
+      });
+    }
+  }
   function mode(xs) {
     const c = new Map();
     for (const x of xs) c.set(x, (c.get(x) ?? 0) + 1);
@@ -710,6 +728,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     from: null, to: null, unit: unitOf(m.side), cause, ...extra });
   const STATUS_OF_DAMAGE = { poisoning: 'psn', poison: 'psn', burn: 'brn', 中毒: 'psn', 毒: 'psn', 燒傷: 'brn', 灼傷: 'brn' };
 
+  const leadLines = []; // { side, base, sent: the two Pokémon in the line's order }, the first line of each side
   const seenItemReveal = new Set();
   const seenAbilityReveal = new Set();
   emitMatch();
@@ -826,13 +845,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           break;
         }
         case 'leads': {
-          // Lead send-outs come before the first choose screen: the plates set the board; just learn names.
+          // Lead send-outs come before the first choose screen: the plates set the board. Here the names are learned, and
+          // the line is kept for the leads' own steps (leadSteps).
           const side = g.player !== undefined ? 'opp' : 'you'; // "派出了A和B！" with the trainer's name lost is still the opponent
           if (g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
-          for (const w of [g.who, g.who2]) {
-            const sp = sentOut(side, stripTitle(w));
-            if (sp && !known[side].includes(sp.name)) known[side].push(sp.name);
-          }
+          const sent = [g.who, g.who2].map((w) => sentOut(side, stripTitle(w)));
+          for (const sp of sent) if (sp && !known[side].includes(sp.name)) known[side].push(sp.name);
+          if (!leadLines.some((l) => l.side === side)) leadLines.push({ side, base, sent });
           break;
         }
         case 'item-reveal': // "X's Occa Berry lessened the damage it took!"
@@ -1606,8 +1625,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (unknown === 1 && start != null && end != null) for (const e of mine) e.conf = e.conf === 'unsure' ? 'unsure' : 'likely';
     }
   }
-  // Events before the first choose screen (Intimidate, White Herb) get their slot from its plates.
   const first = turns[0]?.snapshot?.active;
+  leadSteps(first);
+  // Events before the first choose screen (Intimidate, White Herb) get their slot from its plates.
   if (first) for (const e of events) if (e.t < turns[0].t && e.slot === null && e.side && e.species) e.slot = Object.entries(first[e.side]).find(([, a]) => a.species === base0(e.species))?.[0] ?? null;
   for (let i = 0; i < turns.length; i++) {
     const a = turns[i].snapshot?.active, b = turns[i + 1]?.snapshot?.active;
@@ -1960,7 +1980,8 @@ function splitGames(frames) {
     if (i === games.length - 1) for (const { t: c } of shown) if (c > last && c - last < IDLE) last = c;
     const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
-    if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
+    // Live, the newest game counts from its leads line on: its first choose screen is still to come.
+    if (fs.some((f) => f.choose) || (live && i === games.length - 1 && fs.length)) out.push({ frames: fs, partial: false });
   });
   return out;
 }

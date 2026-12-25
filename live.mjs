@@ -88,6 +88,7 @@ function describe(e) {
       return `begins: you ${team('you')} | opp ${team('opp')}${field ? ` | ${field}` : ''}`;
     }
     case 'move': return `${side(e)} ${e.species} used ${e.move}${e.targets?.length ? ` → ${e.targets.join(', ')}` : ''}`;
+    case 'lead': return `${side(e)} ${e.species} sent out`;
     case 'switch': return `${side(e)} ${e.out ?? '–'} → ${e.in}`;
     case 'reveal': return `${e.side} ${e.species}${e.ability ? ` ability ${e.ability}` : ''}${e.item ? ` item ${e.item}` : ''}`;
     case 'mega': return `${side(e)} ${e.species} Mega Evolved`;

@@ -67,7 +67,7 @@ let turn = 0;
 const gotEvents = [];
 const lastTurn = Math.max(...truth.map((t) => t.turn));
 for (const e of got) {
-  if (e.type === 'match') continue;
+  if (e.type === 'match' || e.type === 'lead') continue; // the truth starts once the leads stand on the field
   if (e.type === 'turn') turn = e.n;
   if (truthFile && turn > lastTurn) break;
   gotEvents.push({ ...e, turn });
