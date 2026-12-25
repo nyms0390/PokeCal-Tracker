@@ -359,7 +359,11 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (A.startsWith(B) || B.startsWith(A)) return true;
     return levenshtein(A, B) <= Math.max(1, Math.floor(Math.min(A.length, B.length) * 0.2));
   };
+  // The same text but for its marks and a slip of the reader; never a message that only begins like another.
+  const bare = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');
+  const sameBox = (a, b) => { const A = bare(a), B = bare(b); return !!A && levenshtein(A, B) <= Math.max(1, Math.floor(Math.max(A.length, B.length) * 0.1)); };
 
+  const boxes = []; // the message box on each sample: {f, msg, parts, rest, pieces}
   const sentences = []; // {text, t, frame, last}
   const tails = []; // text after the last sentence end in a frame: {text, t, frame}
   const shown = []; // the message box as read on the samples before, whole messages: {ls, t}
@@ -386,10 +390,23 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const msg = joinLines(ls);
     const parts = splitSentences(msg, f.t);
     const rest = msg.match(EN ? /(?:[^!.…]|\.(?=[A-Za-z]))+$/ : /[^！。!…]+$/)?.[0].trim();
+    boxes.push({ f, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0) });
+  }
+  // A read with a stray mark in it ("The opposing. Froslass fainted!") is still the message that stands in the box,
+  // not two new ones: a box read in several pieces is left out when most reads of the same text within 2.5 s, before
+  // or after, have it in one piece. (Most, since a read can also lose a mark: "A！B！" read once as "AB！".)
+  const strayMark = (b) => {
+    if (b.pieces < 2) return false;
+    const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
+    return same.filter((o) => o.pieces === 1).length > same.length / 2;
+  };
+  for (const b of boxes) {
+    if (strayMark(b)) continue;
+    const { f, parts, rest } = b;
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
+    const recent = sentences.filter((x) => f.t - x.last <= 2.5);
     for (const s of parts) {
       if ((EN ? letters(s) < 6 : cjkCount(s) < 3) && !hasNickname(s)) continue;
-      const recent = sentences.filter((x) => f.t - x.last <= 2.5);
       const dup = recent.find((x) => near(x.text, s));
       if (dup) {
         dup.last = f.t;
@@ -414,12 +431,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     sentences.push({ text, t: tail.t, last: tail.t, frame: tail.frame, reads: [text], partial: true, rawRead: tail.text });
   }
   sentences.sort((a, b) => a.t - b.t);
-  // Prefer the most frequent full read (typing partials are shorter and rarer).
+  // Prefer the most frequent full read (typing partials are shorter and rarer). A read that is a message of the game
+  // goes before one that is none, however often the reader made the same slip ("wasdamaged by the recoil!" three
+  // times, the message as it stands once).
+  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   for (const s of sentences) {
     const tally = new Map();
     for (const r of s.reads) tally.set(r, (tally.get(r) ?? 0) + 1);
-    const top = [...tally].sort((a, b) => b[1] - a[1] || norm(b[0]).length - norm(a[0]).length)[0][0];
-    if (norm(top).length >= norm(s.text).length - 1) s.text = top;
+    const top = [...tally].sort((a, b) => aMessage(b[0]) - aMessage(a[0]) || b[1] - a[1] || norm(b[0]).length - norm(a[0]).length)[0][0];
+    // The longest read stands unless a shorter one is the message and was read more often (a read can lose the mark
+    // between two messages and come out as one long one).
+    if (norm(top).length >= norm(s.text).length - 1 || (aMessage(top) && tally.get(top) > (tally.get(s.text) ?? 0))) s.text = top;
   }
 
   if (sentencesOnly) return { sentences };

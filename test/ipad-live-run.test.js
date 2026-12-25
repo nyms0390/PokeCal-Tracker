@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const lines = (...texts) => texts.map((text, i) => ({ conf: 1, x: 0, y: i / 2, ...(typeof text === 'string' ? { text } : text) }));
 
 // One battle as the iPad's ocr.jsonl lines -> its turn log.
-function parsed(build) {
+function parsed(build, profile = 'ipad-zh') {
   const rows = [], add = (t, regions, more = {}) => rows.push({ t, choose: false, regions, ...more });
   build({
     say: (t, ...msg) => add(t, { msg: lines(...msg) }),
@@ -25,7 +25,7 @@ function parsed(build) {
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
   try {
     const input = join(dir, 'ocr.jsonl'), out = join(dir, 'turn-log.jsonl');
-    writeFileSync(input, [{ profile: 'ipad-zh' }, ...rows.sort((a, b) => a.t - b.t).map((r, i) => ({ frame: `s${i}`, i, ...r }))].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    writeFileSync(input, [{ profile }, ...rows.sort((a, b) => a.t - b.t).map((r, i) => ({ frame: `s${i}`, i, ...r }))].map((r) => JSON.stringify(r)).join('\n') + '\n');
     execFileSync(process.execPath, ['parse.mjs', input, out], { cwd: root, stdio: 'pipe' });
     return readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   } finally {
@@ -359,4 +359,50 @@ test('the iPad has a place for every icon, inside the screen or cut by its edge'
   const P = ipad(), boxes = slotBoxes(LAYOUTS[P.icons], P.refW, P.refH);
   assert.equal(Object.keys(boxes).length, 16);
   for (const [slot, [x, y, drawn]] of Object.entries(boxes)) assert.ok(x >= 0 && y >= 0 && x + drawn <= P.refW && y + drawn <= P.refH, slot);
+});
+
+// Many reads of one message: a slip of the reader in some of them is no new message and no better wording.
+test('a read with a stray mark in it is the message that stands, not a second one', () => {
+  const good = '對手的愛管侍倒下了！';
+  // The slip in the middle read, as the first read, without its last mark, and with one more character misread.
+  for (const reads of [[good, '對手的。愛管侍倒下了！', good], ['對手的。愛管侍倒下了！', good, good], [good, '對手的。愛管侍倒下了', good], [good, '對手的。愛管待倒下了！', good]]) {
+    const log = parsed((b) => {
+      opening(b);
+      reads.forEach((r, i) => b.say(20 + i / 4, r));
+      b.choose(30, { ...START, opp_left: ['', ''] });
+    });
+    assert.deepEqual(of(log, 'faint').map((e) => `${e.side} ${e.species}`), ['opp Indeedee'], reads.join(' | '));
+  }
+});
+
+test('two messages in one box stay two when one read loses the mark between them', () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.say(20, '對手的愛管侍使出了守住！');
+    b.say(22, '對手的紅蓮鎧騎使出了守住！', '但是，招式失敗了！'); b.say(22.25, '對手的紅蓮鎧騎使出了守住', '但是，招式失敗了！'); b.say(22.5, '對手的紅蓮鎧騎使出了守住！', '但是，招式失敗了！');
+    b.choose(30, START);
+  });
+  assert.deepEqual(of(log, 'move').map((e) => `${e.species} ${e.move}`), ['Indeedee Protect', 'Armarouge Protect']);
+});
+
+test('of the reads of one message, one the game can say goes before a slip made more often', () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.say(20, '對手的愛管侍使出了守住！');
+    for (const t of [20.25, 20.5, 20.75]) b.say(t, '對手的愛管侍使岀了守住！');
+    b.choose(30, START);
+  });
+  assert.deepEqual(of(log, 'move').map((e) => `${e.side} ${e.species} ${e.move}`), ['opp Indeedee Protect']);
+});
+
+test('the two slips seen on an English broadcast: a stray mark, and a slip made more often than the good read', () => {
+  const log = parsed((b) => {
+    b.say(1, 'lan sent out Froslass and Incineroar!'); b.say(4, 'ragi sent out Venusaur and Torkoal!');
+    b.choose(10, { you_left: ['Venusaur', '100%'], you_right: ['Torkoal', '100%'], opp_left: ['Froslass', '100%'], opp_right: ['Incineroar', '100%'] });
+    b.say(20, 'The opposing Froslass fainted!'); b.say(20.25, 'The opposing. Froslass fainted!'); b.say(20.5, 'The opposing Froslass fainted!');
+    b.say(30, 'The opposing Incineroar was damaged by the recoil!');
+    for (const t of [30.25, 30.5, 30.75]) b.say(t, 'The opposing Incineroar wasdamaged by the recoil!');
+  }, 'broadcast-en');
+  assert.deepEqual(of(log, 'faint').map((e) => `${e.side} ${e.species}`), ['opp Froslass']);
+  assert.deepEqual(of(log, 'hp').filter((e) => e.cause === 'recoil').map((e) => e.species), ['Incineroar']);
 });
