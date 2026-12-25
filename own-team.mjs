@@ -56,7 +56,8 @@ function showings(reads) {
   return out;
 }
 
-// One 能力 showing -> per card: species (base name), ability, item, moves, each voted over the reads.
+// One 能力 showing -> per card: species (base name), ability, item, moves, each voted over the reads; `name`: the name
+// as the card shows it.
 function abilityCards(lex, sh) {
   return [0, 1, 2, 3, 4, 5].map((i) => {
     const cards = sh.reads.map((r) => r.mons[i]).filter(Boolean);
@@ -76,6 +77,7 @@ function abilityCards(lex, sh) {
     };
     return {
       species: sp,
+      name: mode(cards.map((c) => clean(c.species) || null)),
       ability: field((c) => c.ability, lex.abilities, entry?.abilities ?? [])
         ?? mode(cards.map((c) => partial(c.ability))),
       item: field((c) => c.item, lex.items, []),
@@ -101,10 +103,26 @@ const NATURES = [...Object.values(NATURE).flatMap((o) => Object.values(o)), 'Ser
 const statOf = (p, k, sp, nature) => calculateStat({ base: p.baseStats[k], stat: k, sp, nature });
 
 // A card's two tabs together -> a set. unsure lists what is left out of the paste. a.icon: the Pokémon the card's
-// picture shows, as the reader matched it (a catalog name), or null.
-function setOf(lex, a, s) {
+// picture shows, as the reader matched it (a catalog name), or null. a.name: the name as the card shows it.
+function setOf(lex, a0, s) {
   const unsure = [];
+  // The card shows a Pokémon's nickname where it has one, and a nickname says nothing about the species (it can even
+  // be another Pokémon's name). The picture does: its Pokémon is the card's when the name is no Pokémon's, or when what
+  // is read (the ability, the six stats) is that Pokémon's and not the named one's. On a card without a Pokémon's name
+  // the ability is read with no help from the picture (abilityCards knows no species there), so it counts on its own. A picture is matched, not
+  // read, so it never stands alone: without an ability or stats that back it the species stays unsure.
+  const baseOf = (name) => lex.allPokemon.find((p) => p.name === name)?.baseSpecies ?? name;
+  const formsOf = (name) => lex.allPokemon.filter((p) => (p.name === name || p.baseSpecies === name) && !/-Mega/.test(p.name));
+  const backs = (name) => formsOf(name).some((p) => (a0.ability && p.abilities?.includes(a0.ability))
+    || (s && NATURES.some((n) => STATS.every((k) => s.stats[k].value != null && statOf(p, k, s.stats[k].sp ?? 0, n) === s.stats[k].value))));
+  const pictured = a0.icon ? baseOf(a0.icon) : null;
+  const byPicture = Boolean(pictured) && (!a0.species || (pictured !== baseOf(a0.species) && !backs(a0.species) && backs(pictured)));
+  const a = byPicture ? { ...a0, species: pictured } : a0;
   if (!a.species) return { species: null, unsure: ['species'] };
+  if (byPicture && !backs(pictured)) unsure.push('species');
+  // The name is a nickname unless it reads as the pictured Pokémon's own name with a glyph or two wrong.
+  const read = byPicture && a.name ? match(lex.pokemon, a.name) : null;
+  const nickname = byPicture && a.name && !(read && baseOf(read.name) === pictured) ? a.name : null;
   const arrows = s && s.up && s.down && s.up !== s.down ? NATURE[s.up][s.down] : s && !s.up && !s.down ? 'Serious' : null;
   // How many of the shown stats a form gives with the read stat points and a nature.
   const fitWith = (q, n) => STATS.filter((k) => s.stats[k].value != null && statOf(q, k, s.stats[k].sp ?? 0, n) === s.stats[k].value).length;
@@ -112,7 +130,7 @@ function setOf(lex, a, s) {
   // moves fit, then the one in the card's picture. Forms with the same base stats and types (Maushold-Four,
   // Tatsugiri's, Sinistcha's) are weighed as one; a tie between forms that differ (Tauros's breeds, by type) leaves
   // the species unsure.
-  const all = lex.allPokemon.filter((p) => (p.name === a.species || p.baseSpecies === a.species) && !/-Mega/.test(p.name));
+  const all = formsOf(a.species);
   const same = (x, y) => JSON.stringify(x.baseStats) === JSON.stringify(y.baseStats) && JSON.stringify(x.types) === JSON.stringify(y.types);
   const forms = [];
   // The plain name first, so it stands for the forms like it.
@@ -129,7 +147,7 @@ function setOf(lex, a, s) {
   const shown = (f) => (pic && f.alike.includes(pic) ? 1 : 0);
   const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x) || shown(y) - shown(x));
   const tied = ranked.filter((q) => fits(q) === fits(ranked[0]) && learns(q) === learns(ranked[0]) && shown(q) === shown(ranked[0]));
-  if (!ranked[0] || tied.length > 1) unsure.push('species');
+  if ((!ranked[0] || tied.length > 1) && !unsure.includes('species')) unsure.push('species');
   // Among forms the same in battle: the one whose ability and moves fit best, then the one in the picture, then the
   // plain name.
   const p = ranked[0] && [...ranked[0].alike].sort((x, y) => learnsAs(y) - learnsAs(x) || (y === pic) - (x === pic))[0];
@@ -165,7 +183,7 @@ function setOf(lex, a, s) {
   if (!a.ability) unsure.push('ability');
   if (!a.item) unsure.push('item');
   a.moves.forEach((m, j) => { if (!m) unsure.push(`move${j + 1}`); });
-  return { species, ability: a.ability, item: a.item, moves: a.moves, nature, sp, unsure };
+  return { species, ...(nickname ? { nickname } : {}), ability: a.ability, item: a.item, moves: a.moves, nature, sp, unsure };
 }
 
 // Another team of the menu came on screen between two reads of one tab: at least three cards were read in both, and at
@@ -208,12 +226,14 @@ export function teamsFromReads(lex, reads) {
   const base = (x) => lex.allPokemon.find((p) => p.name === x.species)?.baseSpecies ?? x.species;
   return visitsOf(reads).flatMap((v) => {
     const shows = showings(v.reads);
+    // The picture is on both tabs: what every showing of the visit that matched it agrees on.
+    const icons = [0, 1, 2, 3, 4, 5].map((i) => plain(agreed(shows.map((x) => mode(x.reads.map((r) => r.mons[i]?.icon?.species ?? null))))));
     const ab = shows.filter((x) => x.tab === 'ability').map((x) => abilityCards(lex, x));
     if (!ab.length) return [];
     const st = shows.filter((x) => x.tab === 'status').map(statusCards);
     const sets = [0, 1, 2, 3, 4, 5].map((i) => {
       const field = (pick) => plain(agreed(ab.map((c) => pick(c[i]))));
-      const card = { species: field((c) => c.species), ability: field((c) => c.ability), item: field((c) => c.item), moves: [0, 1, 2, 3].map((j) => field((c) => c.moves[j])) };
+      const card = { species: field((c) => c.species), name: field((c) => c.name), ability: field((c) => c.ability), item: field((c) => c.item), moves: [0, 1, 2, 3].map((j) => field((c) => c.moves[j])) };
       let status = null;
       if (st.length) {
         const stats = Object.fromEntries(STATS.map((k) => [k, { value: agreed(st.map((c) => c[i].stats[k].value)), sp: agreed(st.map((c) => c[i].stats[k].sp)) }]));
@@ -227,9 +247,7 @@ export function teamsFromReads(lex, reads) {
           clash: { sp: STATS.some((k) => stats[k].value === CLASH || stats[k].sp === CLASH), nature: arrows === CLASH },
         };
       }
-      // The picture is on both tabs: what every showing of the visit that matched it agrees on.
-      const icon = plain(agreed(shows.map((x) => mode(x.reads.map((r) => r.mons[i]?.icon?.species ?? null)))));
-      return setOf(lex, { ...card, icon }, status);
+      return setOf(lex, { ...card, icon: icons[i] }, status);
     });
     // A team never holds a species twice: two cards read as one species are both in doubt.
     for (const x of sets) if (x.species && sets.filter((y) => y.species && base(y) === base(x)).length > 1 && !x.unsure.includes('species')) x.unsure.push('species');
@@ -243,7 +261,7 @@ const spsOf = (sp) => STATS.filter((k) => sp[k]).map((k) => `${sp[k]} ${LABEL[k]
 // settle one, and in `unsure` the names of those.
 export const teamCards = (team) => team.sets.map((s) => {
   const settled = (f) => s[f] && !s.unsure.includes(f);
-  return { species: s.species ?? null, item: s.item ?? null, ability: s.ability ?? null, nature: settled('nature') ? s.nature : null, sps: settled('sp') ? spsOf(s.sp) : null, moves: (s.moves ?? []).filter(Boolean), unsure: s.unsure };
+  return { species: s.species ?? null, ...(s.nickname ? { nickname: s.nickname } : {}), item: s.item ?? null, ability: s.ability ?? null, nature: settled('nature') ? s.nature : null, sps: settled('sp') ? spsOf(s.sp) : null, moves: (s.moves ?? []).filter(Boolean), unsure: s.unsure };
 });
 
 // A team as a paste. A field the reads did not settle is left out (a set whose species is unsure, entirely), and
@@ -251,7 +269,8 @@ export const teamCards = (team) => team.sets.map((s) => {
 export function teamPaste(team) {
   const ok = (s, f) => !s.unsure.includes(f);
   return team.sets.filter((s) => s.species && ok(s, 'species')).map((s) => [
-    `${s.species}${s.item ? ` @ ${s.item}` : ''}`,
+    // A nickname as the header of a paste has it: review.mjs and the parser's --team know the Pokémon by it.
+    `${s.nickname ? `${s.nickname} (${s.species})` : s.species}${s.item ? ` @ ${s.item}` : ''}`,
     ...(s.ability ? [`Ability: ${s.ability}`] : []),
     'Level: 50',
     // A set with stat points is taken as exact (review.mjs, as --team), where a missing item or ability means none:

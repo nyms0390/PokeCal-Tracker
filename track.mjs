@@ -26,8 +26,8 @@ import { frames, inputArgs, listDevices, offeredRate, probe, FFPROBE } from './r
 import { allProfiles, chooseFeature, pearson, pickProfile, rect, Sampler } from './reader/gates.mjs';
 import { profileByReading, reads } from './reader/locate.mjs';
 import { readRegion, seesChooseLabel, DEFAULT_MIN_CONF, readsAsPlateHp } from './reader/read.mjs';
-import { readSheet, SheetGate, sheetKey, sheetSide } from './reader/sheet.mjs';
-import { readTeamTab, teamArea, teamTab } from './reader/team-screen.mjs';
+import { readSheet, sheetAt, SheetGate, sheetKey, sheetLike } from './reader/sheet.mjs';
+import { menuAt, menuLike, readTeamTab, teamArea } from './reader/team-screen.mjs';
 import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
@@ -220,9 +220,14 @@ if (opt('--learn-choose-video')) {
 
 // Open team sheets (profiles with "sheet": true): read as text, a few times per showing (reader/sheet.mjs).
 const sheetGate = P.sheet ? new SheetGate() : null;
+let lastSheet = null; // where the sheet stood in the sample before: it is looked for there first
+// A picture with a sheet's or a menu's colours that is neither is searched in vain: the next WAIT samples are not.
+const WAIT = 3;
+let sheetWait = 0, menuWait = 0;
 // Your own team sheet ("teamScreen": where the menu stands): each of its two tabs read the same way, a few times while it is open.
 // While a tab stays open it is read again every 20 s, so the parser sees one visit to the menu (own-team.mjs).
 const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
+let lastMenu = null; // where the menu stood in the sample before: it is looked for there first
 
 const sampler = new Sampler(P, {
   fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined,
@@ -326,18 +331,22 @@ try {
       held.hold = false; held = null;
     }
     if (sheetGate && rec) {
-      const side = sheetSide(f);
+      if (sheetWait > 0) sheetWait--;
+      else { lastSheet = sheetAt(f, lastSheet); if (!lastSheet && sheetLike(f)) sheetWait = WAIT; }
+      const side = lastSheet?.side ?? null, shown = lastSheet?.area;
       if (side) plates = [];
-      if (sheetGate.next(side, t, side ? sheetKey(f, side) : null)) {
+      if (sheetGate.next(side, t, side ? sheetKey(shown, side) : null)) {
         const t0 = performance.now();
-        line.sheet = await readSheet(rec, f, side);
+        line.sheet = await readSheet(rec, shown, side);
         stats.ocrMs += performance.now() - t0;
         stats.sheets = (stats.sheets ?? 0) + 1;
         if (!jobs.length && !s.choose) { pending.push({ line, ready: true, done: Promise.resolve(), jobs: 0 }); }
       }
     }
     if (teamGate && rec) {
-      const menu = teamArea(P, f), tab = teamTab(menu);
+      if (menuWait > 0) menuWait--;
+      else { const where = teamArea(P, f); lastMenu = menuAt(where, lastMenu); if (!lastMenu && menuLike(where)) menuWait = WAIT; }
+      const menu = lastMenu?.area, tab = lastMenu?.tab ?? null;
       // The team menu is neither battle nor team select (its list looks like a team preview): nothing else on it is read.
       if (tab) { jobs = []; plates = []; }
       if (teamGate.next(tab, t)) {
