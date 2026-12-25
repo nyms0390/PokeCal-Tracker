@@ -115,7 +115,7 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: told(error) })];
     if (!data) return [el('p', { className: 'supporting', textContent: t('Checking their sets…') })];
     const parts = [];
-    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage of the listed sets that still fit') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage and how often each hit rolls the damage seen') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
     const cards = cardsShown().map(card);
     if (data.broadcast) {
       let first = 0;
