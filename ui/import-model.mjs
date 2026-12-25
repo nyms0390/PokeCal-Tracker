@@ -10,10 +10,14 @@ export function sourceOf(text) {
 // A dropped or browsed file: a saved turn log or OCR file by its ending, a video otherwise.
 export const fileKind = (name) => (/\.(jsonl|json|txt)$/i.test(name) ? 'log' : 'video');
 
-// Who a log's battles are between, from its games (sessions.mjs summarize): per side the first player's name read and
-// the two Pokémon it first led with. null when neither side has a name or a lead.
+// Who a log's battles are between, from its games (sessions.mjs summarize): per side the player's name and the two
+// Pokémon it first led with. One capture can hold several matches, so a side whose games name different players has
+// no one name: it carries how many (`players`). null when neither side has a name or a lead.
 export function sidesOf(games) {
-  const side = (s) => ({ player: games.find((g) => g.players?.[s])?.players[s] ?? null, leads: games.find((g) => g.leads?.[s]?.length)?.leads[s] ?? [] });
+  const side = (s) => {
+    const names = [...new Set(games.map((g) => g.players?.[s]).filter(Boolean))];
+    return { player: names.length === 1 ? names[0] : null, ...(names.length > 1 ? { players: names.length } : {}), leads: games.find((g) => g.leads?.[s]?.length)?.leads[s] ?? [] };
+  };
   const you = side('you'), opp = side('opp');
-  return [you, opp].some((x) => x.player || x.leads.length) ? { you, opp } : null;
+  return [you, opp].some((x) => x.player || x.players || x.leads.length) ? { you, opp } : null;
 }

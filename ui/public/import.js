@@ -69,17 +69,20 @@ function jobCard(s) {
 function battleName(s) {
   const sides = s.name ? null : sidesOf(s.games ?? []);
   if (!sides) return [el('span', { textContent: s.name ?? s.title })];
-  const side = (x, nobody) => (x.player ?? (x.leads.length ? x.leads.map((n) => nameOf('pokemon', n)).join(' + ') : t(nobody)));
-  return [el('span', { textContent: side(sides.you, 'Unknown player') }), el('span', { className: 'vs', textContent: t('vs') }), el('span', { textContent: side(sides.opp, 'Unknown player') })];
+  const side = (x) => (x.player ?? (x.players ? tn(x.players, '{n} player', '{n} players') : x.leads.length ? x.leads.map((n) => nameOf('pokemon', n)).join(' + ') : t('Unknown player')));
+  return [el('span', { textContent: side(sides.you) }), el('span', { className: 'vs', textContent: t('vs') }), el('span', { textContent: side(sides.opp) })];
 }
 
-let renaming = null; // the id of the battle whose name is being typed: the list is left alone meanwhile
-function nameForm(s, done) {
-  const input = el('input', { type: 'text', value: s.name ?? '', maxLength: 120, autocomplete: 'off' });
+// The battle whose name is being typed: { id, value }. Its row shows the form in place of the name, also when the
+// list is drawn again (a job ended, another row was deleted, the language changed); what was typed stays.
+let renaming = null;
+function nameForm(s) {
+  const input = el('input', { type: 'text', value: renaming.value, maxLength: 120, autocomplete: 'off' });
   input.setAttribute('aria-label', t('Name of this battle'));
   input.placeholder = t('Empty: named by who played');
+  input.addEventListener('input', () => { renaming.value = input.value; });
   const form = el('form', { className: 'name-form' }, input, el('button', { type: 'submit', textContent: t('Save') }), el('button', { type: 'button', className: 'link', textContent: t('Cancel') }));
-  const close = () => { renaming = null; done(); };
+  const close = () => { renaming = null; refresh(); };
   form.lastChild.addEventListener('click', close);
   input.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   form.addEventListener('submit', async (e) => {
@@ -98,13 +101,8 @@ function logRow(s) {
   remove.addEventListener('click', () => removeLog(s, called));
   const rename = el('button', { type: 'button', className: 'link', textContent: t('Rename') });
   rename.setAttribute('aria-label', t('Rename {title}', { title: called }));
-  const name = el('div', { className: 'name' }, ...battleName(s), rename);
-  rename.addEventListener('click', () => {
-    renaming = s.id;
-    const form = nameForm(s, refresh);
-    name.replaceWith(form);
-    form.firstChild.focus();
-  });
+  rename.addEventListener('click', () => { renaming = { id: s.id, value: s.name ?? '' }; showLogs(); $('.name-form input')?.focus(); });
+  const name = renaming?.id === s.id ? nameForm(s) : el('div', { className: 'name' }, ...battleName(s), rename);
   return el('div', { className: 'battle-row' },
     el('div', {}, name, el('div', { className: 'from', textContent: sourceText(s) })),
     failed ? el('span', { className: 'status-line', textContent: told(s.message ?? 'Reading failed.') }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games), s.message ? el('span', { className: 'status-line', textContent: t('Ended early: {why}', { why: told(s.message) }) }) : null) : el('span', { className: 'muted', textContent: told(s.message ?? s.hint ?? 'No battle found') }),
@@ -114,6 +112,16 @@ function logRow(s) {
 
 const SHOW_JOB_AFTER_MS = 300; // an import answers only when it is done; show its job card meanwhile
 let timer, left = false; // left: this document has become the Battle page
+let rest = []; // the logs in the list
+// Draws the list. A name being typed keeps the focus and the caret it had.
+function showLogs() {
+  const was = $('.name-form input'), held = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
+  if (renaming && !rest.some((s) => s.id === renaming.id)) renaming = null;
+  $('[data-count]').textContent = rest.length ? String(rest.length) : '';
+  $('[data-logs]').replaceChildren(...(rest.length ? rest.map(logRow) : [el('p', { className: 'empty-state', textContent: t('No battles yet.') })]));
+  const now = $('.name-form input');
+  if (held && now) { now.focus(); now.setSelectionRange(...held); }
+}
 async function refresh() {
   clearTimeout(timer);
   let logs;
@@ -121,11 +129,9 @@ async function refresh() {
   if (left) return;
   const busy = (s) => ['running', 'copying', 'downloading', 'parsing', 'live'].includes(s.state);
   const running = logs.filter(busy);
-  const rest = logs.filter((s) => !busy(s));
+  rest = logs.filter((s) => !busy(s));
   $('[data-jobs]').replaceChildren(...running.map(jobCard));
-  $('[data-count]').textContent = rest.length ? String(rest.length) : '';
-  if (renaming && !rest.some((s) => s.id === renaming)) renaming = null;
-  if (!renaming) $('[data-logs]').replaceChildren(...(rest.length ? rest.map(logRow) : [el('p', { className: 'empty-state', textContent: t('No battles yet.') })]));
+  showLogs();
   if (running.length) timer = setTimeout(refresh, 1000);
 }
 
@@ -211,7 +217,9 @@ function showLiveStep(on) {
 }
 $('[data-live-open]').addEventListener('click', async () => {
   say('');
-  await listCaptures();
+  // What can be captured is known from when the page opened or last got the focus. Not waited for again: a browser
+  // lets a page ask what to share only right after a click.
+  if (listed === null) await listCaptures();
   if (onlyShared) { chooseWindow(); return; }
   showLiveStep(true);
   $('[data-captures]').focus();
@@ -332,10 +340,13 @@ $('[data-setup-form]').addEventListener('submit', async (e) => {
   }
 });
 
+// Both say whether the server took it.
 async function importVideoPath(path) {
   say('');
-  try { await api('/api/import/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, profile: profile() }) }); } catch (e) { say(e); }
+  let taken = true;
+  try { await api('/api/import/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, profile: profile() }) }); } catch (e) { say(e); taken = false; }
   refresh();
+  return taken;
 }
 
 async function importVideoFile(file) {
@@ -364,8 +375,10 @@ zone.addEventListener('drop', (e) => {
 $('[data-file-input]').addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) takeFile(f); e.target.value = ''; });
 async function importYouTube(url, from, to) {
   say('');
-  try { await api('/api/import/youtube', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, from, to, profile: profile() }) }); } catch (e) { say(e); }
+  let taken = true;
+  try { await api('/api/import/youtube', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, from, to, profile: profile() }) }); } catch (e) { say(e); taken = false; }
   refresh();
+  return taken;
 }
 
 // The line takes a path or a link. From and To belong to a link, so they show with one.
@@ -380,9 +393,10 @@ $('[data-source-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = new FormData(e.target), typed = sourceOf(form.get('source'));
   if (!typed) return;
-  if (typed.kind === 'link') await importYouTube(typed.value, form.get('from').trim(), form.get('to').trim());
-  else await importVideoPath(typed.value);
-  if ($('[data-status]').hidden) { e.target.reset(); showLine(); } // kept when it was refused, to be corrected
+  const taken = typed.kind === 'link' ? await importYouTube(typed.value, form.get('from').trim(), form.get('to').trim()) : await importVideoPath(typed.value);
+  if (!taken) return; // the line stays, to be corrected
+  for (const name of ['source', 'from', 'to']) e.target.elements[name].value = ''; // how to read it stays as chosen
+  showLine();
 });
 
 // What this page's script drew, again in the other language. What is chosen, typed or running stays.

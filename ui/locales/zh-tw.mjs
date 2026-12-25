@@ -119,7 +119,7 @@ export const MESSAGES = {
   'YouTube link: only this part is downloaded with yt-dlp, read, then deleted.': 'YouTube 連結：只用 yt-dlp 下載這一段，讀完就刪除。',
   'Reading:': '讀取方式：', 'chosen by hand': '手動選擇', '(game screen, view and language)': '（遊戲畫面、視角和語言）', Change: '變更', 'Back to automatic': '改回自動',
   'Reads a window, a screen or a capture device while you play. You pick which next.': '在你對戰時讀取視窗、螢幕或擷取裝置。下一步再選要讀哪一個。',
-  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家',
+  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
 // What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what

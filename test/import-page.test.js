@@ -38,11 +38,14 @@ test('a side goes by its player, and by its leads when no name was read', () => 
   const games = [
     { players: { you: null, opp: null }, leads: { you: [], opp: [] } },
     { players: { you: null, opp: 'Liam' }, leads: { you: ['Floette', 'Sneasler'], opp: ['Whimsicott', 'Glimmora'] } },
-    { players: { you: 'Late', opp: 'Other' }, leads: { you: ['Incineroar', 'Sneasler'], opp: ['Garchomp', 'Glimmora'] } },
+    { players: { you: 'Late', opp: 'Liam' }, leads: { you: ['Incineroar', 'Sneasler'], opp: ['Garchomp', 'Glimmora'] } },
   ];
   assert.deepEqual(sidesOf(games), { you: { player: 'Late', leads: ['Floette', 'Sneasler'] }, opp: { player: 'Liam', leads: ['Whimsicott', 'Glimmora'] } });
   assert.equal(sidesOf([{ players: { you: null, opp: null }, leads: { you: [], opp: [] } }]), null);
   assert.equal(sidesOf([]), null);
+  // one capture can hold a ladder session: several opponents are not called by one of them
+  const session = ['Ann', null, 'Bo', 'Ann'].map((opp) => ({ players: { you: 'nyms', opp }, leads: { you: ['Rotom', 'Sceptile'], opp: ['Garchomp', 'Sneasler'] } }));
+  assert.deepEqual(sidesOf(session), { you: { player: 'nyms', leads: ['Rotom', 'Sceptile'] }, opp: { player: null, players: 2, leads: ['Garchomp', 'Sneasler'] } });
   // a log from before this change has neither
   assert.equal(sidesOf([{ turns: 3 }]), null);
 });
