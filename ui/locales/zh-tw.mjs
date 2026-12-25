@@ -6,7 +6,7 @@ export const MESSAGES = {
   // both pages
   'Skip to content': '跳到主要內容', Tracker: '對戰紀錄', 'Tracker pages': '對戰紀錄頁面', Language: '語言', Import: '匯入', Battle: '對戰',
   'Battle · PokéCal Tracker': '對戰 · PokéCal 對戰紀錄', '{title} · Battle · PokéCal Tracker': '{title} · 對戰 · PokéCal 對戰紀錄',
-  Cancel: '取消', Delete: '刪除', 'Turn {n}': '第 {n} 回合', 'T{n}': 'T{n}', 'Stopping…': '正在停止…', 'Waiting for a picture': '正在等待畫面', 'No turn logs yet.': '還沒有回合紀錄。',
+  Cancel: '取消', Delete: '刪除', 'Turn {n}': '第 {n} 回合', 'T{n}': 'T{n}', 'Stopping…': '正在停止…', 'Waiting for a picture': '正在等待畫面',
   'Is only the game in the box?': '框內是否只有遊戲畫面？', 'Reading {title}': '正在讀取{title}',
 
   // Import: the three sources
@@ -62,7 +62,7 @@ export const MESSAGES = {
   Play: '播放', Pause: '暫停', 'Back to the start': '回到開頭', 'Step back': '上一步', 'Step forward': '下一步', 'Back to live': '回到即時', 'Playback speed': '播放速度',
   'Undo all corrections': '復原所有修正', 'Undo every correction and bring back the turn log as it was first read?': '要復原所有修正，回到最初讀取的回合紀錄嗎？',
   'This turn log has no events to replay.': '這份回合紀錄沒有可重播的內容。', 'This game has no events to replay.': '這一場沒有可重播的內容。',
-  'Pick a turn log': '選擇回合紀錄', '{title} · live now': '{title} · 擷取中', 'Import one': '匯入一份',
+ 
   'This video is still being read. Check Import for its progress.': '這部影片還在讀取。請到「匯入」查看進度。', 'Reading this source failed.': '讀取這個來源失敗。', 'No battle was read.': '沒有讀到對戰。',
 
   // Battle: your team
@@ -130,7 +130,7 @@ export const MESSAGES = {
   'YouTube link: only this part is downloaded with yt-dlp, read, then deleted.': 'YouTube 連結：只用 yt-dlp 下載這一段，讀完就刪除。',
   'Reading:': '讀取方式：', 'chosen by hand': '手動選擇', '(game screen, view and language)': '（遊戲畫面、視角和語言）', Change: '變更', 'Back to automatic': '改回自動',
   'Reads a window, a screen or a capture device while you play. You pick which next.': '在你對戰時讀取視窗、螢幕或擷取裝置。下一步再選要讀哪一個。',
-  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
+  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
 // What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what

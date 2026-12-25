@@ -8,6 +8,7 @@ import { knowNames, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
+import { battleList } from './battles.js';
 import * as share from './share.js';
 import { theirSets } from './their-sets.js';
 import { areaEditor, showArea } from './game-area.js';
@@ -201,8 +202,9 @@ function hitOf(step) {
   const { change, loss } = hpChange(e);
   return { ref, from: from == null ? null : within(from), text: change, loss };
 }
-function render() {
-  const step = replay.steps[at];
+// The field at one step: the turn, the field conditions, both sides with their benches, and the step in words.
+// `moving`: the step is new to the eye, so an HP bar slides to its value.
+function drawField(step, moving) {
   const state = step.state;
   $('[data-turn]').textContent = turnText(state.turn);
   $('[data-field]').replaceChildren(...[
@@ -212,9 +214,7 @@ function render() {
     ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', 'Tailwind')) })),
     ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', x)) }))),
   ].filter(Boolean));
-  const showing = `${gameIndex}:${step.index}:${step.event.t}:${step.event.type}`;
-  const hit = hitOf(step), moving = drawn !== showing;
-  drawn = showing;
+  const hit = hitOf(step);
   for (const side of ['opp', 'you']) {
     $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => { const ref = `${side}.${slot}`; return monCard(state.active[side][slot], ref, step.focus, hit?.ref === ref ? hit : null, moving); }));
     $(`[data-bench="${side}"]`).replaceChildren(...state.bench[side].map((b) => benchMon(side, b)));
@@ -226,10 +226,38 @@ function render() {
   $('[data-event-what]').textContent = line.what ?? '';
   $('[data-event-result]').textContent = line.result ?? '';
   $('[data-event-result]').classList.toggle('loss', !!line.loss);
-  const raw = step.event.type !== 'turn' && (games[gameIndex].match?.language !== getLocale() || step.event.src === 'inferred') ? told(step.event.raw ?? '') : '';
+  const raw = rawOf(step);
   $('[data-event-raw]').textContent = raw;
-  $('[data-event-raw]').hidden = !raw || live();
+  // Its line stays, empty, in a game that has such lines, so the field under it does not move from step to step.
+  $('[data-event-raw]').hidden = live() || !(raw || roomFor.raw);
   $('[data-message]').textContent = messageOf(step);
+}
+const rawOf = (step) => (step.event.type !== 'turn' && (games[gameIndex].match?.language !== getLocale() || step.event.src === 'inferred') ? told(step.event.raw ?? '') : '');
+
+// A saved game's field keeps one height: that of its tallest step (stat changes, items and abilities add lines to a
+// card, the bench fills, a long line above the field wraps). Every step is drawn once, unseen, to find it; again when
+// the game, the window's width or the language changes. A live capture has its picture's shape instead.
+let roomFor = { raw: false };
+function keepHeight() {
+  const body = $('[data-stage] .stage-body');
+  body.style.minHeight = '';
+  roomFor = { raw: false };
+  if (!replay?.steps.length || live()) return;
+  roomFor.raw = replay.steps.some((s) => rawOf(s));
+  let most = 0;
+  for (const step of replay.steps) { drawField(step, false); most = Math.max(most, body.offsetHeight); }
+  body.style.minHeight = `${most}px`;
+  drawField(replay.steps[at], false);
+}
+let resized = null;
+window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
+
+function render() {
+  const step = replay.steps[at];
+  const showing = `${gameIndex}:${step.index}:${step.event.t}:${step.event.type}`;
+  const moving = drawn !== showing;
+  drawn = showing;
+  drawField(step, moving);
 
   // The step list and the turn bar are built once per game; a step only moves the marks.
   // A clicked step or tick gives up focus, so Space goes on playing and pausing afterwards.
@@ -438,7 +466,7 @@ function gameLabels() {
 // so only its games are there to pick from.
 function showSummary() {
   const saved = !live() && replay?.steps.length > 0;
-  $('[data-summary]').hidden = !saved && games.length < 2;
+  $('[data-summary]').hidden = false; // the way back to the list is always there
   for (const node of [$('[data-result]'), $('[data-versus]'), ...document.querySelectorAll('[data-seen]')]) node.hidden = !saved;
   if (!saved) return;
   const { result, turns, seen } = gameSummary(replay), names = sideNames();
@@ -467,6 +495,7 @@ function showGame(index, stepIndex = 0) {
   say('');
   $('[data-replay]').hidden = false;
   render();
+  keepHeight();
 }
 
 // A game picked on the page, also kept in its address.
@@ -747,30 +776,28 @@ document.addEventListener('click', (e) => {
   const link = e.target.closest?.('a[href]');
   if (!link || link.getAttribute('href').startsWith('#') || !feedingThis() || e.metaKey || e.ctrlKey || e.shiftKey || link.target) return;
   e.preventDefault();
-  if (link.pathname !== location.pathname) ask(link.href); // the link to this very page has nowhere to go
+  if (link.pathname !== location.pathname || link.search) ask(link.href); // the bare link to this very page has nowhere to go
 });
 window.addEventListener('beforeunload', (e) => { if (feedingThis()) e.preventDefault(); });
 window.addEventListener('pagehide', () => { if (feedingThis()) navigator.sendBeacon(`/api/logs/${encodeURIComponent(log.id)}/stop`); });
 
 const LAST_VIEWED = 'pokecal-tracker.battle';
 const lastViewed = () => { try { return localStorage.getItem(LAST_VIEWED); } catch { return null; } };
-let drawPicker = null; // the list of turn logs, when the page was opened without one
+let battles = null; // the list of battles, when the page was opened without one
 async function start() {
   const id = params.get('id');
   try {
     if (!id) {
-      const logs = (await api('/api/logs')).filter((s) => s.state === 'done' || s.state === 'live');
-      // Battle with nothing picked opens the capture that is running, else the battle looked at last.
-      const open = logs.find((s) => s.state === 'live') ?? logs.find((s) => s.id === lastViewed());
-      if (open) { location.replace(`./replay.html?id=${encodeURIComponent(open.id)}`); return; }
-      drawPicker = () => {
-        const picker = $('[data-picker]');
-        picker.hidden = false;
-        picker.replaceChildren(...(logs.length
-          ? [el('h2', { textContent: t('Pick a turn log') }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? t('{title} · live now', { title: s.name ?? s.title }) : s.name ?? s.title })))]
-          : [el('p', { textContent: t('No turn logs yet.') }), el('a', { className: 'button', href: './', textContent: t('Import one') })]));
-      };
-      drawPicker();
+      // Battle with nothing picked opens the capture that is running, else the battle looked at last; the list is
+      // one step from either ("Battles" above the field), and is what shows when there is neither.
+      if (!params.has('list')) {
+        const logs = await api('/api/logs');
+        const open = logs.find((s) => s.state === 'live') ?? logs.find((s) => s.state === 'done' && s.id === lastViewed());
+        if (open) { location.replace(`./replay.html?id=${encodeURIComponent(open.id)}`); return; }
+      }
+      battles = battleList($('[data-logs]'), { empty: $('[data-none]'), onRemoved: (gone) => { if (gone === lastViewed()) try { localStorage.removeItem(LAST_VIEWED); } catch { /* nothing kept */ } } });
+      $('[data-picker]').hidden = false;
+      $('[data-add]').hidden = !(await battles.refresh());
       return;
     }
     [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
@@ -793,7 +820,7 @@ function nameThePage() {
 onLocaleChange(() => {
   nameThePage();
   nameSides();
-  drawPicker?.();
+  battles?.redraw();
   if (!log) return;
   sets.relabel();
   if (!replay) { if (live()) renderLive(); return; }
@@ -802,7 +829,7 @@ onLocaleChange(() => {
   shown = {};
   if (editing) suggestNames();
   gameLabels();
-  if (replay.steps.length && !$('[data-replay]').hidden) render();
+  if (replay.steps.length && !$('[data-replay]').hidden) { render(); keepHeight(); }
   draft = null;
 });
 nameThePage();

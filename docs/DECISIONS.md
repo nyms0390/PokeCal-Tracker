@@ -368,3 +368,12 @@ The owner found the app clunky with no single fault ("There is no major error bu
 - **A battle is called by who played**, each side by its player's name or its two leads, and can be renamed. The import's title (a file's name, a video's title) stays in `session.json` and shows as the source line under the name.
 - **Differs from the sketch:** a side without a player's name shows its leads as names, not as sprites; the source line says the file or the capture and not also the device; a pill keeps "6 turns · won" and drops only the game number when there is one game; the result is not led with.
 
+## The Battles list is on the Battle tab (2026-12-25)
+
+After the Import and Battle reworks the owner found the page between them unchanged ("There is a page not reworked: when I go to the battle tab without uploading a video or picking a existed log") and asked "Should I move the battle section in import page there?". He agreed to sketch v23.
+
+- **One list, on Battle.** Import only adds; its list of battles moved to the Battle tab with Rename and Delete. A video that ends while Import is open stays there as a card with Open.
+- **The tab still opens the running capture or the battle looked at last** (his choice of the three offered); "‹ Battles" above the field leads to the list.
+- **A saved game's field keeps one height.** He reported: "when the stage changes, those will stack and affect the height". The cause is general (anything that adds a line to a card or the line above the field), so the fix is too: the field takes the height of the game's tallest step, measured by drawing every step once.
+- **Differs from the sketch:** a running capture's row shows when it started, not how long it has run. Not run in a browser test: the repository has none; the height was measured in Chromium over every step of two saved games at 1440, 1000 and 390 px.
+

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../ui/server.mjs';
 import { parseLines, summarize } from '../ui/sessions.mjs';
-import { fileKind, sidesOf, sourceOf } from '../ui/import-model.mjs';
+import { battlesOf, fileKind, sidesOf, sourceOf } from '../ui/import-model.mjs';
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}/turn-log.jsonl`, import.meta.url), 'utf8');
 
@@ -82,9 +82,22 @@ test('a battle can be given a name, which the list and the Battle page get, and 
   assert.equal(cleared.title, title);
 });
 
-test('the server serves every file the Import page\'s script loads', async () => {
-  const script = readFileSync(new URL('../ui/public/import.js', import.meta.url), 'utf8');
-  const loaded = [...script.matchAll(/^import .* from '\.\/([^']+)';$/gm)].map((m) => m[1]);
-  assert.ok(loaded.includes('import-model.mjs'));
-  for (const file of loaded) assert.equal((await fetch(`${base}/${file}`)).status, 200, file);
+test('the server serves every file a page\'s script loads, and the files those load', async () => {
+  const seen = new Set(), wait = ['import.js', 'replay.js'];
+  while (wait.length) {
+    const file = wait.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const res = await fetch(`${base}/${file}`);
+    assert.equal(res.status, 200, file);
+    for (const m of (await res.text()).matchAll(/^import [^'\n]*'\.\/([^']+)';$/gm)) wait.push(m[1]);
+  }
+  for (const file of ['import-model.mjs', 'battles.js']) assert.ok(seen.has(file), file);
+});
+
+test('the Battles list holds what can be opened or has failed, a running capture first', () => {
+  const log = (id, state, created) => ({ id, state, created });
+  const logs = [log('old', 'done', '2026-12-22T10:00:00Z'), log('reading', 'running', '2026-12-25T10:00:00Z'), log('new', 'done', '2026-12-24T10:00:00Z'), log('broken', 'failed', '2026-12-23T10:00:00Z'), log('capture', 'live', '2026-12-21T10:00:00Z'), log('fetching', 'downloading', '2026-12-25T11:00:00Z')];
+  assert.deepEqual(battlesOf(logs).map((s) => s.id), ['capture', 'new', 'broken', 'old']);
+  assert.deepEqual(battlesOf([]), []);
 });

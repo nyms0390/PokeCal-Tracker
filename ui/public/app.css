@@ -94,10 +94,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .bar.unknown > div { width: 30%; animation: slide 1.4s linear infinite; }
 @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
 .logs-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
-.battles .logs-head { padding: 0 4px; }
 .battle-row { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.6fr) 130px auto; gap: 16px; align-items: center; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; font-size: var(--text-sm); }
-.battle-row .name { font-weight: 700; font-size: var(--text-md); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
-.battle-row .name .vs { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
+.battle-row .name, .job-head .name { font-weight: 700; font-size: var(--text-md); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.job-head .name { margin: 0; }
+.job-head .games { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 0; }
+:is(.battle-row, .job-head) .name .vs { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
 .battle-row .name button.link { align-self: auto; color: var(--muted); font-size: var(--text-xs); margin-left: 4px; }
 .battle-row .from { font-size: var(--text-xs); color: var(--muted); font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
 .battle-row .games { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -181,6 +182,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
+/* The stage keeps the height of the game's tallest step (replay.js keepHeight): the room left over goes between the two sides. */
+[data-replay]:not(.live) .field-view { flex: 1; justify-content: space-between; }
+.event-raw { min-height: 1lh; }
 /* As high as the field beside it, whatever the list holds: the list scrolls under its tabs, the page does not grow. */
 .steps { display: flex; flex-direction: column; gap: 2px; contain: size; }
 /* The padding leaves room for the focus ring, which the scrolling edge would cut. The last rows fade where the list
@@ -240,7 +244,14 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 /* Layout helpers, so no page carries inline styles. */
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .stack.tight { gap: 12px; }
-.picker-list { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 12px; }
+.battles-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.battles-head h2 { font-size: 1.6rem; margin: 0; }
+.none-yet { text-align: center; padding: 48px 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.none-yet[hidden] { display: none; }
+.none-yet p { margin: 0; color: var(--muted); }
+.to-list { font-weight: 600; font-size: var(--text-sm); color: var(--accent-dark); text-decoration: none; white-space: nowrap; padding-right: 14px; border-right: 1px solid var(--line); }
+.to-list::before { content: "‹ "; }
+.to-list:hover { text-decoration: underline; }
 button.play { min-width: 76px; }
 button.speed { min-width: 52px; }
 
