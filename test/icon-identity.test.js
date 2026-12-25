@@ -213,3 +213,24 @@ test('an icon names a Pokémon whose name no plate read, and tells its form', ()
   const female = (e) => JSON.parse(JSON.stringify(e).replaceAll('"Basculegion"', '"Basculegion-F"'));
   assert.deepEqual(log.map(({ raw, ...e }) => bare(e)), want.map((e) => female(bare(e))));
 });
+
+// Forms that share a name. The fixture's Maushold (一家鼠) stands in for other species: its lines are reworded.
+const mausholdAs = (zh, form) => (r) => withIcons(retext(r, (t) => t.replaceAll('一家鼠', zh)), zh, icon(form));
+const renamed = (log, to) => log.map((e) => JSON.parse(JSON.stringify(bare(e)).replaceAll('"Maushold"', `"${to}"`)));
+
+test('an icon tells any form a Pokémon keeps for the battle and that differs in it, not only regional ones', () => {
+  const want = saved('ipad-ladder-1');
+  // 鬃岩狼人 is Lycanroc, Lycanroc-Dusk and Lycanroc-Midnight: other stats and abilities.
+  assert.deepEqual(parseChanged('ipad-ladder-1', mausholdAs('鬃岩狼人', 'Lycanroc-Dusk')).map(bare), renamed(want, 'Lycanroc-Dusk'));
+  // 顫弦蠑螈: the Low Key form has another ability.
+  assert.deepEqual(parseChanged('ipad-ladder-1', mausholdAs('顫弦蠑螈', 'Toxtricity-Low-Key')).map(bare), renamed(want, 'Toxtricity-Low-Key'));
+});
+
+test('a form the same in battle, or one taken during the battle, keeps the plain name in the log', () => {
+  const want = saved('ipad-ladder-1');
+  // The family of four is Maushold in everything a battle goes by, and the usage lists are under the plain name.
+  assert.deepEqual(parseChanged('ipad-ladder-1', (r) => withIcons(r, '一家鼠', icon('Maushold-Four'))).map(bare), want.map(bare));
+  assert.deepEqual(parseChanged('ipad-ladder-1', mausholdAs('米立龍', 'Tatsugiri-Droopy')).map(bare), renamed(want, 'Tatsugiri'));
+  // Palafin is in its Hero form only after it came back in: the icon then shows what it turned into.
+  assert.deepEqual(parseChanged('ipad-ladder-1', mausholdAs('海豚俠', 'Palafin-Hero')).map(bare), renamed(want, 'Palafin'));
+});

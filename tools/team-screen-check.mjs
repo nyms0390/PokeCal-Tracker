@@ -5,12 +5,13 @@
 //   node tools/team-screen-check.mjs <frame.png> [more.png …] [--profile ipad-zh] [--raw]
 // Frames are PNG screenshots or ffmpeg frame grabs of the game (any size; the boxes scale): the iPad's or the Switch's
 // player view by their shape, or the profile named.
-// --raw also prints the text as read. Needs the OCR model (downloaded on first use).
+// --raw also prints the text as read. Needs the OCR model (downloaded on first use). The cards' pictures are matched
+// too when the Pokémon icons are there (npm run icons).
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allProfiles } from '../reader/gates.mjs';
-import { decodePNG } from '../reader/icons.mjs';
+import { decodePNG, iconsDir, loadLibrary } from '../reader/icons.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
 import { readTeamTab, teamArea, teamTab } from '../reader/team-screen.mjs';
@@ -25,6 +26,8 @@ if (!screens.length) { console.error(`no screen named ${named} with a team menu`
 if (!files.length) { console.error('usage: node tools/team-screen-check.mjs <frame.png> … [--profile <name>] [--raw]'); process.exit(1); }
 const lex = loadLexicon();
 const rec = await loadRecognizer({ ...(await modelFiles()), threads: 2 });
+let library = null;
+try { library = loadLibrary({ names: lex.allPokemon.map((p) => p.name) }); } catch { console.log(`no Pokémon icons in ${iconsDir()}: the cards' pictures are not matched`); }
 
 const reads = [];
 for (const file of files) {
@@ -37,7 +40,7 @@ for (const file of files) {
   const tab = teamTab(menu);
   if (!tab) { console.log(`${basename(file)}: no team sheet tab`); continue; }
   const t0 = Date.now();
-  const read = await readTeamTab(rec, menu, tab);
+  const read = await readTeamTab(rec, menu, tab, { library });
   console.log(`${basename(file)}: ${P.name}, ${tab} tab, read in ${Date.now() - t0} ms`);
   if (args.includes('--raw')) for (const m of read.mons) console.log(`  raw: ${JSON.stringify(m)}`);
   reads.push({ ...read, t: 0 });

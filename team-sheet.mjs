@@ -5,7 +5,7 @@
 // Every field is snapped to the nearest catalog name, compared on letters and digits only (the OCR drops spaces
 // and reads ALL CAPS), within what the species can have: its abilities and its learnset. A field read too far
 // from every name is kept as the nearest one and listed in `unsure`.
-import { levenshtein } from './lexicon.mjs';
+import { battleForm, levenshtein, sameInBattle } from './lexicon.mjs';
 
 export const NATURES = ['Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty', 'Bold', 'Docile', 'Relaxed', 'Impish', 'Lax',
   'Timid', 'Hasty', 'Serious', 'Jolly', 'Naive', 'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash',
@@ -26,14 +26,43 @@ export function snap(text, names) {
   return { name: best, dist: bd, sure: bd <= Math.max(1, Math.floor(t.length / 4)) && second > bd };
 }
 
-// "INDEEDEE (MALE)" -> Indeedee, "Indeedee (Female)" -> Indeedee-F, "ROTOM (WASH)" -> Rotom-Wash.
-function speciesText(text) {
-  const m = /^(.*?)\s*\(([^)]*)\)?\s*$/.exec(String(text ?? '').trim());
-  if (!m) return [text];
-  const [, base, form] = m;
-  if (/^female$/i.test(form.trim())) return [`${base}-F`, base];
-  if (/^male$/i.test(form.trim())) return [base];
-  return [`${base}-${form}`, base];
+// A species as a sheet prints it, with its form in words: "INDEEDEE (FEMALE)" -> Indeedee-F, "INDEEDEE (MALE)" ->
+// Indeedee, "ROTOM (WASH)" -> Rotom-Wash, "NINETALES (ALOLAN FORM)" -> Ninetales-Alola, "LYCANROC (DUSK FORM)" ->
+// Lycanroc-Dusk. The species is the part before the bracket; the form is the one of that species with the most of its
+// name's words in the bracket (a form's words as the catalog has them, or as the games say them). Words shared by
+// several forms and no more ("PALDEAN FORM" of Tauros) leave the species unsure. Words that are no form's (male,
+// midday, "form", or a form's word misread past recognition) leave the species as printed, and so does a form the same
+// in battle as the plain one (a Droopy Tatsugiri, a family of four): the log and the usage lists go by the plain name,
+// as in parse.mjs. Only "(FEMALE)" and "(MALE)" were seen on a real sheet (2026-12-21); the other wordings are the
+// games' own names for the forms.
+const SAID = { alola: ['alolan'], galar: ['galarian'], hisui: ['hisuian'], paldea: ['paldean'], f: ['female'], super: ['jumbo'], low: ['lowkey'], key: ['lowkey'] };
+const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && levenshtein(a, b) <= 1);
+// -> { name, tied }: the form the words name (null: none), tied when several forms fit them equally.
+function formIn(c, entry, words) {
+  const base = entry.baseSpecies ?? entry.name;
+  const said = words.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const plain = c.species.find((e) => e.name === base);
+  // A species the catalog has in one form only (Floette is Floette-Eternal) goes by the name printed, as in battle text.
+  if (!plain) return { name: null, tied: false };
+  const fit = [];
+  for (const e of c.species) {
+    if ((e.baseSpecies ?? e.name) !== base || e.name === base || battleForm(e.name) || sameInBattle(e, plain)) continue;
+    const n = e.name.slice(base.length + 1).toLowerCase().split('-').filter((w) => said.some((x) => [w, ...(SAID[w] ?? [])].some((y) => near(x, y)))).length;
+    if (n) fit.push({ e, n });
+  }
+  fit.sort((a, b) => b.n - a.n);
+  const tied = fit.length > 1 && fit[1].n === fit[0].n;
+  return { name: fit.length && !tied ? fit[0].e.name : null, tied };
+}
+// -> { name, sure }: the catalog name of a card's species text.
+function speciesOf(c, text) {
+  const m = /^(.*?)\s*\((.*?)\)*\s*$/.exec(String(text ?? '').trim());
+  if (!m) return snap(text, c.speciesNames);
+  const sp = snap(m[1], c.speciesNames), entry = c.byName.get(sp.name);
+  // A text with a bracket that is no species before it is read as a whole.
+  if (!sp.sure || !entry) { const whole = snap(text, c.speciesNames); return whole.sure ? whole : sp; }
+  const form = formIn(c, entry, m[2]);
+  return { ...sp, name: form.name ?? sp.name, sure: !form.tied };
 }
 
 function catalog(lex) {
@@ -59,8 +88,7 @@ export function snapRead(lex, read) {
   const c = catalog(lex);
   return read.mons.map((m) => {
     const unsure = [];
-    const tries = speciesText(m.species).map((t) => snap(t, c.speciesNames));
-    const sp = tries.find((s) => s.sure) ?? tries.sort((a, b) => a.dist - b.dist)[0];
+    const sp = speciesOf(c, m.species);
     if (!sp.sure) unsure.push('species');
     const entry = c.byName.get(sp.name);
     const learn = (entry?.moves ?? []).map((id) => c.moveName.get(id)).filter(Boolean);

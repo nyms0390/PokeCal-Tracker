@@ -342,7 +342,7 @@ try {
       if (tab) { jobs = []; plates = []; }
       if (teamGate.next(tab, t)) {
         const t0 = performance.now();
-        line.teamScreen = await readTeamTab(rec, menu, tab);
+        line.teamScreen = await readTeamTab(rec, menu, tab, { library: iconLibrary });
         stats.ocrMs += performance.now() - t0;
         stats.teamScreens = (stats.teamScreens ?? 0) + 1;
         if (!jobs.length && !s.choose && !line.sheet) { pending.push({ line, ready: true, done: Promise.resolve(), jobs: 0 }); }

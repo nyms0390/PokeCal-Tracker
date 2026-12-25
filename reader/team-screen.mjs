@@ -6,12 +6,16 @@
 //   const read = await readTeamTab(rec, f, tab);
 //     ability: { tab, mons: [{ species, ability, item, moves: [4] }] }   (text as read)
 //     status:  { tab, mons: [{ stats: { hp: { value, sp }, … }, up, down }] }   (value, sp as read; up/down: stat keys or null)
+//   With an icon library (reader/icons.mjs) a card of either tab also has `icon: { species, shiny, score, margin }`, the
+//   Pokémon its picture shows, when the matcher is sure of it: the picture tells forms apart that share their name
+//   (米立龍 is each of Tatsugiri's three).
 // Measured on 1280×720 frames of one commentary video (Switch) and on one iPad recording (2360×1640). The game draws
 // this menu as a 16:9 picture on both; on the iPad it stands in the middle of the taller screen, and the profile's
 // `teamScreen` box says where. Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy,
 // cw, ch), as in gates.mjs: here the rect is that 16:9 picture (teamArea).
 import { rect } from './gates.mjs';
 import { cropRGB, splitLines, stretchContrast } from './lines.mjs';
+import { matchIcon } from './icons.mjs';
 
 export const TEAM_SCREEN = {
   ref: [1280, 720],
@@ -26,6 +30,9 @@ export const TEAM_SCREEN = {
   // [column, row] of each stat; the value, stat point and arrow boxes per column ([x, w]).
   stats: { hp: [0, 0], atk: [0, 1], def: [0, 2], spa: [1, 0], spd: [1, 1], spe: [1, 2] },
   value: [[136, 44], [372, 44]], sp: [[206, 40], [436, 44]], arrow: [[88, 26], [324, 26]],
+  // The Pokémon's picture over the card's top left corner: [x, y, drawn size]. Measured on one iPad recording
+  // (2026-12-25): all six of a team matched there, scoring 9 to 21 and 13 or more ahead of the next Pokémon.
+  icon: [4, -18, 48],
   // A plain patch of each card's body, left of the item icon.
   body: [8, 100, 16, 16],
   // Straight parts of a card's border, from its origin: [x, y, length, 'v' or 'h', 1 when the card is right of or below
@@ -128,8 +135,24 @@ function arrowInk(f, box) {
   return { up: up / k, down: down / k };
 }
 
-// Reads one tab. Text is kept as read; the arrows are read from their colour here.
-export async function readTeamTab(rec, f, tab) {
+// The Pokémon each card's picture shows, null where the matcher is not sure.
+function cardIcons(library, f) {
+  const [ix, iy, size] = TEAM_SCREEN.icon;
+  return cards().map((o) => {
+    const [x, y, drawn] = toFrame(f, at(o, [ix, iy, size, size]));
+    const m = matchIcon(library, f, [x, y, drawn]);
+    return m.confident && !m.alike.length ? { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin } : null;
+  });
+}
+
+// Reads one tab. Text is kept as read; the arrows are read from their colour here. library: the icon library, when
+// the cards' pictures are to be matched too.
+export async function readTeamTab(rec, f, tab, { library = null } = {}) {
+  const read = await readTab(rec, f, tab);
+  if (library) cardIcons(library, f).forEach((icon, i) => { if (icon) read.mons[i].icon = icon; });
+  return read;
+}
+async function readTab(rec, f, tab) {
   const T = TEAM_SCREEN, jobs = [];
   cards().forEach((o, mon) => {
     if (tab === 'ability') for (const [key, b] of Object.entries(T.ability)) jobs.push({ mon, key, img: lineIn(f, at(o, b)) });

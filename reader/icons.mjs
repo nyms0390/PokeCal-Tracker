@@ -15,9 +15,32 @@ import { cacheDir } from './models.mjs';
 export const SOURCE = { repo: 'KevinToodlepoot/pokemon-champions-sprites', commit: 'fcec89878b963d58f6d0185df4a6847c09e55bde' };
 const RAW = `https://raw.githubusercontent.com/${SOURCE.repo}/${SOURCE.commit}/sprites`;
 
+// The sprite set names a few pictures otherwise than the catalog names the Pokémon. Its "maushold" is the family of
+// four, which the catalog calls Maushold-Four (the plain name is the family of three).
+const FILE = { Maushold: 'maushold-three', 'Maushold-Four': 'maushold', 'Gourgeist-Super': 'gourgeist-jumbo', 'Meowstic-M-Mega': 'meowstic-mega' };
 // "Mr. Rime" -> "mr-rime": lowercase, spaces and underscores to hyphens, punctuation dropped.
 // The catalog's "-F" forms (Basculegion-F, Indeedee-F, Meowstic-F), whose females look different, are "-female" there.
-export const spriteId = (name) => name.toLowerCase().replace(/[ _]/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-f$/, '-female');
+export const spriteId = (name) => FILE[name] ?? name.toLowerCase().replace(/[ _]/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-f$/, '-female');
+
+// Other pictures of one catalog Pokémon: looks that are the same in battle and so have no catalog name of their own
+// (a Florges of another colour, a female Pyroar). Without them such a Pokémon matches no sprite at all. Every sprite
+// of the set at SOURCE.commit is either a catalog name's or listed here (checked 2026-12-25: 424 sprites).
+const LOOKS = {
+  Alcremie: ['caramel-swirl', 'lemon-cream', 'matcha-cream', 'mint-cream', 'rainbow-swirl', 'ruby-cream', 'ruby-swirl', 'salted-cream'],
+  Florges: ['blue', 'orange', 'white', 'yellow'],
+  Furfrou: ['dandy', 'debutante', 'diamond', 'heart', 'kabuki', 'la-reine', 'matron', 'pharaoh', 'star'],
+  Pyroar: ['female'],
+  Vivillon: ['archipelago', 'continental', 'elegant', 'garden', 'high-plains', 'icy-snow', 'jungle', 'marine', 'modern', 'monsoon', 'ocean', 'polar', 'river', 'sandstorm', 'savanna', 'sun', 'tundra'],
+};
+// Every sprite file of these catalog names: [[sprite id, catalog name]], a name's own picture and its other looks.
+export function spritesOf(names) {
+  const out = new Map();
+  for (const n of names) {
+    out.set(spriteId(n), n);
+    for (const look of LOOKS[n] ?? []) out.set(`${spriteId(n)}-${look}`, n);
+  }
+  return [...out];
+}
 
 export function iconsDir() {
   return process.env.POKECAL_ICONS ?? join(cacheDir(), 'icons');
@@ -112,10 +135,11 @@ function samePicture(a, b) {
   return d / a.rgb.length < SAME;
 }
 
-// sprites: [{ species, shiny, width, height, data (RGBA) }]. Each entry lists under `alike` the other species
+// sprites: [{ species, shiny, width, height, data (RGBA), look? }]; look: which of a species' pictures this is, where it
+// has several. Each entry lists under `alike` the other species
 // whose sprite of the same colouring is the same picture: an icon can say no more than "one of these".
 export function buildLibrary(sprites) {
-  const library = sprites.map((s) => ({ species: s.species, shiny: Boolean(s.shiny), fine: shrink(s, FINE), coarse: shrink(s, COARSE), alike: [] }))
+  const library = sprites.map((s) => ({ species: s.species, look: s.look ?? s.species, shiny: Boolean(s.shiny), fine: shrink(s, FINE), coarse: shrink(s, COARSE), alike: [] }))
     .filter((e) => e.fine.idx.length >= 40);
   const bySize = new Map();
   for (const e of library) bySize.set(e.fine.idx.length, [...(bySize.get(e.fine.idx.length) ?? []), e]);
@@ -130,7 +154,7 @@ export function buildLibrary(sprites) {
 // The library from the downloaded sprites. names: catalog names to look for (default: every file in the folder).
 export function loadLibrary({ dir = iconsDir(), names } = {}) {
   if (!existsSync(dir)) throw new Error(`no icons in ${dir}: run "node reader/icons.mjs fetch" first`);
-  const want = names ? new Map(names.map((n) => [spriteId(n), n])) : null;
+  const want = names ? new Map(spritesOf(names)) : null;
   const sprites = [];
   for (const [sub, shiny] of [['', false], ['shiny', true]]) {
     const folder = join(dir, sub);
@@ -142,7 +166,7 @@ export function loadLibrary({ dir = iconsDir(), names } = {}) {
       try { picture = decodePNG(readFileSync(join(folder, file))); } catch (e) {
         throw new Error(`${join(folder, file)} is damaged (${e.message}): run "node reader/icons.mjs fetch" to download it again`);
       }
-      sprites.push({ species: want?.get(id) ?? id, shiny, ...picture });
+      sprites.push({ species: want?.get(id) ?? id, look: id, shiny, ...picture });
     }
   }
   if (!sprites.length) throw new Error(`no icons in ${dir}: run "node reader/icons.mjs fetch" first`);
@@ -200,7 +224,7 @@ export function matchIcon(library, f, [x, y, drawn]) {
   const top = ranked[0];
   const other = ranked.find((c) => c.e.species !== top.e.species && !top.e.alike.includes(c.e.species));
   const margin = other ? other.score - top.score : MAX_SCORE;
-  const twin = library.find((e) => e.species === top.e.species && e.shiny !== top.e.shiny);
+  const twin = library.find((e) => e.species === top.e.species && e.look === top.e.look && e.shiny !== top.e.shiny);
   const shiny = twin && fineScore(twin) - top.score >= SAME ? top.e.shiny : null;
   return { species: top.e.species, alike: top.e.alike, shiny, score: +top.score.toFixed(1), margin: +margin.toFixed(1),
     confident: top.score <= MAX_SCORE && margin >= MIN_MARGIN };
@@ -264,19 +288,19 @@ export function readIcons(library, layout, f, regions) {
 // Written when a download ran to its end: a folder without it (a first download that was cut off) is not a whole
 // library, and matching against part of one makes wrong matches look certain.
 const COMPLETE = '.complete';
-const NAMING = 2; // goes up when spriteId names a sprite differently, so that a folder from before is filled up
-const stamp = (names) => `${SOURCE.commit} ${new Set(names.map(spriteId)).size} ${NAMING}`;
+const NAMING = 3; // goes up when spriteId names a sprite differently, so that a folder from before is filled up
+const stamp = (names) => `${SOURCE.commit} ${spritesOf(names).length} ${NAMING}`;
 // names: the catalog names the folder should cover. A folder from another sprite commit or a smaller catalog is not whole.
 export function iconsComplete(names, dir = iconsDir()) {
   try { return readFileSync(join(dir, COMPLETE), 'utf8').trim() === stamp(names); } catch { return false; }
 }
 const readable = (path) => { try { decodePNG(readFileSync(path)); return true; } catch { return false; } };
 
-// Fetches the sprite of every catalog name that has one, normal and shiny. A name with no sprite is skipped, and
+// Fetches the sprite of every catalog name that has one, and its other looks, normal and shiny. A name with no sprite is skipped, and
 // a file already there is kept unless it no longer decodes.
 export async function fetchIcons(names, { dir = iconsDir(), log = (s) => process.stderr.write(`${s}\n`) } = {}) {
   mkdirSync(join(dir, 'shiny'), { recursive: true });
-  const ids = [...new Set(names.map(spriteId))];
+  const ids = spritesOf(names).map(([id]) => id);
   let got = 0, had = 0;
   const missing = [];
   const one = async (id) => {

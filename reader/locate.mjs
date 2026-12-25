@@ -234,11 +234,12 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
 
 // The team the picture shows where locate() found the game: a tab of your own team menu or a broadcast's team sheet, as
 // the reader writes them to ocr.jsonl. -> { teamScreen } | { sheet } | null
-export async function teamIn(rec, profiles, frame, found) {
+// library: () => the icon library or null, asked for only when a team menu is read (its cards' pictures name the forms).
+export async function teamIn(rec, profiles, frame, found, { library = () => null } = {}) {
   const P = found && profiles.find((p) => p.name === found.profile);
   if (found?.menu) {
     const area = teamArea(P, inBox(frame, found.box)), tab = teamTab(area);
-    return tab ? { teamScreen: await readTeamTab(rec, area, tab) } : null;
+    return tab ? { teamScreen: await readTeamTab(rec, area, tab, { library: P.icons ? await library() : null }) } : null;
   }
   if (found?.sheet) {
     const area = inBox(frame, found.box), side = sheetSide(area);
