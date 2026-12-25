@@ -94,10 +94,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .bar.unknown > div { width: 30%; animation: slide 1.4s linear infinite; }
 @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
 .logs-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
-.battles .logs-head { padding: 0 4px; }
 .battle-row { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.6fr) 130px auto; gap: 16px; align-items: center; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; font-size: var(--text-sm); }
-.battle-row .name { font-weight: 700; font-size: var(--text-md); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
-.battle-row .name .vs { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
+.battle-row .name, .job-head .name { font-weight: 700; font-size: var(--text-md); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.job-head .name { margin: 0; }
+.job-head .games { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 0; }
+:is(.battle-row, .job-head) .name .vs { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
 .battle-row .name button.link { align-self: auto; color: var(--muted); font-size: var(--text-xs); margin-left: 4px; }
 .battle-row .from { font-size: var(--text-xs); color: var(--muted); font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
 .battle-row .games { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -132,14 +133,19 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-head h2 { margin-right: 4px; }
 .side-label { font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .side-label.quiet { font-weight: 500; }
-.side-row { display: flex; gap: 12px; flex: none; }
+/* The active pair takes the room beside the bench, up to 340px a card, so a card holds its badges on fewer lines. */
+.side-row { display: flex; gap: 12px; flex: 1000 1 512px; max-width: 692px; min-width: 0; }
+.side-row.opp { justify-content: flex-end; }
 .side-block { display: flex; flex-direction: column; gap: 8px; }
 .side-heads { display: flex; justify-content: space-between; gap: 12px; }
+/* Their side's label stays at the right edge while their bench, and its label, is still empty. */
+.side-block.opp .side-heads > :last-child { margin-left: auto; }
 /* A side's two Pokémon and, in the room beside them, those it has off the field. */
-.side-line { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
-.bench { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; min-width: 0; }
+/* A bench with no room for one Pokémon beside the pair goes on a line of its own; it is never squeezed. */
+.side-line { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.bench { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; flex: 1 1 150px; min-width: 150px; }
 .side-block:not(.opp) .bench { justify-content: flex-end; }
-.bench-mon { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 8px; align-items: center; width: 150px; padding: 6px 10px 6px 6px; border-radius: 10px; background: var(--surface-soft); }
+.bench-mon { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 8px; align-items: center; width: 150px; flex: none; padding: 6px 10px 6px 6px; border-radius: 10px; background: var(--surface-soft); }
 .bench-mon .sprite { grid-row: 1 / 3; }
 .bench-mon .sprite, .bench-mon .sprite img { width: 36px; height: 36px; background: none; }
 .bench-name { font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
@@ -149,7 +155,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .bench-mon.fainted .sprite { filter: grayscale(1); }
 /* The room above and below is for the move's arrow and name. */
 .divider { height: 1px; background: var(--line); margin: 34px 0 18px; }
-.mon { width: 250px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; }
+.mon { flex: 1 1 250px; min-width: 0; max-width: 340px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; }
 /* The cards of a side are equally high; the bar keeps to the bottom, so a second line of tags on one does not move it. */
 .mon-top { margin-bottom: auto; }
 .mon.empty { border-style: dashed; color: var(--muted); font-size: var(--text-sm); min-height: 118px; align-items: center; justify-content: center; }
@@ -181,6 +187,28 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
+/* A saved battle beside its steps fills the window, up to a limit, and no more: one height for every step and every
+   game. The limit is what the tallest step of the saved test battles was measured to need, in English and Chinese, in a
+   window that wide: 800px from 1133px wide (the bench fits beside the cards), 920px from 940 to 1132px (the bench has a
+   line of its own), 1000px from 901 to 939px (the cards are narrow and their badges wrap). The steps scroll in their
+   column; a field that needs more than the view has scrolls in its own. Stacked (narrow) the field keeps the height of
+   the game's tallest step instead (replay.js keepHeight). The room left over goes between the sides. */
+@media (min-width: 901px) {
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 800px); min-height: 640px; box-sizing: border-box; }
+  .app:has([data-replay]:not([hidden]):not(.live)) main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [data-replay]:not(.live) { flex: 1; min-height: 0; }
+  [data-replay]:not(.live) .replay-main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  [data-replay]:not(.live) .stage { min-height: 0; }
+  [data-replay]:not(.live) .stage-body { min-height: 0; overflow-y: auto; }
+}
+@media (min-width: 940px) and (max-width: 1132px) {
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 920px); }
+}
+@media (min-width: 901px) and (max-width: 939px) {
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 1000px); }
+}
+[data-replay]:not(.live) .field-view { flex: 1; justify-content: space-between; }
+.event-raw { min-height: 1lh; }
 /* As high as the field beside it, whatever the list holds: the list scrolls under its tabs, the page does not grow. */
 .steps { display: flex; flex-direction: column; gap: 2px; contain: size; }
 /* The padding leaves room for the focus ring, which the scrolling edge would cut. The last rows fade where the list
@@ -207,8 +235,12 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .play path { display: none; }
 .play[data-shows="play"] .i-play, .play[data-shows="pause"] .i-pause, .play[data-shows="replay"] .i-replay { display: inline; }
 /* A turn is as wide as it has steps, and each step is a tick. */
-.turns { flex: 1; min-width: 240px; display: flex; gap: 8px; }
-.turn-tick { flex: 1 1 0; min-width: 34px; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.turns { flex: 1 1 240px; min-width: 0; display: flex; gap: 8px; }
+.turn-tick { flex: 1 1 0; min-width: 0; white-space: nowrap; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+/* A turn's label that has no room is left out, never cut (replay.js fitTurnLabels); the turn shown keeps its own. */
+.turn-tick > span:last-child { overflow: hidden; }
+.turn-tick.tight > span:last-child { visibility: hidden; }
+.turn-tick.tight[aria-current="true"] > span:last-child { visibility: visible; overflow: visible; position: relative; z-index: 1; }
 .ticks { display: flex; gap: 2px; align-items: center; height: 12px; }
 .ticks i { flex: 1; min-width: 1px; height: 8px; border-radius: 2px; background: var(--line); }
 .ticks i.done { background: var(--accent); opacity: 0.55; }
@@ -221,14 +253,17 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   .or { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .link-part, .opts { grid-template-columns: 1fr 1fr; }
   .link-part .supporting { grid-column: 1 / -1; padding: 0; }
-  .replay-main { grid-template-columns: 1fr; }
+  .replay-main { grid-template-columns: minmax(0, 1fr); } /* never wider than the window, whatever stands in it */
   /* Under the field: no height to follow, so a limit of its own. A correction's form is shown whole. */
   .steps { contain: none; }
   .steps:not(:has(.editor)) { max-height: 320px; }
   .battle-row { grid-template-columns: 1fr; gap: 8px; }
   .battle-row .actions { justify-content: flex-start; }
-  .mon { width: 100%; }
+  .side-row { flex: none; max-width: none; }
+  .mon { flex: none; width: 100%; max-width: none; }
   .side-row, .side-line { flex-direction: column; }
+  .side-line { align-items: stretch; flex-wrap: nowrap; } /* cards and bench as wide as the stage */
+  .bench { flex: none; }
   .side-block.opp .side-line { flex-direction: column-reverse; }
   .side-heads .quiet { display: none; }
   .side-block:not(.opp) .bench { justify-content: flex-start; }
@@ -240,7 +275,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 /* Layout helpers, so no page carries inline styles. */
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .stack.tight { gap: 12px; }
-.picker-list { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 12px; }
+.battles-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.battles-head h2 { font-size: 1.6rem; margin: 0; }
+.none-yet { text-align: center; padding: 48px 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.none-yet[hidden] { display: none; }
+.none-yet p { margin: 0; color: var(--muted); }
+.to-list { font-weight: 600; font-size: var(--text-sm); color: var(--accent-dark); text-decoration: none; white-space: nowrap; padding-right: 14px; border-right: 1px solid var(--line); }
+.to-list::before { content: "‹ "; }
+.to-list:hover { text-decoration: underline; }
+/* The same way back where no field shows (a battle with nothing to replay, a failed read): never while the list itself is up. */
+.to-list.alone { display: none; border: 0; padding: 0; }
+[data-replay][hidden] + .to-list.alone { display: inline-block; }
+[data-picker]:not([hidden]) ~ .to-list.alone { display: none; }
 button.play { min-width: 76px; }
 button.speed { min-width: 52px; }
 
@@ -294,9 +340,12 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .stop-icon { width: 12px; height: 12px; margin-right: 8px; fill: var(--danger); }
 .live .stage-body { gap: 10px; }
 .live .stage-head { min-height: 44px; }
-/* The video and the field take the same room, so nothing below them moves when one replaces the other. */
-.live-picture, .live .field-view { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
-.live .field-view { min-height: min-content; justify-content: space-between; }
+/* The video and the field take the same room where the field fits the picture's shape (about 1134px and wider), so nothing below them moves when one replaces the other; narrower, the field is higher. */
+.live-picture { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
+/* The field drawn for a capture is at least as high as the picture's shape, and higher where its cards and bench need
+   it (as a fixed shape it let them run over the message line below). 100cqw is the width of the stage's body. */
+.live .stage-body { container-type: inline-size; }
+.live .field-view { width: 100%; flex: none; min-height: calc(100cqw * 9 / 16); justify-content: space-between; }
 .live .field-view .divider { margin: 36px 0 18px; } /* the least room for a move's name */
 .live-picture { display: flex; align-items: center; justify-content: center; background: #e7ece9; border-radius: var(--radius-control); overflow: hidden; }
 .live-picture { container-type: size; }
@@ -313,7 +362,7 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .message-actions button { min-height: 38px; }
 .live .stage-foot .stage-head { min-height: 24px; }
 .turn-head { font-size: var(--text-xs); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 8px; }
-@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live-picture, .live .field-view { min-height: 0; } .live .field-view { aspect-ratio: auto; } }
+@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live-picture, .live .field-view { min-height: 0; } }
 
 /* Their sets (Battle, beside the field). The stat point strip is PokéCal's build sheet. */
 .panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }

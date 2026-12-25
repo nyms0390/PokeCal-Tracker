@@ -1,30 +1,14 @@
 // Import page: a video, a link, a saved file or a live capture in, a battle out. Talks to ui/server.mjs.
 import { translatePage } from './language.js';
-import { getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
+import { listOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 import { $, el, say, api, clock } from './shared.js';
 import { battlePage } from './battle.js';
 import * as share from './share.js';
 import { areaEditor, guessArea } from './game-area.js';
 import { screenPicker } from './screen-picker.js';
 import { nearestRatio, screenText } from './screens.mjs';
-import { fileKind, sidesOf, sourceOf } from './import-model.mjs';
-
-// In the page's language, and in the browser's own form of it (en-GB: 24 Dec).
-const dateLocale = () => navigator.languages.find((l) => l.startsWith(getLocale())) ?? getLocale();
-const when = (iso) => new Date(iso).toLocaleString(dateLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const span = (s) => (s.from != null || s.to != null ? ` ${clock(s.from ?? 0)}–${s.to != null ? clock(s.to) : t('end')}` : '');
-// Where a battle came from, under its name. A YouTube video goes by its own title, which is the log's.
-const sourceText = ({ source: s, title }) => (s?.kind === 'ocr' ? t('OCR file {name}', { name: s.name }) : s?.kind === 'live' ? t('Live capture, {name}', { name: told(s.name) }) : s?.kind === 'youtube' ? `YouTube · ${title}${span(s)}` : s?.name ?? '');
-
-function gamePills(games) {
-  return games.map((g, i) => {
-    const result = g.draw ? 'draw' : g.winner === 'you' ? 'won' : g.winner === 'opp' ? 'lost' : g.forfeit ? 'forfeit' : g.ended ? 'ended' : 'no result';
-    // One game needs no number.
-    return el('span', { className: `pill${g.winner === 'you' ? ' good' : ''}`, textContent: [games.length > 1 ? t('G{n}', { n: i + 1 }) : null, tn(g.turns, '{n} turn', '{n} turns'), `${g.partial ? t('partial, ') : ''}${t(result)}`].filter(Boolean).join(' · ') });
-  });
-}
-
-const replayLink = (s, textContent, className = 'button') => el('a', { className, href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent });
+import { fileKind, sourceOf } from './import-model.mjs';
+import { battleName, gamePills, replayLink, span } from './battles.js';
 
 // A live capture has no length, so its card says how long it has run and what it has found instead of a bar.
 function liveCard(s) {
@@ -56,7 +40,7 @@ function jobCard(s) {
   bar.setAttribute('aria-label', t(downloading ? 'Downloading {title}' : 'Reading {title}', { title: s.title }));
   if (known) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
   const cancel = el('button', { type: 'button', textContent: t('Cancel') });
-  cancel.addEventListener('click', () => removeLog(s, false));
+  cancel.addEventListener('click', () => removeLog(s));
   return el('section', { className: 'card' },
     el('div', { className: 'job-head' },
       el('div', {}, el('h3', { textContent: s.source?.kind === 'youtube' ? `YouTube · ${s.title}` : s.source?.name ?? s.title }), el('p', { className: 'supporting', textContent: waiting ?? (known ? t('{done} of {all} read', { done: clock(s.read), all: clock(s.duration) }) : t('{done} read', { done: clock(s.read) })) })),
@@ -64,63 +48,17 @@ function jobCard(s) {
     bar);
 }
 
-// What a battle is called: the name a person gave it; else who played, each side by its player's name or the two
-// Pokémon it led with; else the import's own title.
-function battleName(s) {
-  const sides = s.name ? null : sidesOf(s.games ?? []);
-  if (!sides) return [el('span', { textContent: s.name ?? s.title })];
-  const side = (x) => (x.player ?? (x.players ? tn(x.players, '{n} player', '{n} players') : x.leads.length ? x.leads.map((n) => nameOf('pokemon', n)).join(' + ') : t('Unknown player')));
-  return [el('span', { textContent: side(sides.you) }), el('span', { className: 'vs', textContent: t('vs') }), el('span', { textContent: side(sides.opp) })];
-}
-
-// The battle whose name is being typed: { id, value }. Its row shows the form in place of the name, also when the
-// list is drawn again (a job ended, another row was deleted, the language changed); what was typed stays.
-let renaming = null;
-function nameForm(s) {
-  const input = el('input', { type: 'text', value: renaming.value, maxLength: 120, autocomplete: 'off' });
-  input.setAttribute('aria-label', t('Name of this battle'));
-  input.placeholder = t('Empty: named by who played');
-  input.addEventListener('input', () => { renaming.value = input.value; });
-  const form = el('form', { className: 'name-form' }, input, el('button', { type: 'submit', textContent: t('Save') }), el('button', { type: 'button', className: 'link', textContent: t('Cancel') }));
-  const close = () => { renaming = null; refresh(); };
-  form.lastChild.addEventListener('click', close);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try { await api(`/api/logs/${encodeURIComponent(s.id)}/name`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: input.value }) }); say(''); } catch (err) { say(err); }
-    close();
-  });
-  return form;
-}
-
-function logRow(s) {
-  const failed = s.state === 'failed';
-  const remove = el('button', { type: 'button', className: 'quiet', textContent: t('Delete') });
-  const called = s.name ?? battleName(s).map((x) => x.textContent).join(' ');
-  remove.setAttribute('aria-label', t('Delete {title}', { title: called }));
-  remove.addEventListener('click', () => removeLog(s, called));
-  const rename = el('button', { type: 'button', className: 'link', textContent: t('Rename') });
-  rename.setAttribute('aria-label', t('Rename {title}', { title: called }));
-  rename.addEventListener('click', () => { renaming = { id: s.id, value: s.name ?? '' }; showLogs(); $('.name-form input')?.focus(); });
-  const name = renaming?.id === s.id ? nameForm(s) : el('div', { className: 'name' }, ...battleName(s), rename);
-  return el('div', { className: 'battle-row' },
-    el('div', {}, name, el('div', { className: 'from', textContent: sourceText(s) })),
-    failed ? el('span', { className: 'status-line', textContent: told(s.message ?? 'Reading failed.') }) : s.games?.length ? el('span', { className: 'games' }, ...gamePills(s.games), s.message ? el('span', { className: 'status-line', textContent: t('Ended early: {why}', { why: told(s.message) }) }) : null) : el('span', { className: 'muted', textContent: told(s.message ?? s.hint ?? 'No battle found') }),
-    el('span', { className: 'when', textContent: s.created ? when(s.created) : '' }),
-    el('span', { className: 'actions' }, failed || !s.games?.length ? null : replayLink(s, t('Open')), remove));
-}
-
 const SHOW_JOB_AFTER_MS = 300; // an import answers only when it is done; show its job card meanwhile
 let timer, left = false; // left: this document has become the Battle page
-let rest = []; // the logs in the list
-// Draws the list. A name being typed keeps the focus and the caret it had.
-function showLogs() {
-  const was = $('.name-form input'), held = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
-  if (renaming && !rest.some((s) => s.id === renaming.id)) renaming = null;
-  $('[data-count]').textContent = rest.length ? String(rest.length) : '';
-  $('[data-logs]').replaceChildren(...(rest.length ? rest.map(logRow) : [el('p', { className: 'empty-state', textContent: t('No battles yet.') })]));
-  const now = $('.name-form input');
-  if (held && now) { now.focus(); now.setSelectionRange(...held); }
+const watched = new Set(); // what was seen being read or captured on this visit: shown here once more when it ends
+// What was added while this page was open: its name, what was found, and the way to it. The list is on Battle.
+function addedCard(s) {
+  const failed = s.state === 'failed';
+  return el('section', { className: 'card' },
+    el('div', { className: 'job-head' },
+      el('div', {}, el('h3', { className: 'name' }, ...battleName(s)), failed ? el('p', { className: 'status-line', textContent: told(s.message ?? 'Reading failed.') })
+        : s.games?.length ? el('p', { className: 'games' }, ...gamePills(s.games)) : el('p', { className: 'supporting', textContent: told(s.message ?? s.hint ?? 'No battle found') })),
+      el('div', { className: 'actions' }, failed || !s.games?.length ? el('a', { className: 'button', href: './replay.html?list', textContent: t('Battles') }) : replayLink(s, t('Open'), 'button primary'))));
 }
 async function refresh() {
   clearTimeout(timer);
@@ -129,15 +67,12 @@ async function refresh() {
   if (left) return;
   const busy = (s) => ['running', 'copying', 'downloading', 'parsing', 'live'].includes(s.state);
   const running = logs.filter(busy);
-  rest = logs.filter((s) => !busy(s));
-  $('[data-jobs]').replaceChildren(...running.map(jobCard));
-  showLogs();
+  for (const s of running) watched.add(s.id);
+  $('[data-jobs]').replaceChildren(...running.map(jobCard), ...logs.filter((s) => !busy(s) && watched.has(s.id)).map(addedCard));
   if (running.length) timer = setTimeout(refresh, 1000);
 }
 
-// `called`: the battle's name, to ask first; nothing to remove without asking.
-async function removeLog(s, called) {
-  if (called && !confirm(t('Delete "{title}" and its turn log?', { title: called }))) return;
+async function removeLog(s) {
   try { await api(`/api/logs/${encodeURIComponent(s.id)}`, { method: 'DELETE' }); say(''); } catch (e) { say(e); }
   refresh();
 }
@@ -247,7 +182,7 @@ let corrected = false, box = null, chosen = false, like = null; // chosen: the g
 const showIntro = () => { $('[data-heading]').textContent = t($('[data-setup]').hidden ? 'Add a battle' : 'Live capture'); };
 function showSetup(on) {
   $('[data-setup]').hidden = !on;
-  for (const s of ['[data-sources]', '[data-jobs]', '[data-logs-card]']) $(s).hidden = on;
+  for (const s of ['[data-sources]', '[data-jobs]']) $(s).hidden = on;
   showIntro();
 }
 const shape = () => { const { width, height } = share.source(); return width / height; };
@@ -361,12 +296,22 @@ async function importVideoFile(file) {
   refresh();
 }
 
-// One place takes every file: a saved log or OCR file by its ending, a video otherwise.
-const takeFile = (file) => (fileKind(file.name) === 'log' ? importFile(file) : importVideoFile(file));
+// One place takes every file. What it is, is read from its first characters, its type and its name (fileKind).
+async function takeFile(file) {
+  let head = '';
+  try { head = await file.slice(0, 64).text(); } catch { /* unreadable: told by type and name */ }
+  const kind = fileKind({ name: file.name, type: file.type, head });
+  if (kind === 'log') importFile(file);
+  else if (kind === 'video') importVideoFile(file);
+  else say('{file}: neither a video nor a saved turn log or OCR file.', { file: file.name });
+}
 const zone = $('[data-drop]');
-zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+// Only files are taken here: a link or text dragged onto the line is the browser's to put in it.
+const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+zone.addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); zone.classList.add('over'); });
 zone.addEventListener('dragleave', () => zone.classList.remove('over'));
 zone.addEventListener('drop', (e) => {
+  if (!files(e)) return;
   e.preventDefault();
   zone.classList.remove('over');
   const file = e.dataTransfer?.files?.[0];

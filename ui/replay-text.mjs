@@ -55,7 +55,8 @@ export function hpChange(e) {
   if (e.to == null) return { change: t('HP not read'), left: null, loss: false };
   if (e.from == null) return { change: t('to {hp}', { hp: `${e.to}${unit}` }), left: null, loss: e.to === 0 };
   const d = e.to - e.from;
-  if (!d) return { change: t('no damage'), left: null, loss: false };
+  // Only a move that left HP as it was did "no damage"; Leftovers at full HP changed nothing.
+  if (!d) return { change: t(e.cause && e.cause !== 'move' ? 'no change' : 'no damage'), left: null, loss: false };
   return { change: `${d < 0 ? '−' : '+'}${Math.abs(d)}${unit}`, left: e.to > 0 ? t('{hp} left', { hp: `${e.to}${unit}` }) : null, loss: d < 0 };
 }
 const EFFECT = { super: 'super effective', resisted: 'resisted', immune: 'no effect' };
@@ -110,7 +111,8 @@ export function eventLine(step) {
   if (e.type !== 'hp') return { what: [row.who, row.text].filter(Boolean).join(getLocale() === 'en' ? ' ' : ''), result: null, loss: false };
   const { loss } = hpChange(e);
   const [side, slot] = (focus.actor ?? '').split('.');
-  const actor = focus.move ? state.active[side]?.[slot] : null;
+  // No hit is told where the parser only worked out that a move should have reached this Pokémon and no HP was read.
+  const actor = focus.move && !(e.src === 'inferred' && e.to == null) ? state.active[side]?.[slot] : null;
   if (!actor) return { what: row.who, result: row.text, loss };
   return { what: t('{who}’s {move} hit {target}', { who: mon(actor.species), move: nameOf('move', focus.move), target: row.who }), result: row.text, loss };
 }

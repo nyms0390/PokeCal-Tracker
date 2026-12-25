@@ -21,11 +21,16 @@
     <h1 class="visually-hidden" data-title>Battle</h1>
     <p class="status-line" role="status" data-status hidden></p>
     <button type="button" class="link" data-revert="empty" hidden data-t>Undo all corrections</button>
-    <section class="card empty-state" data-picker hidden></section>
+    <section class="battles" aria-labelledby="battles-title" data-picker hidden>
+      <div class="battles-head"><h2 id="battles-title" data-t>Battles</h2><a class="button" href="./" data-add data-t>Add a battle</a></div>
+      <div data-logs></div>
+      <div class="card none-yet" data-none hidden><p data-t>No battles yet.</p><a class="button primary" href="./" data-t>Add a battle</a></div>
+    </section>
     <div class="stack" data-replay hidden>
       <div class="replay-main">
         <section class="card stage" aria-label="Field" data-t-attr="aria-label" data-stage>
           <div class="summary" data-summary hidden>
+            <a class="to-list" href="./replay.html?list" data-t>Battles</a>
             <div class="segmented" data-games role="group" aria-label="Game" data-t-attr="aria-label" hidden></div>
             <strong data-result></strong>
             <span class="minis" data-seen="you"></span><span data-versus data-t>against</span><span class="minis" data-seen="opp"></span>
@@ -87,6 +92,7 @@
         </section>
       </div>
     </div>
+    <a class="to-list alone" href="./replay.html?list" data-t>Battles</a>
   </main>
 </div>
 <datalist id="pokemon-names"></datalist>
