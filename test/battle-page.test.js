@@ -4,7 +4,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildReplay, gameSummary, splitGames } from '../ui/replay-model.mjs';
-import { eventLine, hpChange, stepRows } from '../ui/replay-text.mjs';
+import { eventLine, hpChange, stepRows, turnGroups, turnIsOpen, turnToggled, turnsAfterMove } from '../ui/replay-text.mjs';
 import { setLocale } from '../ui/i18n.mjs';
 
 const log = (name) => readFileSync(new URL(`../fixtures/${name}/turn-log.jsonl`, import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -114,4 +114,31 @@ test('HP that stayed the same is "no damage" only after a move', () => {
   assert.equal(hpChange({ from: 100, to: 100, unit: 'pct', cause: 'move' }).change, 'no damage');
   assert.equal(hpChange({ from: 150, to: 150, unit: 'hp', cause: 'item', item: 'Leftovers' }).change, 'no change');
   assert.equal(hpChange({ from: 150, to: 150, unit: 'hp', cause: 'status', status: 'brn' }).change, 'no change');
+});
+
+test('the step list is told by turn, and a turn says who fainted in it', () => {
+  const steps = live1().steps, groups = turnGroups(stepRows(steps));
+  // Before turn 1 and the six turns, each with its heading (what stands before the first choose screen has none).
+  assert.deepEqual(groups.map((g) => [g.turnIndex, g.head?.text ?? null]), [[0, null], [1, 'Turn 1'], [2, 'Turn 2'], [3, 'Turn 3'], [4, 'Turn 4'], [5, 'Turn 5'], [6, 'Turn 6']]);
+  // Every step is in one group, in the order of the game.
+  assert.deepEqual(groups.flatMap((g) => [g.head, ...g.rows].filter(Boolean).map((r) => r.step.index)), steps.map((s) => s.index));
+  assert.deepEqual(groups.map((g) => g.fainted.map((f) => `${f.side} ${f.who}`)), [[], ['you Squawkabilly', 'opp Delphox'], ['opp Kingambit'], ['you Armarouge', 'you Indeedee-F'], ['opp Sneasler'], [], ['opp Garchomp']]);
+});
+
+test('only the turn shown is open, until a person opens or folds one', () => {
+  let chosen = new Map();
+  assert.deepEqual([0, 1, 2, 3].map((i) => turnIsOpen(chosen, i, 2)), [false, false, true, false]);
+  // A folded turn is opened and stays open beside the turn shown.
+  chosen = turnToggled(chosen, 1, 2);
+  assert.deepEqual([0, 1, 2, 3].map((i) => turnIsOpen(chosen, i, 2)), [false, true, true, false]);
+  // The turn shown can be folded, and opened again.
+  chosen = turnToggled(chosen, 2, 2);
+  assert.equal(turnIsOpen(chosen, 2, 2), false);
+  assert.equal(turnIsOpen(turnToggled(chosen, 2, 2), 2, 2), true);
+  // Coming to another turn opens it and folds the one left, whatever was chosen for those two; turn 1 stays as chosen.
+  chosen = turnsAfterMove(turnToggled(chosen, 3, 2), 2, 3);
+  assert.deepEqual([0, 1, 2, 3].map((i) => turnIsOpen(chosen, i, 3)), [false, true, false, true]);
+  // A step within the same turn changes nothing.
+  const folded = turnToggled(new Map(), 3, 3);
+  assert.equal(turnIsOpen(turnsAfterMove(folded, 3, 3), 3, 3), false);
 });
