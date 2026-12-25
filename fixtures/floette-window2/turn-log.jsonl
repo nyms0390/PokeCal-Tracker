@@ -40,7 +40,7 @@
 {"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
 {"type":"reveal","t":469,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
 {"t":469.25,"src":"ocr","raw":"The opposing Floette's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Floette","stages":{"atk":-1}}
-{"type":"reveal","t":473.5,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}
+{"type":"reveal","t":473,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}
 {"type":"turn","n":1,"t":475.25,"src":"ocr","conf":"likely","raw":" | you.left: Floette 100% | you.left: Floette 100 % | you.right: Incineroar 100% | you.right: Incineroar 100 % | opp.left: Whimsicott 100% | opp.right: Floette 100%","field":{},"active":{"you":{"left":{"species":"Floette","hp":{"pct":100}},"right":{"species":"Incineroar","hp":{"pct":100}}},"opp":{"left":{"species":"Whimsicott","hp":{"pct":100}},"right":{"species":"Floette","hp":{"pct":100}}}}}
 {"t":490.75,"src":"ocr","raw":"Liam sent out Glimmora the Great Friend!","type":"switch","conf":"sure","side":"opp","slot":"right","out":"Floette","in":"Glimmora"}
 {"t":494.5,"src":"ocr","raw":"Flotte's Floettite is reacting to 7**'s m Ring!","type":"reveal","conf":"likely","side":"you","species":"Floette","item":"Floettite"}

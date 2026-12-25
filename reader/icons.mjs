@@ -218,6 +218,14 @@ export const LAYOUTS = {
     previewOwn: [331, 97], previewOpp: [1079, 97], previewStep: 84,
     ref: 720, refW: 1280,
   },
+  // The iPad's own screen, measured on one recording (2026-12-22). The own team stands left of its place here once
+  // the four are chosen, and the opposing one too: this is the screen while choosing.
+  ipad: {
+    size: 132 / 1640,
+    plates: { opp_left: [1387, 42], opp_right: [1877, 42], you_left: [15, 1435], you_right: [505, 1435] },
+    previewOwn: [611, 324], previewOpp: [1990, 324], previewStep: 155.4,
+    ref: 1640, refW: 2360,
+  },
 };
 
 // A layout's boxes for a frame of this size: { opp_left: [x, y, drawn], …, preview_own_1…6, preview_opp_1…6 }.

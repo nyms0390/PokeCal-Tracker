@@ -14,9 +14,10 @@
   "msgEmpty": 100,
   "field": [390, 43, 640, 60],
   "choose": { "label": { "box": [1930, 405, 220, 110], "text": "COMMAND", "minInk": 0 }, "kind": "gradient", "box": [1687, 891, 632, 600], "signature": "../choose-signature.json" },
-  "banners": [{ "name": "ability", "box": [59, 614, 420, 120] }],
+  "banners": [{ "name": "ability", "box": [59, 614, 500, 120] }, { "name": "ability_opp", "box": [1800, 610, 372, 120] }],
   "bannerEmpty": 300,
-  "preview": { "name": [215, 245, 395, 60], "own": [106, 319, 637, 914] },
+  "preview": { "name": [215, 245, 395, 60], "own": [106, 319, 637, 914], "rows": { "box": [170, 336, 340, 48], "item": 56, "step": 155.4 }, "done": "^選.完畢$" },
+  "icons": "ipad",
   "plates": {
     "opp_left": [1377, 33, 490, 153], "opp_right": [1867, 33, 490, 153],
     "you_left": [9, 1426, 490, 153], "you_right": [493, 1426, 490, 153],

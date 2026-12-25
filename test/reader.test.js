@@ -53,15 +53,15 @@ test('the gates read nothing on blank frames and never count a choose screen', (
   }
 });
 
-test('a message on screen is read once, after it appears', () => {
+test('a message on screen is read until its reads agree, then left alone', () => {
   const P = loadProfile(`${profiles}broadcast-en.json`);
   const s = new Sampler(P);
   const blank = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
   const [x, y, w, h] = P.msgText;
   const msg = frameWithLines(P.refW, P.refH, [[x + 10, y + 10, w - 200, 26]]);
   msg.data.forEach((v, i) => { if (v === 30) msg.data[i] = 20; });
-  const reads = [blank, msg, msg, msg, msg].map((f, i) => s.next(f, i / 4).jobs.map((j) => j[0]));
-  assert.equal(reads.flat().filter((r) => r === 'msg').length, 1);
+  const reads = [blank, msg, msg, msg, msg, msg, msg, msg].map((f, i) => { const jobs = s.next(f, i / 4).jobs.filter((j) => j[0] === 'msg'); for (const j of jobs) s.read(j, ['Floette used Protect!']); return jobs.length; });
+  assert.deepEqual(reads, [0, 1, 1, 1, 0, 0, 0, 0]);
 });
 
 test('a 16:9 picture is still read as a broadcast unless the player view is asked for', () => {

@@ -1,6 +1,6 @@
 {
   "name": "player-zh",
-  "about": "Pokémon Champions on Switch as the player sees it, zh-TW UI, 16:9 (1280×720 capture or a commentary video of one). Plates, COMMAND label, team select and icon places were measured on ten stills of one 720p video; the message boxes are the iPad boxes scaled to this screen, not measured on a frame, and read battle text on the two real videos the reviewer tried (M-20261221-03). A video overlay at the bottom (burnt-in subtitles) covers the own plates and the message area.",
+  "about": "Pokémon Champions on Switch as the player sees it, zh-TW UI, 16:9 (1280×720 capture or a commentary video of one). Plates, COMMAND label, team select and icon places were measured on ten stills of one 720p video; the message boxes are the iPad boxes scaled to this screen, not measured on a frame, and read battle text on the two real videos the reviewer tried (M-20261221-03). The pop-up boxes (banners) were measured on a 1080p player-view video of three matches; their texts have fewer strokes than the iPad's, hence bannerEmpty 100. A video overlay at the bottom (burnt-in subtitles) covers the own plates and the message area.",
   "aspect": 1.778,
   "device": "Switch",
   "view": "gameplay",
@@ -14,7 +14,8 @@
   "msgEmpty": 60,
   "field": null,
   "choose": { "kind": "strokes", "box": [1056, 202, 100, 30], "label": { "box": [1044, 190, 124, 54], "text": "COMMAND" }, "signature": "player-zh.choose.json", "labelRegex": "COMMAND" },
-  "banners": [],
+  "banners": [{ "name": "ability", "box": [100, 256, 260, 70] }, { "name": "ability_opp", "box": [930, 256, 250, 70] }],
+  "bannerEmpty": 100,
   "preview": { "name": [120, 62, 210, 30], "own": [60, 98, 280, 510], "rows": { "box": [92, 113, 200, 27], "item": 30, "step": 84 }, "done": "^選.完畢$" },
   "plates": {
     "opp_left": [790, 30, 162, 34], "opp_right": [1040, 30, 162, 34],

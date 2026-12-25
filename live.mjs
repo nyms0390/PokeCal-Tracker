@@ -14,12 +14,15 @@
 //        --quiet (or POKECAL_QUIET=1): no sound at the end, for replays and tests
 //        --stop-on-stdin-end: stop when standard input ends. The app stops a run this way: it works on Windows, which
 //        has no polite signal, and an app that crashed ends the input too, so no capture is left running.
+//        --no-picture: don't keep the run's picture. By default the samples the reader looked at are kept as
+//        <outdir>/picture.mp4, and only the newest KEEP_PICTURES runs of the folder keep theirs (reader/keep.mjs)
 //        --matches N: stop 3 s after the Nth match ends (default 1); --matches 0 runs until Ctrl-C
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { PICTURE, prunePictures } from './reader/keep.mjs';
 
 const argv = process.argv.slice(2);
 const replay = argv[0] === '--replay';
@@ -28,7 +31,9 @@ const quiet = argv.includes('--quiet') || !!process.env.POKECAL_QUIET;
 const mi = argv.indexOf('--matches');
 const matchLimit = mi >= 0 ? Number(argv[mi + 1]) : 1;
 const stopOnStdinEnd = argv.includes('--stop-on-stdin-end');
-const [bin, out, ...rest] = (replay ? argv.slice(1) : argv).filter((a, i, all) => a !== '--quiet' && a !== '--stop-on-stdin-end' && a !== '--matches' && all[i - 1] !== '--matches');
+const noPicture = argv.includes('--no-picture') || !!process.env.POKECAL_NO_PICTURE;
+const KEEP_PICTURES = 3;
+const [bin, out, ...rest] = (replay ? argv.slice(1) : argv).filter((a, i, all) => a !== '--quiet' && a !== '--stop-on-stdin-end' && a !== '--no-picture' && a !== '--matches' && all[i - 1] !== '--matches');
 const here = fileURLToPath(new URL('.', import.meta.url));
 // Replay feeder: prints the saved lines at t / speed s, then keeps running like a capture until stopped (gives up 30 s on).
 const FEED = `const [p, k] = process.argv.slice(1), rows = require('fs').readFileSync(p, 'utf8').trim().split('\\n');
@@ -43,13 +48,14 @@ const teamsPath = `${out}/teams-seen.jsonl`; // teams the app saw while no reade
 const window = replay ? 'replay' : rest.includes('--window') ? rest[rest.indexOf('--window') + 1] : rest.includes('--device') ? rest[rest.indexOf('--device') + 1] : rest.includes('--screen') ? 'screen' : rest.includes('--display') ? 'display' : 'window';
 
 mkdirSync(out, { recursive: true });
+if (bin === 'track' && !replay && !noPicture) prunePictures(out, KEEP_PICTURES - 1); // this run's makes KEEP_PICTURES
 const ocr = createWriteStream(ocrPath);
 const tracked = !replay && bin === 'track';
 const child = replay
   ? spawn(process.execPath, ['-e', FEED, bin, String(speed)], { stdio: ['ignore', 'pipe', 'inherit'] })
   : bin === 'track' || bin.endsWith('.mjs')
     // The portable reader (track.mjs: ffmpeg capture device or screen + the open OCR model).
-    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest, ...(tracked ? ['--stop-on-stdin-end'] : [])], { stdio: [tracked ? 'pipe' : 'ignore', 'pipe', 'inherit'] })
+    ? spawn(process.execPath, [bin === 'track' ? `${here}track.mjs` : bin, '--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...(tracked && !noPicture ? ['--keep-picture', `${out}/${PICTURE}`] : []), ...rest, ...(tracked ? ['--stop-on-stdin-end'] : [])], { stdio: [tracked ? 'pipe' : 'ignore', 'pipe', 'inherit'] })
     : spawn(bin, ['--live', '--profiles', `${here}profiles`, '--content-png', `${out}/content.png`, ...rest], { stdio: ['ignore', 'pipe', 'inherit'] });
 // Only whole lines reach ocr.jsonl: parse.mjs reads the file while it grows, and a reader that was killed can end mid-line.
 const utf8 = new StringDecoder('utf8');

@@ -1,7 +1,7 @@
-// Frame picking, ported from fasttrack.swift: pixel gates decide which regions of which samples get read.
-// Same features, thresholds and state machine, so the same samples are read as with the Swift reader.
-//   - msg: text-stroke counts on a 64×8 grid; read once settled and changed, or after `msgForce` s.
-//   - ability/item banners: the same stroke gate per banner box.
+// Frame picking: pixel gates decide which regions of which samples get read. The features come from fasttrack.swift.
+//   - msg: text-stroke counts on a 64×8 grid; read on every sample until the reads agree, then when the strokes
+//     change (TextGate).
+//   - ability/item pop-ups: the same gate per pop-up box.
 //   - choose screen: the profile's feature (iPad move-panel gradient, broadcast "choosing actions" strokes),
 //     Pearson-correlated with the learned template; plates + HP boxes + field from the 2nd choose sample of a run,
 //     at most `plateReads` times per run.
@@ -146,18 +146,37 @@ export function relDiff(a, b) {
   return d / Math.max(ta, tb, 1e-9);
 }
 
+// A text box (the message box, a pop-up) is read until what was read stands still, then left alone until its strokes
+// change. One read is not enough: the game types a message in, a pop-up slides in, and a shared window's picture is
+// soft, so a single read can hold half a message or a wrong letter, and the parser votes over the reads of one text.
+//   - While the last read held words, the box is read on every sample, until AGREE reads in a row say the same.
+//   - Then it rests until its stroke grid differs by more than MOVED from the one it settled on (the second line of
+//     a message, the next message at the same place).
+//     While it rests it is still read every AGAIN_S: the parser takes reads of one text less than 2.5 s apart as
+//     one message or pop-up, so a text that stands must not go unread for longer.
+//   - Strokes without words are scenery behind an empty box: looked at again every LOOK_S only.
+const AGREE = 3, MOVED = 0.1, LOOK_S = 0.5, AGAIN_S = 2;
+// A line that can be part of a text: two CJK characters or three letters in a row. Scenery reads as "1", ":", "As".
+const wordy = (s) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2}|\p{L}{3}/u.test(s);
 class TextGate {
-  constructor(empty, force, stableSamples) { Object.assign(this, { empty, force, stableSamples, prev: null, stable: 0, last: null, lastT: -Infinity, total: 0, d: 0 }); }
+  constructor(empty) { this.empty = empty; this.total = 0; this.rest(); }
+  rest() { Object.assign(this, { key: null, agree: 0, stood: null, words: false, asked: -Infinity }); }
+  // The grid to hand back with what was read (`told`), or null: no read on this sample.
   update(g, t, allowed) {
     this.total = sum(g);
-    this.d = this.prev ? relDiff(g, this.prev) : 1;
-    this.stable = this.d < 0.25 ? this.stable + 1 : 0;
-    this.prev = g;
-    if (this.total < this.empty || !allowed) { this.last = null; return ''; }
-    const changed = !this.last || relDiff(g, this.last) > 0.3;
-    const reason = !changed ? '' : this.stable >= this.stableSamples ? 'stable' : t - this.lastT >= this.force ? 'force' : '';
-    if (reason) { this.last = g; this.lastT = t; }
-    return reason;
+    if (this.total < this.empty || !allowed) { this.rest(); return null; }
+    if (this.stood && relDiff(g, this.stood) <= MOVED) { if (t - this.asked < AGAIN_S - 1e-6) return null; this.asked = t; return g; }
+    this.stood = null;
+    if (!this.words && t - this.asked < LOOK_S - 1e-6) return null;
+    this.asked = t;
+    return g;
+  }
+  told(g, lines) {
+    const key = lines.join('\n');
+    this.words = lines.some(wordy);
+    this.agree = key === this.key ? this.agree + 1 : 1;
+    this.key = key;
+    if (this.agree >= AGREE) this.stood = g;
   }
 }
 
@@ -177,12 +196,13 @@ class PlateGate {
 // The gate state machine. next(frame, t) returns { choose, t (date of the read), jobs: [[region, rect, digits]], score,
 // plates: [[slot, name rect, HP rect]] (HP plates up during a turn; read the name only where the HP box has a number) }.
 export class Sampler {
-  constructor(P, { fps = 4, stable = 1, msgEmpty, msgForce = 1.5, plateReads = 3, plateGap = 0, tightMsg = false } = {}) {
+  constructor(P, { fps = 4, stable = 1, msgEmpty, plateReads = 3, plateGap = 0, tightMsg = false } = {}) {
     if (!P.signature) throw new Error(`profile ${P.name} has no choose signature`);
     Object.assign(this, { P, fps, stableSamples: stable, plateReads, plateGap });
     this.msgBox = tightMsg ? P.msgTight : P.msg;
-    this.msgGate = new TextGate(msgEmpty ?? P.msgEmpty, msgForce, stable);
-    this.bannerGates = P.banners.map(() => new TextGate(P.bannerEmpty, msgForce, stable));
+    this.msgGate = new TextGate(msgEmpty ?? P.msgEmpty);
+    this.bannerGates = Object.fromEntries(P.banners.map(([name]) => [name, new TextGate(P.bannerEmpty)]));
+    this.asked = new Map(); // a read that was asked for -> its gate and the strokes it saw
     this.plateGates = P.hpDuringTurn ? P.plates.filter(([, , hp]) => !hp).map(([slot, b]) => ({ slot, name: b, hp: P.plates.find(([n]) => n === `${slot}_hp`)[1], gate: new PlateGate() })) : [];
     this.thumbs = {};
     this.thumbBoxes = P.previewName && P.previewOwn ? [['preview_name', P.previewName], ['preview_own', P.previewOwn]] : [];
@@ -194,6 +214,14 @@ export class Sampler {
   // The lines the message box read. A capture runs over many games: a result line, or the team select screen's own
   // button (`preview.done`, it stands in the message box), means the next team preview is to be looked for. The button
   // also stands in for the player's name, which a video's overlay can cover.
+  // What a job of `next` read. The caller hands every job back here, read or not.
+  read(job, lines) {
+    const a = this.asked.get(job);
+    this.asked.delete(job);
+    a?.gate.told(a.g, lines);
+    if (job[0] === 'msg') this.sawMessage(lines);
+  }
+
   sawMessage(lines) {
     if (!this.thumbBoxes.length) return;
     const select = !!this.P.previewDone && lines.some((l) => this.P.previewDone.test(l.trim()));
@@ -215,11 +243,10 @@ export class Sampler {
       for (const [name, b, digits] of P.plates) jobs.push([name, rect(P, f, b), digits]);
       if (P.field) jobs.push(['field', rect(P, f, P.field), false]);
     }
-    const msgReason = this.msgGate.update(textGrid(P, f, P.msgText, 64, 8), t, !choose);
-    if (msgReason) jobs.push(['msg', rect(P, f, this.msgBox), false]);
-    // A settled message was already on screen when its stable run began: date the read from then.
-    const lineT = msgReason === 'stable' ? t - this.msgGate.stable / this.fps : t;
-    P.banners.forEach(([name, b], k) => { if (this.bannerGates[k].update(textGrid(P, f, b, 24, 6), t, !choose)) jobs.push([name, rect(P, f, b), false]); });
+    if (this.asked.size > 64) this.asked.clear(); // reads the caller never handed back
+    const ask = (gate, g, job) => { if (g) { this.asked.set(job, { gate, g }); jobs.push(job); } };
+    ask(this.msgGate, this.msgGate.update(textGrid(P, f, P.msgText, 64, 8), t, !choose), ['msg', rect(P, f, this.msgBox), false]);
+    for (const [name, b] of P.banners) ask(this.bannerGates[name], this.bannerGates[name].update(textGrid(P, f, b, 24, 6), t, !choose), [name, rect(P, f, b), false]);
     if (!choose && this.chooseSamples === 0) {
       for (const [name, b] of this.thumbBoxes) {
         const th = grayThumb(P, f, b);
@@ -242,6 +269,6 @@ export class Sampler {
       const { red, white } = redWhite(P, f, P.result.box);
       if (red >= P.result.red && white >= P.result.white) jobs.push(['result', rect(P, f, P.result.box), false]);
     }
-    return { choose, score, t: +lineT.toFixed(2), jobs, plates };
+    return { choose, score, t: +t.toFixed(2), jobs, plates };
   }
 }

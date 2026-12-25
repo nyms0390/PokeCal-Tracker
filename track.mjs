@@ -7,6 +7,7 @@
 //   node track.mjs --live --screen [N]        the whole screen (gdigrab / avfoundation / x11grab)
 //   node track.mjs --live --url <http://127.0.0.1:…>   the app's stream of a window shared from the browser (ui/frames.mjs)
 //   node track.mjs --live --file <video> [--from s]   a video played at real speed, to try the live path without a capture
+//       --keep-picture <file.mp4>: keep the samples a live run looked at as a video (reader/keep.mjs)
 //       --stall s: give up when the source sends no picture for s seconds (default 30)
 //       --stop-on-stdin-end: stop when standard input ends (live.mjs stops it this way; Windows has no polite signal)
 //   node track.mjs --list-devices
@@ -14,7 +15,7 @@
 //       learns the choose-screen template: each sample is labelled by reading the profile's choose box and matching
 //       choose.labelRegex; the template is the mean feature of the choose samples, the threshold halfway between.
 // Options: --single-choose (count a lone choose sample, as fasttrack did), --model ppocrv6-small|ppocrv5-mobile|<rec.onnx> [--dict f] (default ppocrv6-small), --threads N
-// (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --msg-force, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
+// (ONNX Runtime threads, default 2), --no-icons (don't match the Pokémon icons of a profile that has them), --min-conf c (drop lines below c, default 0.7), --stretch, --widen k, --pad p, --stable, --plate-reads, --plate-gap, --tight-msg, --no-ocr, --debug.
 // A profile with "sheet": true also reads open team sheets (reader/sheet.mjs) into a line's `sheet` field, and one
 // with a "teamScreen" box the game's own team sheet (reader/team-screen.mjs) into `teamScreen`.
 // Stats go to stderr. Model files are downloaded on first use (reader/models.mjs).
@@ -31,6 +32,7 @@ import { loadRecognizer } from './reader/rec.mjs';
 import { modelFiles } from './reader/models.mjs';
 import { fetchIcons, iconsComplete, iconsDir, LAYOUTS, loadLibrary, readIcons } from './reader/icons.mjs';
 import { execFile } from 'node:child_process';
+import { keepPicture } from './reader/keep.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
@@ -223,7 +225,7 @@ const sheetGate = P.sheet ? new SheetGate() : null;
 const teamGate = P.teamScreen ? new SheetGate({ keepAlive: 20 }) : null;
 
 const sampler = new Sampler(P, {
-  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined, msgForce: +opt('--msg-force', 1.5),
+  fps, stable: +opt('--stable', 1), msgEmpty: opt('--msg-empty') ? +opt('--msg-empty') : undefined,
   plateReads: +opt('--plate-reads', 3), plateGap: +opt('--plate-gap', 0), tightMsg: has('--tight-msg'),
 });
 
@@ -281,12 +283,14 @@ const loopStart = performance.now();
 let failure = null;
 reading = true;
 const src = frames({ input, fps, width, height, realtime: live, onProcess: watched });
+const keep = live && opt('--keep-picture') ? keepPicture(opt('--keep-picture'), { width, height, fps, log }) : null;
 try {
   for await (const f0 of src) {
     silentMs = 0;
     if (stopping) break;
     if (!live && opt('--to') && f0.t > +opt('--to')) break;
     const t = live ? +(Date.now() / 1000 - liveStart).toFixed(2) : f0.t;
+    keep?.write(f0.data, idx);
     const f = { ...f0 };
     if (live) {
       // Grow the picture box as brighter scenes show more of it (a dark scene never shrinks it).
@@ -363,8 +367,11 @@ try {
         jobs = jobs.filter((j) => j !== pn);
       } else if (jobs.some((j) => j[0] === 'preview_own')) line.regions.preview_name = previewNameCarry;
       const entry = { line, ready: false, jobs: jobs.length, platesOnly: !jobs.length && !line.sheet && !line.teamScreen };
-      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); if (j[0] === 'msg') sampler.sawMessage(ls.map((l) => l.text)); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
+      entry.done = Promise.all([...jobs.map(async (j) => { const ls = line.regions[j[0]] = await readJob(f, j); sampler.read(j, ls.map((l) => l.text)); }), ...plates.map((p) => readPlate(f, p, line.regions))]).then(() => { entry.ready = true; });
       pending.push(entry);
+      // What a text read decides the next sample's reads (TextGate), so a file is read in step: the same video
+      // gives the same lines on every run. A live run cannot wait for a read, and takes each as it comes.
+      if (!live) await entry.done;
       if (s.choose && run === 1 && confirmChoose) { entry.hold = true; held = entry; }
     } else if (s.choose) {
       const entry = { line, ready: true, done: Promise.resolve(), jobs: 0 };
@@ -391,4 +398,5 @@ log(`track: ${stats.samples} samples at ${fps} fps (${(stats.samples / total).to
   + `total ${total.toFixed(1)} s; CPU ${cpuS.toFixed(1)} s in node (ffmpeg not counted); max queue ${stats.maxPending}`);
 if (failure) log(`track: ${failure}`); // last, so whoever shows the end of stderr shows the reason
 if (opt('--stats')) writeFileSync(opt('--stats'), JSON.stringify({ ...stats, total, cpu: cpuS, fps, model: files.model }, null, 1));
+await keep?.end(); // last: the readings and the stats do not wait for the encoder
 await rec?.release();

@@ -102,6 +102,8 @@ function framesWithPlates(chooseFrames) {
 const statParts = (stats) => (EN ? stats.split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : stats.match(/攻擊|防禦|特攻|特防|速度|命中率|閃避率/g) ?? []);
 const SIMPLIFIED = Object.fromEntries([...'对對击擊御禦复復没沒护護摆擺势勢万萬众眾瞩矚开開变變强強时時战戰胜勝雾霧缭繚绕繞传傳觉覺动動体體让讓换換级級进進伤傷态態来來脚腳电電龙龍灵靈风風闪閃无無训訓练練将將黄黃'].reduce((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]]]), []));
 const SCREEN_NAMES = { 反射壁: 'Reflect', 光牆: 'Light Screen', 極光幕: 'Aurora Veil' };
+// Berries that give HP back. The others (one that weakens a hit, Lum) change no HP of their own.
+const HEALING_BERRY = /^(?:Sitrus|Oran|Figy|Wiki|Mago|Aguav|Iapapa) Berry$/;
 const PIVOTS = new Set(['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot', 'Teleport', 'Baton Pass', 'Shed Tail', 'Chilly Reception']);
 // zh-TW send-out/win lines may show a generic title instead of the player's name: never take it as the name.
 // A player's name has at most this many letters: longer text in the name box is a video's overlay (stream chat).
@@ -119,6 +121,31 @@ const nameSide = (who) => {
   if (/^the opposing /i.test(who)) return { side: 'opp', name: stripTitle(who.replace(/^the opposing /i, '')) };
   return { side: 'you', name: EN ? stripTitle(who) : who };
 };
+
+// ---------- pop-ups ----------
+// A pop-up (an ability, an item) stays up for a second or two and is read several times, as it slides in, stands and
+// goes; the reader looks at a standing one again every 2 s at least. Reads in a row whose lines are near each other
+// are one showing, dated from the first. Its reads come in the order to try them: what most reads say first, of
+// those the longer (the pop-up further in). Another Pokémon's pop-up differs by a name, which is no near line.
+const SHOWING_GAP_S = 2.5;
+const nearLine = (a, b) => a.startsWith(b) || b.startsWith(a) || levenshtein(a, b) <= Math.floor(Math.max(a.length, b.length) * 0.2);
+function showings(frames, region) {
+  const texts = (f) => lines(f, region).map((l) => l.text.trim());
+  const key = (f) => texts(f).join('\n');
+  const out = [];
+  for (const f of frames) {
+    if (lines(f, region).length < 2) continue;
+    const ls = texts(f), last = out.at(-1);
+    if (last && f.t - last.end <= SHOWING_GAP_S && ls.length === last.lines.length && ls.every((l, i) => nearLine(l, last.lines[i]))) { last.end = f.t; last.lines = ls; last.reads.push(f); }
+    else out.push({ t: f.t, end: f.t, lines: ls, reads: [f] });
+  }
+  return out.map(({ t, reads }) => {
+    const count = new Map();
+    for (const f of reads) count.set(key(f), (count.get(key(f)) ?? 0) + 1);
+    const fs = [...new Map(reads.map((f) => [key(f), f])).values()].sort((a, b) => count.get(key(b)) - count.get(key(a)) || key(b).length - key(a).length);
+    return { t, fs };
+  });
+}
 
 // ---------- nicknames ----------
 // Battle text and HP plates show a Pokémon's nickname, and a nickname says nothing about the species. The one
@@ -284,14 +311,18 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // ---------- 2. message sentences with dedupe ----------
   // A frame's message = message-region lines with real text, joined; sentences end with ！ or 。
   // (English: lines joined with spaces, sentences end with ! or .)
-  const JUNK = /^[•·@©®0-9:：\s\-—|()（）]+$/;
+  // What scenery reads as, never a line of a message. 一 is how a stroke of the scene comes out ("一一").
+  const JUNK = /^[•·@©®0-9:：\s\-—一|()（）]+$/;
   // The filters below drop text too short to be a message. A known nickname is kept whatever its length: the box
   // can show it alone on its first line ("蟲" / "擺出了防守的架勢！"), and a call-out can be little else ("上吧！Bug！").
   const nickKeys = [...Object.keys(nicknames.you), ...Object.keys(nicknames.opp)].map(nickKey);
   // The box can break a line right after the name's comma ("蛙，" / "回來！").
   const isNickname = (text) => nickKeys.includes(nickKey(text).replace(/[，,、]+$/, ''));
   const hasNickname = (text) => nickKeys.some((k) => nickKey(text).includes(k));
-  const frameLines = (f) => lines(f, 'msg')
+  // One row of the box holds one line. Two read at one place (a line caught while it is drawn can split in two) are
+  // one row: the surer read is the line.
+  const rows = (ls) => ls.filter((l) => !ls.some((o) => o !== l && Math.abs(o.x - l.x) < 0.05 && Math.abs(o.y - l.y) < 0.1 && (o.conf > l.conf || (o.conf === l.conf && ls.indexOf(o) < ls.indexOf(l)))));
+  const frameLines = (f) => rows(lines(f, 'msg'))
     .filter((l) => !JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text)))
     .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, ''))));
   // The recogniser can return Simplified forms of the template keywords: map those characters only.
@@ -328,27 +359,54 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (A.startsWith(B) || B.startsWith(A)) return true;
     return levenshtein(A, B) <= Math.max(1, Math.floor(Math.min(A.length, B.length) * 0.2));
   };
+  // The same text but for its marks and a slip of the reader; never a message that only begins like another.
+  const bare = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');
+  const sameBox = (a, b) => { const A = bare(a), B = bare(b); return !!A && levenshtein(A, B) <= Math.max(1, Math.floor(Math.max(A.length, B.length) * 0.1)); };
 
+  const boxes = []; // the message box on each sample: {f, msg, parts, rest, pieces}
   const sentences = []; // {text, t, frame, last}
   const tails = []; // text after the last sentence end in a frame: {text, t, frame}
-  let prev = null; // previous frame with message lines: {ls, t}
+  const shown = []; // the message box as read on the samples before, whole messages: {ls, t}
+  let carry = null; // the lines that scrolled out above the message now in the box: {head, under: the line it goes on from, t}
   for (const f of frames) {
     let ls = frameLines(f);
     if (!ls.length) continue;
     // The two-line box scrolls a long message: the old 2nd line moves up ("對手的大狃拉和 / 對手的烈咬陸鯊的" then
-    // "對手的烈咬陸鯊的 / 攻擊降低了！"). When this frame starts with the previous frame's last line and that frame
-    // ended mid-sentence, read the two as one message.
-    const own = ls;
-    if (prev && prev.ls.length >= 2 && f.t - prev.t <= 2 && !END.test(joinLines(prev.ls))
-      && levenshtein(ls[0], prev.ls.at(-1)) <= Math.floor(ls[0].length * 0.2)) ls = [...prev.ls.slice(0, -1), ...ls];
-    prev = { ls: own, t: f.t };
+    // "對手的烈咬陸鯊的 / 攻擊降低了！"). When this frame starts with the last line of a message read in the 2 s before,
+    // one that ended mid-sentence, the two are one message. Both halves are read many times: the first half is
+    // worded as most of its reads say, and goes before every read of the second.
+    const follows = (line) => levenshtein(ls[0], line) <= Math.floor(ls[0].length * 0.2);
+    const own = joinLines(ls);
+    // The carried half goes with one second half: as it is typed in and read again, not with what the box shows next.
+    if (carry && !(f.t - carry.t <= 2 && follows(carry.under) && near(own, carry.own))) { carry = null; shown.length = 0; }
+    if (!carry) {
+      const heads = shown.filter((p) => p.ls.length >= 2 && f.t - p.t <= 2 && !END.test(joinLines(p.ls)) && follows(p.ls.at(-1))).map((p) => p.ls.slice(0, -1));
+      const count = (h) => heads.filter((x) => x.join('\n') === h.join('\n')).length;
+      carry = heads.length ? { head: heads.reduce((best, h) => (count(h) >= count(best) ? h : best)), under: ls[0] } : null;
+    }
+    if (carry) { Object.assign(carry, { t: f.t, own }); ls = [...carry.head, ...ls]; }
+    while (shown.length && f.t - shown[0].t > 2) shown.shift();
+    shown.push({ ls, t: f.t });
     const msg = joinLines(ls);
     const parts = splitSentences(msg, f.t);
     const rest = msg.match(EN ? /(?:[^!.…]|\.(?=[A-Za-z]))+$/ : /[^！。!…]+$/)?.[0].trim();
+    boxes.push({ f, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0) });
+  }
+  // A read with a stray mark in it ("The opposing. Froslass fainted!") is still the message that stands in the box,
+  // not two new ones: a box read in several pieces is left out when most reads of the same text within 2.5 s, before
+  // or after, have it in one piece. (Most, since a read can also lose a mark: "A！B！" read once as "AB！".)
+  const strayMark = (b) => {
+    if (b.pieces < 2) return false;
+    const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
+    return same.filter((o) => o.pieces === 1).length > same.length / 2;
+  };
+  for (const b of boxes) {
+    if (strayMark(b)) continue;
+    const { f, parts, rest } = b;
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
+    const recent = sentences.filter((x) => f.t - x.last <= 2.5);
     for (const s of parts) {
       if ((EN ? letters(s) < 6 : cjkCount(s) < 3) && !hasNickname(s)) continue;
-      const recent = sentences.filter((x) => f.t - x.last <= 2.5);
       const dup = recent.find((x) => near(x.text, s));
       if (dup) {
         dup.last = f.t;
@@ -373,12 +431,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     sentences.push({ text, t: tail.t, last: tail.t, frame: tail.frame, reads: [text], partial: true, rawRead: tail.text });
   }
   sentences.sort((a, b) => a.t - b.t);
-  // Prefer the most frequent full read (typing partials are shorter and rarer).
+  // Prefer the most frequent full read (typing partials are shorter and rarer). A read that is a message of the game
+  // goes before one that is none, however often the reader made the same slip ("wasdamaged by the recoil!" three
+  // times, the message as it stands once).
+  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   for (const s of sentences) {
     const tally = new Map();
     for (const r of s.reads) tally.set(r, (tally.get(r) ?? 0) + 1);
-    const top = [...tally].sort((a, b) => b[1] - a[1] || norm(b[0]).length - norm(a[0]).length)[0][0];
-    if (norm(top).length >= norm(s.text).length - 1) s.text = top;
+    const top = [...tally].sort((a, b) => aMessage(b[0]) - aMessage(a[0]) || b[1] - a[1] || norm(b[0]).length - norm(a[0]).length)[0][0];
+    // The longest read stands unless a shorter one is the message and was read more often (a read can lose the mark
+    // between two messages and come out as one long one).
+    if (norm(top).length >= norm(s.text).length - 1 || (aMessage(top) && tally.get(top) > (tally.get(s.text) ?? 0))) s.text = top;
   }
 
   if (sentencesOnly) return { sentences };
@@ -422,6 +485,19 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     usedNicknames[side][n.nick] = n.species;
     return { name: n.species, dist: 0, conf: 'sure' };
   };
+  // A plate holds the name of a Pokémon in the battle, so a bad read of it is measured against the side's known few,
+  // not the whole catalog: the one it is nearest to, when that is at most three letters in five off and every other
+  // known name is clearly further (by a letter, or two for a name of four letters or more).
+  const amongKnown = (side, raw) => {
+    const read = (EN ? raw.replace(/[^A-Za-z.'’ -]/g, '').trim().toLowerCase() : raw.replace(/[^㐀-鿿]/g, '').replace(/./gu, (c) => SIMPLIFIED[c] ?? c));
+    if ([...read].length < 2) return null;
+    const by = new Map(); // species -> its nearest spelling's distance
+    for (const k of lex.pokemon.keys) if (known[side].includes(k.name)) by.set(k.name, Math.min(by.get(k.name) ?? Infinity, levenshtein(read, k.key)));
+    const [best, next] = [...by].sort((x, y) => x[1] - y[1]);
+    const n = [...read].length;
+    if (!best || best[1] > Math.floor(n * 0.6) || (next && next[1] - best[1] < Math.max(1, Math.ceil(n * 0.3)))) return null;
+    return { name: best[0], dist: best[1], conf: 'likely', raw };
+  };
   const ownMax = {}; // species -> max HP
   const hurtOnly = new Set(); // species whose max HP is known only from reads below it
 
@@ -452,6 +528,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const m = resolve(side, EN ? l.text.replace(/[^A-Za-z.'’ -]/g, '').trim() : l.text.replace(/[^㐀-鿿]/g, ''));
       if (m) { read = { ...m, raw: l.text }; break; }
     }
+    // A name read badly (a soft picture: 西狮海王 for 西獅海壬) is still one of the few this side has shown.
+    if (!read || read.conf === 'unsure') read = ls.map((l) => amongKnown(side, l.text)).find(Boolean) ?? read;
     // The plate's icon settles what the text leaves open: no name read, or one that only resembles a species.
     const ic = iconSpecies(f.icons?.[`${side}_${slot}`]);
     if (ic && (!read || (read.dist > 0 && baseOf(read.name) !== baseOf(ic)))) return { name: ic, dist: 0, conf: 'sure', raw: `icon ${f.icons[`${side}_${slot}`].species}` };
@@ -496,16 +574,22 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   }
 
-  function fieldAt(turn) {
-    // Prefer a read with the turn counter: the banner may still be fading in on the first choose frame.
-    const withCount = turn.frames.filter((f) => /\d\s*\/\s*\d/.test(text(f, 'field')));
-    for (const f of [...withCount, ...turn.frames]) {
+  // The weather label of a turn's choose screens. `said`: the weather the messages gave so far.
+  function fieldAt(turn, said) {
+    const reads = turn.frames.flatMap((f) => {
       const t = text(f, 'field');
       const w = t.match(/(下雨|大晴天|日照|沙暴|下雪|冰雹)/);
       const n = t.match(/(\d)\s*\/\s*(\d)/);
-      if (w) return { weather: { 下雨: 'rain', 大晴天: 'sun', 日照: 'sun', 沙暴: 'sand', 下雪: 'snow', 冰雹: 'snow' }[w[1]], weatherTurns: n ? +n[1] : undefined, raw: t };
-    }
-    return {};
+      return w ? [{ weather: { 下雨: 'rain', 大晴天: 'sun', 日照: 'sun', 沙暴: 'sand', 下雪: 'snow', 冰雹: 'snow' }[w[1]], weatherTurns: n ? +n[1] : undefined, raw: t }] : [];
+    });
+    // Prefer a read with the turn counter: the banner may still be fading in on the first choose frame.
+    const counted = reads.filter((r) => r.weatherTurns != null), from = counted.length ? counted : reads;
+    // The label is read on every choose screen of the turn, and one read can take 雪 for 雨: most reads say which
+    // weather it is, and when they are even, the one the messages gave.
+    const count = (w) => from.filter((r) => r.weather === w).length;
+    const most = Math.max(0, ...from.map((r) => count(r.weather)));
+    const top = from.filter((r) => count(r.weather) === most);
+    return top.find((r) => r.weather === said) ?? top[0] ?? {};
   }
 
   // ---------- 4. events ----------
@@ -532,6 +616,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     return form ? form.replace(/^.*-Mega-?/, ' ') : null;
   };
   const curName = (side, sp) => megaOf[`${side}:${sp}`] ?? sp;
+  // The name at `t`, for what is written once the whole game is known: a Pokémon is its Mega only from its Mega Evolution on.
+  const megaSince = {}; // "side:species" -> when it Mega Evolved
+  const nameAt = (side, sp, t) => (t >= (megaSince[`${side}:${sp}`] ?? -Infinity) ? curName(side, sp) : sp);
   let terrain = null;
   // Trick Room lasts five turns counting the one it was set in: the last turn it covers.
   let trickRoomUntil = null;
@@ -551,7 +638,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const timeline = [
     ...sentences.map((s) => ({ kind: 'msg', t: s.t, s })),
     ...turns.map((tu) => ({ kind: 'turn', t: tu.t, tu })),
-    ...frames.flatMap((f) => bannerRegions.filter((r) => lines(f, r).length >= 2).map((region) => ({ kind: 'ability', t: f.t, f, region }))),
+    ...bannerRegions.flatMap((region) => showings(frames, region).map(({ t, fs }) => ({ kind: 'ability', t, fs, region }))),
     ...winScreens(frames).map((t) => ({ kind: 'result', t })),
   ].sort((a, b) => a.t - b.t || (a.kind === 'turn' ? -1 : 1));
 
@@ -640,7 +727,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       // The result screen after a win/lose message can match the choose-screen signature (empty plates).
       if (events.some((e) => e.type === 'end')) continue;
       const snap = turnSnapshot(ev.tu);
-      const field = fieldAt(ev.tu);
+      const field = fieldAt(ev.tu, weather);
       placesUntold(ev.t);
       for (const side of ['you', 'opp']) {
         for (const slot of ['left', 'right']) {
@@ -666,25 +753,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         active: snap.active });
       continue;
     }
-    if (ev.kind === 'ability' && EN) {
-      handleBannerEn(ev);
-      continue;
-    }
     if (ev.kind === 'ability') {
-      const ls = lines(ev.f, 'ability');
-      // The same banner shows items: "X使用了 / 文柚果！"
-      const user = ls.find((l) => /使用了$/.test(l.text.trim()));
-      if (user) { handleItemBanner(ev, ls, user); continue; }
-      const who = ls.find((l) => /的$/.test(l.text.trim()));
-      const ab = ls.find((l) => l !== who && cjkCount(l.text) >= 2);
-      if (!who || !ab) continue;
-      const sp = species('you', who.text.trim().replace(/的$/, ''));
-      const am = match(lex.abilities, ab.text);
-      if (!sp || !am) continue;
-      const key = `you:${sp.name}:${am.name}`;
-      if (seenAbilityReveal.has(key)) continue;
-      seenAbilityReveal.add(key);
-      emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side: 'you', species: sp.name, ability: am.name });
+      // The first of the showing's reads that names a Pokémon and what it has.
+      for (const f of ev.fs) if (EN ? handleBannerEn({ ...ev, f }) : handleBanner({ ...ev, f })) break;
       continue;
     }
     // message
@@ -793,6 +864,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const stone = stoneOf[`${side}:${sp.name}`];
           const form = megaForm(lex, sp.name, stone?.letter ? stone.name : iconStone(side, sp.name));
           megaOf[`${side}:${sp.name}`] = form;
+          megaSince[`${side}:${sp.name}`] ??= s.t;
           emit({ ...base, type: 'mega', conf: conf(sp), side, slot: slotOf(side, sp.name), species: sp.name, form });
           break;
         }
@@ -857,6 +929,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const sp = species(side, name);
           addTarget(side, sp ? slotOf(side, sp.name) : null);
           if (sp) protectedAt.push({ side, species: sp.name, t: s.t });
+          if (tp.ability) revealAbility(base, monOf(g.who), tp.ability);
           break;
         }
         case 'stat': {
@@ -1115,36 +1188,57 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
 
   // English banners: "Incineroar's" over "Intimidate" (or an item). The banner's side is its position.
+  // Each pop-up handler says whether the read was one it could use.
+  function handleBanner(ev) {
+    const ls = lines(ev.f, ev.region);
+    const side = ev.region.endsWith('_opp') ? 'opp' : 'you'; // the opponent's stands on the other edge of the screen
+    // The same banner shows items: "X使用了 / 文柚果！"
+    const user = ls.find((l) => /使用了?$/.test(l.text.trim()));
+    if (user) return handleItemBanner(ev, ls, user);
+    const who = ls.find((l) => /的$/.test(l.text.trim()));
+    const ab = ls.find((l) => l !== who && cjkCount(l.text) >= 2);
+    if (!who || !ab) return false;
+    const sp = species(side, who.text.trim().replace(/的$/, ''));
+    const am = match(lex.abilities, ab.text);
+    if (!sp || !am) return false;
+    const key = `${side}:${sp.name}:${am.name}`;
+    if (seenAbilityReveal.has(key)) return true;
+    seenAbilityReveal.add(key);
+    emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side, species: sp.name, ability: am.name });
+    return true;
+  }
+
   function handleBannerEn(ev) {
     const ls = lines(ev.f, ev.region);
     const raw = ls.map((l) => l.text).join(' / ');
     const whoLine = ls.find((l) => /['’‘`]s\s*$/.test(l.text.trim()));
     const rest = ls.filter((l) => l !== whoLine && letters(l.text) >= 3).map((l) => l.text.trim()).join(' ');
-    if (!whoLine || !rest) return;
+    if (!whoLine || !rest) return false;
     const side = ev.region.endsWith('_opp') ? 'opp' : 'you';
     const sp = species(side, whoLine.text.trim().replace(/['’‘`]s\s*$/, ''));
     const am = match(lex.abilities, rest), im = match(lex.items, rest);
-    if (!sp || (!am && !im)) return;
+    if (!sp || (!am && !im)) return false;
     const asItem = im && (!am || im.dist < am.dist);
     const key = `${side}:${sp.name}:${asItem ? im.name : am.name}`;
-    if ((asItem ? seenItemReveal : seenAbilityReveal).has(key)) return;
+    if ((asItem ? seenItemReveal : seenAbilityReveal).has(key)) return true;
     (asItem ? seenItemReveal : seenAbilityReveal).add(key);
     const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw };
     emit({ type: 'reveal', ...base, side, species: sp.name, ...(asItem ? { item: im.name } : { ability: am.name }) });
-    if (asItem && /^(?:Sitrus|Oran|Figy|Wiki|Mago|Aguav|Iapapa) Berry$/.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (asItem && HEALING_BERRY.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    return true;
   }
 
   function handleItemBanner(ev, ls, user) {
     const raw = ls.map((l) => l.text).join(' / ');
     const itemLine = ls.find((l) => l !== user && cjkCount(l.text) >= 2);
-    if (!itemLine) return;
-    const opposing = /^對手的/.test(user.text);
-    const sp = resolve(opposing ? 'opp' : 'you', user.text.trim().replace(/^對手的/, '').replace(/使用了$/, ''), [...known.you, ...known.opp]);
+    if (!itemLine) return false;
+    const opposing = ev.region.endsWith('_opp') || /^對手的/.test(user.text);
+    const sp = resolve(opposing ? 'opp' : 'you', user.text.trim().replace(/^對手的/, '').replace(/使用了?$/, ''), [...known.you, ...known.opp]);
     const im = match(lex.items, itemLine.text.replace(/[！!。\s]/g, ''));
-    if (!sp || !im) return;
+    if (!sp || !im) return false;
     const side = opposing || (!known.you.includes(sp.name) && known.opp.includes(sp.name)) ? 'opp' : 'you';
     // The banner stays up for a few samples: one activation per mon and item within 3 s.
-    if (lastItemBanner && lastItemBanner.side === side && lastItemBanner.species === sp.name && lastItemBanner.item === im.name && ev.t - lastItemBanner.t < 3) return;
+    if (lastItemBanner && lastItemBanner.side === side && lastItemBanner.species === sp.name && lastItemBanner.item === im.name && ev.t - lastItemBanner.t < 3) return true;
     lastItemBanner = { side, species: sp.name, item: im.name, t: ev.t };
     const key = `${side}:${sp.name}:${im.name}`;
     const base = { t: ev.t, src: 'ocr', conf: conf(sp, im), raw };
@@ -1152,11 +1246,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       seenItemReveal.add(key);
       emit({ type: 'reveal', ...base, side, species: sp.name, item: im.name });
     }
-    if (/Berry/.test(im.name) || im.name === 'Leftovers') emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (HEALING_BERRY.test(im.name) || im.name === 'Leftovers') emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
     // Rocky Helmet hurts the attacker that made contact: the last move's user, from the other side.
     if (im.name === 'Rocky Helmet' && lastMove && lastMove.side !== side && ev.t - lastMove.t < 8 && lastMove.slot) {
       emit({ type: 'hp', ...base, side: lastMove.side, slot: lastMove.slot, species: lastMove.species, from: null, to: null, unit: unitOf(lastMove.side), cause: 'item', item: 'Rocky Helmet' });
     }
+    return true;
   }
 
   function addTarget(side, slot, mv = lastMove) {
@@ -1543,7 +1638,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         if (protectedAt.some((p) => p.side === m.side && p.species === m.species && p.t > mv.t && p.t < tNext)) continue;
         if (inTurn.some((e) => e.type === 'hp' && isMe(e) && e.cause === 'move' && e.t >= mv.t && e.t < tNext)) continue;
         const hit = { type: 'hp', t: +(mv.t + 0.01).toFixed(2), src: 'inferred', conf: 'unsure', raw: `no result line after ${mv.move}`, side: m.side, slot: m.slot,
-          species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: 'move' };
+          species: nameAt(m.side, m.species, mv.t), from: null, to: null, unit: unitOf(m.side), cause: 'move' };
         emit(hit);
         inTurn.push(hit);
         addTarget(m.side, m.slot, mv);
@@ -1557,7 +1652,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const drop = (m) => (settled[`${m.side}:${m.species}`] ?? []).filter((s) => s.path[0] > s.v && s.t0 >= mv.t && s.t0 <= crit.t).at(-1)?.t0 ?? null;
       const m = mv && mons.filter((x) => x.side !== mv.side && x.slot && x.t0 <= crit.t && drop(x) != null).sort((x, y) => drop(y) - drop(x))[0];
       if (!m) continue;
-      Object.assign(crit, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
+      Object.assign(crit, { side: m.side, slot: m.slot, species: nameAt(m.side, m.species, crit.t), unit: unitOf(m.side), conf: 'likely' });
       addTarget(m.side, m.slot, mv);
       const next = turnMoves.find((e) => e.t > crit.t)?.t ?? tEnd;
       const ko = inTurn.find((e) => e.type === 'hp' && e.cause === 'move' && !e.effect && e.to === 0 && e.t > crit.t && e.t < next && e.side === m.side && base0(e.species) === m.species);
@@ -1598,7 +1693,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const orphan = after.find((e) => e.type === 'hp' && e.crit && !e.side);
       const ownSide = orphan && Object.keys(settled).length && orphan.attacker?.startsWith(`${m.side}.`);
       if (orphan && !ownSide && seen != null && m.start != null && seen < m.start && !mine.some((e) => e.cause === 'move')) {
-        Object.assign(orphan, { side: m.side, slot: m.slot, species: curName(m.side, m.species), unit: unitOf(m.side), conf: 'likely' });
+        Object.assign(orphan, { side: m.side, slot: m.slot, species: nameAt(m.side, m.species, orphan.t), unit: unitOf(m.side), conf: 'likely' });
         const mv = inTurn.find((e) => e.type === 'move' && `${e.side}.${e.slot}` === orphan.attacker);
         if (mv && !mv.targets.includes(`${m.side}.${m.slot}`)) mv.targets.push(`${m.side}.${m.slot}`);
         mine = [orphan, ...mine].sort((x, y) => x.t - y.t);
@@ -1625,11 +1720,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         const me = `${m.side}.${m.slot}`;
         const by = hurt && mv && s.t - mv.t <= 8 && mv.side !== m.side && mv.slot && !mv.targets.some((x) => x !== me)
           && SINGLE_TARGET.has(mv.tgt) && MOVE_DATA.get(mv.move)?.category !== 'Status' ? mv : null;
+        // Its own move gives HP back: Roost, or half the damage of a draining attack.
+        const healed = !hurt && s.up && mv && s.t - mv.t <= 12 && `${mv.side}.${mv.slot}` === me && MOVE_DATA.get(mv.move)?.flags?.heal ? mv : null;
         if (by) addTarget(m.side, m.slot, by);
         // Its place in the turn: before the events whose change came later, or that were printed later.
         const at = mine.findIndex((e) => (pairs.has(e) ? steps.indexOf(pairs.get(e)) > j : e.t > s.t));
-        const hit = { type: 'hp', t: at < 0 ? s.t : Math.min(s.t, +(mine[at].t - 0.01).toFixed(2)), src: by ? 'inferred' : 'ocr', conf: 'likely', raw: by ? `HP plate after ${by.move}` : 'HP plate',
-          side: m.side, slot: m.slot, species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
+        const hit = { type: 'hp', t: at < 0 ? s.t : Math.min(s.t, +(mine[at].t - 0.01).toFixed(2)), src: by ? 'inferred' : 'ocr', conf: 'likely', raw: by || healed ? `HP plate after ${(by ?? healed).move}` : 'HP plate',
+          side: m.side, slot: m.slot, species: nameAt(m.side, m.species, s.t), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : healed ? 'heal' : 'unknown' };
         emit(hit);
         mine.splice(at < 0 ? mine.length : at, 0, hit);
         if (s.to != null) read.set(hit, s.to);
@@ -1643,7 +1740,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           if (by) addTarget(m.side, m.slot, by);
           emit({ type: 'hp', t: by ? +(by.t + 0.01).toFixed(2) : tEnd === Infinity ? lastT : tEnd - 0.01, src: by ? 'inferred' : 'ocr', conf: by ? 'likely' : 'unsure',
             raw: by ? `choose-screen diff after ${by.move}` : 'choose-screen diff', side: m.side, slot: m.slot,
-            species: curName(m.side, m.species), from: m.start, to: end, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' });
+            species: nameAt(m.side, m.species, by?.t ?? tEnd), from: m.start, to: end, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' });
         }
         continue;
       }
@@ -1655,7 +1752,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const by = hitterFor(m, tStop);
           if (by) addTarget(m.side, m.slot, by);
           const hit = { type: 'hp', t: by ? +(by.t + 0.01).toFixed(2) : mine[0].t - 0.01, src: by ? 'inferred' : 'ocr', conf: 'unsure', raw: by ? `choose-screen diff after ${by.move}` : 'choose-screen diff', side: m.side, slot: m.slot,
-            species: curName(m.side, m.species), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
+            species: nameAt(m.side, m.species, by?.t ?? mine[0].t), from: null, to: null, unit: unitOf(m.side), cause: by ? 'move' : 'unknown' };
           emit(hit);
           mine = [hit, ...mine];
         }
@@ -1678,7 +1775,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         // read, with no heal after it): the choose screen has where it stopped.
         if (last.from != null && ((Math.abs(end - v) <= 2 && Math.sign(end - v) === way) || (way < 0 && end > v && end < last.from))) last.to = end;
         else emit({ type: 'hp', t: tEnd - 0.01, src: 'ocr', conf: 'unsure', raw: 'choose-screen diff', side: m.side, slot: m.slot,
-          species: curName(m.side, m.species), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
+          species: nameAt(m.side, m.species, tEnd), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
       }
       if (end == null && mine.at(-1).to != null) lastKnown[k] = mine.at(-1).to;
       if (m.fresh && m.start != null) mine[0].conf = 'likely';
@@ -1708,13 +1805,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 // form can't learn but exactly one sibling form can (Head Smash) settles it: relabel that side's species everywhere.
 const moveId = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 // The icon settles it before that: it shows the form itself.
-const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)/;
+const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)|-F$/;
 // The form of a species that the plates' icons of one side show on two samples or more, and more often than any other
 // of its looks: among its Megas (`mega`), or among the others, where only a regional form (REGIONAL) is an answer.
 function iconForm(frames, side, species, mega) {
   const base = baseOf(species), count = new Map();
-  for (const f of frames) for (const slot of ['left', 'right']) {
-    const ic = f.icons?.[`${side}_${slot}`];
+  // The team select screen shows the opponent's six too, also the ones a plate never showed.
+  const places = [`${side}_left`, `${side}_right`, ...(side === 'opp' ? [1, 2, 3, 4, 5, 6].map((i) => `preview_opp_${i}`) : [])];
+  for (const f of frames) for (const place of places) {
+    const ic = f.icons?.[place];
     if (!ic?.species || ic.alike?.length || baseOf(ic.species) !== base) continue;
     if (/-Mega/.test(ic.species) === mega) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
   }
@@ -1730,8 +1829,8 @@ function fixForms(events, frames) {
     used.get(k).add(moveId(e.move));
   }
   const rename = new Map(); // "side|species" -> form
-  const named = new Set(events.flatMap((e) => [...(e.side ? ['species', 'in', 'out'].map((f) => e[f] && `${e.side}|${e[f]}`) : []),
-    ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean));
+  const named = new Set((events[0].oppPreview ?? []).map((n) => `opp|${n}`).concat(events.flatMap((e) => [...(e.side ? ['species', 'in', 'out'].map((f) => e[f] && `${e.side}|${e[f]}`) : []),
+    ...(e.type === 'turn' ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => a?.species && `${side}|${a.species}`)) : [])]).filter(Boolean)));
   for (const k of named) {
     const [side, name] = k.split('|');
     const form = byName.has(name) && !/-Mega/.test(name) ? iconForm(frames, side, name, false) : null;

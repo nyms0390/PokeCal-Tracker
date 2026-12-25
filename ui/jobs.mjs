@@ -210,7 +210,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
               for (let n = 2; existsSync(aside); n++) aside = sessions.file(m.id, `before-${was}-${n}`);
               mkdirSync(aside, { recursive: true });
               sessions.keepTeamsRead(m.id); // a team is a team, whatever screen it was read as
-              for (const f of ['ocr.jsonl', 'turn-log.jsonl', 'turn-log.sentences.txt', 'live-stats.json']) { try { renameSync(sessions.file(m.id, f), join(aside, f)); } catch { /* not written yet */ } }
+              for (const f of ['ocr.jsonl', 'turn-log.jsonl', 'turn-log.sentences.txt', 'live-stats.json', 'picture.mp4', 'picture.samples']) { try { renameSync(sessions.file(m.id, f), join(aside, f)); } catch { /* not written yet */ } }
               sessions.setProfile(m.id, job.profile);
               job.child = run(job.profile); job.tail = '';
               job.child.stderr.on('data', (d) => { job.tail = (job.tail + d).slice(-STDERR_TAIL); });

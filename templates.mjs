@@ -37,7 +37,7 @@ export const TEMPLATES = [
   { kind: 'leads', re: /^(?:上吧|去吧)[！!](?<who>[^！!和]{1,24})[！!](?<who2>[^！!]{2,24})[！!]/, resolves: false },
   r('sendout-you', /^上吧[！!]?(?<who>[^！!]{1,24})[！!]/),
   r('sendout-you', /^就決定是你了[！!](?<who>[^！!]{1,24})[！!]/),
-  r('sendout-opp', /^(?<player>.+?)派出了(?<who>[^！!]{1,24})[！!]/),
+  r('sendout-opp', /^(?<player>.*?)派出了(?<who>[^！!]{1,24})[！!]/),
   r('drag-out', `^${W}被拖出來戰鬥了`),
   // Eject Button / Eject Pack: "X用逃脫按鍵回去了！"
   r('item-switch', `^${W}用(?<item>逃脫按鍵|逃脫按鈕|避難背包)回去了`),
@@ -86,6 +86,7 @@ export const TEMPLATES = [
   r('item-reveal', `^${ITEM}減輕了對${W}造成的傷害`),
   r('item-reveal', `^${ITEM}加強了${MOVE}的威力`),
   r('protected', `^${W}在攻擊中守護住了自己`),
+  r('protected', `^${W}不會受到同伴的攻擊`, { ability: 'Telepathy' }),
   r('guard-up', `^${TEAM}受到了(?<guard>廣域防守|快速防守|戲法防守)的保護`),
   r('guard-up', `^${TEAM}周圍正受到(?<guard>廣域防守|快速防守|戲法防守)的保護`),
   r('protected', `^${W}受到了(?:廣域防守|快速防守|戲法防守)的保護`),
@@ -244,7 +245,7 @@ export const TEMPLATES = [
   r('ability', `^${W}從被打倒的夥伴那裡得到了力量`, { ability: 'Supreme Overlord' }),
   r('item', `^速擊使${W}行動變快了`),
   r('cant-move', `^${W}無法使用${MOVE}[！!]`), // Armor Tail, Queenly Majesty, Dazzling; generic "can't use"
-  r('ability-block', `^${W}(?:正受到(?:芳香幕|花幕)的保護|因甜幕而不會睡著|不會受到同伴的攻擊|用吸盤吸住了)|^無法奪取${W}的道具`),
+  r('ability-block', `^${W}(?:正受到(?:芳香幕|花幕)的保護|因甜幕而不會睡著|用吸盤吸住了)|^無法奪取${W}的道具`),
   r('ability-end', `^${W}造成的幻覺解除了`, { ability: 'Illusion' }),
   r('transform', `^${W}的樣子發生了變化`),
   r('type-change', `^${W}(?:變成了|增加了)(?<type>[^屬！!]{1,4})屬性`),
