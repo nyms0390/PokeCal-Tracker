@@ -185,7 +185,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
-/* The stage keeps the height of the game's tallest step (replay.js keepHeight): the room left over goes between the two sides. */
+/* A saved battle beside its steps fills the window (to 940px, so a tall screen does not pull the sides apart) and no more:
+   one height for every step and every game. The steps
+   scroll in their column; a field that needs more than the window has scrolls in its own. Stacked (narrow) the field
+   keeps the height of the game's tallest step instead (replay.js keepHeight). The room left over goes between the sides. */
+@media (min-width: 901px) {
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 940px); min-height: 640px; box-sizing: border-box; }
+  .app:has([data-replay]:not([hidden]):not(.live)) main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [data-replay]:not(.live) { flex: 1; min-height: 0; }
+  [data-replay]:not(.live) .replay-main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  [data-replay]:not(.live) .stage { min-height: 0; }
+  [data-replay]:not(.live) .stage-body { min-height: 0; overflow-y: auto; }
+}
 [data-replay]:not(.live) .field-view { flex: 1; justify-content: space-between; }
 .event-raw { min-height: 1lh; }
 /* As high as the field beside it, whatever the list holds: the list scrolls under its tabs, the page does not grow. */

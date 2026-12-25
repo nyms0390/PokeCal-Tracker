@@ -375,5 +375,6 @@ After the Import and Battle reworks the owner found the page between them unchan
 - **One list, on Battle.** Import only adds; its list of battles moved to the Battle tab with Rename and Delete. A video that ends while Import is open stays there as a card with Open.
 - **The tab still opens the running capture or the battle looked at last** (his choice of the three offered); "‹ Battles" above the field leads to the list.
 - **A saved game's field keeps one height.** He reported: "when the stage changes, those will stack and affect the height". The cause is general (anything that adds a line to a card or the line above the field), so the fix is too: the field takes the height of the game's tallest step, measured by drawing every step once.
+- **Then fixed outright** (same day): "I think a fixed height is better. The steps column can be scrollable." Beside its steps the battle view now fills the window (640 to 940 px) for every step and game; the measured height stays only for the stacked, narrow layout.
 - **Differs from the sketch:** a running capture's row shows when it started, not how long it has run. Not run in a browser test: the repository has none; the height was measured in Chromium over every step of two saved games at 1440, 1000 and 390 px.
 

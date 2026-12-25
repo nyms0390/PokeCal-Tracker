@@ -244,6 +244,8 @@ function keepHeight() {
   roomFor = { raw: false };
   if (!replay?.steps.length || live()) return;
   roomFor.raw = replay.steps.some((s) => rawOf(s));
+  // Beside its steps the field has the window's height (app.css); only stacked is there a height to find.
+  if (matchMedia('(min-width: 901px)').matches) { drawField(replay.steps[at], false); drawArrow(replay.steps[at].focus); fitTurnLabels(); return; }
   let most = 0;
   for (const step of replay.steps) { drawField(step, false); most = Math.max(most, body.offsetHeight); }
   body.style.minHeight = `${most}px`;
