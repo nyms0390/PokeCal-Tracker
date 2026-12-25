@@ -106,7 +106,7 @@ export function theirSets({ host, sprite, go }) {
 
   // An opened card that reaches below the list starts at the list's top. Scrolls the list, not the page.
   function reveal(node) {
-    node.querySelector('.set-head').focus({ preventScroll: true });
+    node.querySelector('button.set-head, .set-title')?.focus({ preventScroll: true });
     const list = host.querySelector('.set-cards'), a = node.getBoundingClientRect(), b = list.getBoundingClientRect();
     if (a.bottom > b.bottom || a.top < b.top) list.scrollTop += a.top - b.top - 4;
   }
@@ -115,7 +115,7 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: told(error) })];
     if (!data) return [el('p', { className: 'supporting', textContent: t('Checking their sets…') })];
     const parts = [];
-    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage of the listed sets that still fit') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage and how often each hit rolls the damage seen') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
     const cards = cardsShown().map(card);
     if (data.broadcast) {
       let first = 0;
@@ -157,18 +157,42 @@ export function theirSets({ host, sprite, go }) {
   function card(c, index) {
     const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
     const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
-    const picture = sprite(c.species, data.pokemon[c.species], c.side);
+    const choose = c.forms.length > 1;
+    // Only a card with a chooser goes by the form: the others keep the name they always had.
+    const shownAs = choose ? c.form : c.species;
+    const picture = sprite(shownAs, data.pokemon[shownAs] ?? data.pokemon[c.species], c.side);
     const meta = SAYS[c.state](c, Boolean(data.broadcast));
-    const head = el(opens ? 'button' : 'div', { className: 'set-head' }, picture,
-      el('span', { className: 'set-name' }, el('strong', { textContent: nameOf('pokemon', c.species) }),
-        el('span', { className: 'set-meta' }, meta, c.unsure ? span('pill warning', t('unsure')) : null)),
+    // Its name does not tell its form: the title is the form the readings point to, marked unsure until somebody
+    // chooses it. A card with a chooser cannot be one button, so its title is the button that opens it.
+    const toggle = () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); };
+    const name = el('strong', { textContent: nameOf('pokemon', shownAs) });
+    let title = name;
+    if (choose) {
+      const pick = el('select', { className: 'form-pick' },
+        el('option', { value: '', textContent: t('Auto · from the readings'), selected: !c.picked }),
+        ...c.forms.map((f) => el('option', { value: f, textContent: nameOf('pokemon', f), selected: c.picked === f })));
+      pick.dataset.form = `${c.side ?? 'opp'}:${c.base}`;
+      pick.setAttribute('aria-label', t('Form of {name}', { name: nameOf('pokemon', c.base) }));
+      pick.addEventListener('click', (e) => e.stopPropagation());
+      pick.addEventListener('change', async () => {
+        pick.disabled = true;
+        try { await api(`/api/logs/${encodeURIComponent(about.id)}/form`, { method: 'POST', body: JSON.stringify({ game: about.game, side: c.side ?? 'opp', species: c.base, form: pick.value || null }) }); selected = null; await load(); } catch (e) { error = e.message; draw(true); }
+        // The cards were built anew: the keyboard stays on this chooser.
+        [...host.querySelectorAll('select.form-pick')].find((x) => x.dataset.form === pick.dataset.form)?.focus({ preventScroll: true });
+      });
+      const opener = opens ? el('button', { type: 'button', className: 'set-title' }, name) : name;
+      if (opens) { opener.setAttribute('aria-expanded', String(on)); opener.addEventListener('click', (e) => { e.stopPropagation(); toggle(); }); }
+      title = el('span', { className: 'set-title-row' }, opener, pick, c.formUnsure ? span('pill warning', t('unsure')) : null);
+    }
+    const whole = opens && !choose;
+    const head = el(whole ? 'button' : 'div', { className: `set-head${choose ? ' pick' : ''}${opens && choose ? ' opens' : ''}` }, picture,
+      el('span', { className: 'set-name' }, title,
+        // One "unsure" a card: beside the name it is about the form, here about the readings.
+        el('span', { className: 'set-meta' }, meta, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
       c.state === 'waiting' ? span('pill warning', t('Waiting for your team'))
         : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
-    if (opens) {
-      head.type = 'button';
-      head.setAttribute('aria-expanded', String(on));
-      head.addEventListener('click', () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); });
-    }
+    if (whole) { head.type = 'button'; head.setAttribute('aria-expanded', String(on)); }
+    if (opens) head.addEventListener('click', toggle);
     return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
   }
 

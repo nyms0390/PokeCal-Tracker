@@ -1,5 +1,5 @@
 // The sessions folder: one folder per import.
-//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, ocr.jsonl?, teams-seen.jsonl?, source.<ext>?, …}
+//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, forms.json?, ocr.jsonl?, teams-seen.jsonl?, source.<ext>?, …}
 // turn-log.original.jsonl is the turn log as it was before the first correction. The log counts as corrected
 // while it differs from that copy; undoing the corrections removes the copy.
 // team.txt is your team as pasted on the Battle page, for a recording that does not show your stat points.
@@ -120,6 +120,10 @@ export function createSessions(sessionsDir) {
     // Your pasted team ('' when there is none).
     team: (id) => (existsSync(file(id, 'team.txt')) ? readFileSync(file(id, 'team.txt'), 'utf8') : ''),
     saveTeam: (id, text) => writeFileSync(file(id, 'team.txt'), text),
+
+    // The forms chosen on the Battle page for Pokémon whose name does not tell them: { '<first game of the match, from 0>|<side>|<species>': form }.
+    forms: (id) => { try { const kept = JSON.parse(readFileSync(file(id, 'forms.json'), 'utf8')); return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}; } catch { return {}; } },
+    saveForms: (id, forms) => writeFileSync(file(id, 'forms.json'), JSON.stringify(forms)),
 
     addTeamsSeen(id, rows) { if (rows.length && existsSync(dir(id))) appendFileSync(file(id, 'teams-seen.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join('')); },
     // The teams in ocr.jsonl, kept before another reader starts that file anew.

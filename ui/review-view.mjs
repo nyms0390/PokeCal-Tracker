@@ -1,9 +1,13 @@
 // A reviewed game (review.mjs) as the Battle page's "Their sets" shows it: one card per opposing Pokémon. On a
 // broadcast ("Sets") both players' Pokémon have one, see broadcastView.
-//   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
+//   reviewView(ctx, review, events) -> { missing, notes, cards: [{ species, form, forms, picked, state, fits, total, unsure, items, spreads, any, skipped, crit, readings, counted }] }
 // missing: your Pokémon whose stat points a reading needed and nothing gave, to ask for (nobody watching a broadcast knows
 // them, so there nothing is asked); notes: where your team does not match the game.
 // events: the game's events with its match line first when it has one, as given to reviewLog.
+//   form      the form to show it as: the one chosen, or the one the readings settled, else the name the log has
+//   forms     the forms its name can stand for, to choose from ([] when there is nothing to choose); base: the name they
+//             are chosen under; picked: the one chosen, null while the readings decide; formUnsure: nothing but the
+//             readings says which form it is
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)
 //   items     [{ name, share, seen }]; share: chance by ladder use among the listed sets that fit
@@ -86,7 +90,7 @@ function card(v, shown, stepOf) {
   // No listed set fits: the items some legal spread still allows, by nothing but their own ladder use.
   if (state === 'none') items = sharesBy(v.candidates.filter((c) => v.search?.items.includes(c.item)), 'item');
   return {
-    species: v.species, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed),
+    species: v.species, form: v.form ?? v.species, forms: v.choices ?? [], base: v.base ?? v.species, picked: v.picked ?? null, formUnsure: (v.choices ?? []).length > 1 && !v.picked && !v.named, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed),
     items: shown ? [{ name: shown, share: 1, seen: true }] : items.filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false })),
     spreads: sharesBy(v.fitting, 'spread').map(({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; }),
     any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,
@@ -113,7 +117,7 @@ function broadcastView(ctx, review, events, numbers, names) {
   };
 }
 
-const unread = (o) => ({ species: o.species, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
+const unread = (o) => ({ species: o.species, form: o.species, forms: [], base: o.species, picked: null, formUnsure: false, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
 
 // For a broadcast's games read together: numbers, each one's place in the log from 1, and names, its number as shown.
 export function reviewView(ctx, review, events, { numbers = null, names = numbers } = {}) {

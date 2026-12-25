@@ -68,11 +68,14 @@ test('only an unread critical hit explains the damage: the search says so', () =
   assert.equal(s.crit, true);
 });
 
-test('a reading that no spread explains leaves nothing, and readings from an assumed set of yours are not searched', () => {
+test('a reading that no spread explains is set aside and limits nothing, and readings from an assumed set of yours are not searched', () => {
   const log = [lead('Kingambit'), mine('Water Gun'), hurt('Kingambit', 100, 97)];
   const r = review(log);
-  assert.deepEqual(searchOf(r, 'Kingambit').natures, []);
-  assert.match(formatReview(r), /No legal spread fits/);
+  const v = r.verdicts.find((x) => x.species === 'Kingambit');
+  assert.equal(v.checks[0].state, 'aside');
+  assert.equal(v.search, null);
+  assert.equal(v.fitting.length, v.total);
+  assert.match(formatReview(r), /set aside/);
   assert.equal(searchOf(review(log, ''), 'Kingambit'), null);
 });
 
@@ -164,5 +167,8 @@ test('a hit survived on a Focus Sash is judged at every HP, not only at 0 HP poi
 
 test('a nature the team sheet shows is not replaced by one that fits better', () => {
   const r = reviewLog(ctx, [event({ type: 'match', oppSheet: 'Garchomp @ Life Orb\nAbility: Rough Skin\nJolly Nature\n- Earthquake' }), lead('Garchomp'), mine('Ice Beam'), theirs('Garchomp', 'Earthquake')], { teamPaste: FAST });
-  assert.deepEqual(searchOf(r, 'Garchomp').natures, []);
+  // No Jolly spread is that slow. Another nature would be, and is not tried: the reading is what is left out.
+  const v = r.verdicts.find((x) => x.species === 'Garchomp');
+  assert.equal(v.checks.find((c) => c.kind === 'speed').state, 'aside');
+  assert.equal(v.search, null);
 });
