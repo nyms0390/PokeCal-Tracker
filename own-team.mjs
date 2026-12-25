@@ -6,7 +6,8 @@
 // species' own first. The 狀態 tab gives each stat's value and stat points, and the nature as which stat is raised
 // and which lowered. The shown values must come out of the species' base stats with those stat points and that
 // nature: that check settles a form the name doesn't (洛托姆 is every Rotom; the learnset then picks the one whose
-// moves fit), and a stat point misread is taken from its value instead when only one fits.
+// moves fit), and a stat point misread is taken from its value instead when only one fits. Forms that neither the stats
+// nor the moves tell apart are told by the card's picture, when the reader matched it (米立龍 is each Tatsugiri).
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { match } from './lexicon.mjs';
 
@@ -99,7 +100,8 @@ function statusCards(sh) {
 const NATURES = [...Object.values(NATURE).flatMap((o) => Object.values(o)), 'Serious'];
 const statOf = (p, k, sp, nature) => calculateStat({ base: p.baseStats[k], stat: k, sp, nature });
 
-// A card's two tabs together -> a set. unsure lists what is left out of the paste.
+// A card's two tabs together -> a set. unsure lists what is left out of the paste. a.icon: the Pokémon the card's
+// picture shows, as the reader matched it (a catalog name), or null.
 function setOf(lex, a, s) {
   const unsure = [];
   if (!a.species) return { species: null, unsure: ['species'] };
@@ -107,8 +109,9 @@ function setOf(lex, a, s) {
   // How many of the shown stats a form gives with the read stat points and a nature.
   const fitWith = (q, n) => STATS.filter((k) => s.stats[k].value != null && statOf(q, k, s.stats[k].sp ?? 0, n) === s.stats[k].value).length;
   // The form: every non-Mega form under this name; the one the shown stats fit, then the one whose ability and
-  // moves fit. Forms the same in battle (same base stats and types: Maushold-Four, Tatsugiri's, Sinistcha's) are
-  // one; a tie between forms that differ (Rotom's, by type) leaves the species unsure.
+  // moves fit, then the one in the card's picture. Forms with the same base stats and types (Maushold-Four,
+  // Tatsugiri's, Sinistcha's) are weighed as one; a tie between forms that differ (Tauros's breeds, by type) leaves
+  // the species unsure.
   const all = lex.allPokemon.filter((p) => (p.name === a.species || p.baseSpecies === a.species) && !/-Mega/.test(p.name));
   const same = (x, y) => JSON.stringify(x.baseStats) === JSON.stringify(y.baseStats) && JSON.stringify(x.types) === JSON.stringify(y.types);
   const forms = [];
@@ -118,11 +121,18 @@ function setOf(lex, a, s) {
     if (kin) kin.alike.push(p); else forms.push({ p, alike: [p] });
   }
   const fits = (f) => (s ? Math.max(...NATURES.map((n) => fitWith(f.p, n))) : 0);
-  const learns = (f) => Math.max(...f.alike.map((p) => a.moves.filter((m) => m && p.moves?.includes(id(m))).length + (a.ability && p.abilities?.includes(a.ability) ? 1 : 0)));
-  const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x));
-  const p = ranked[0]?.p;
-  const tied = ranked.filter((q) => fits(q) === fits(ranked[0]) && learns(q) === learns(ranked[0]));
-  if (!p || tied.length > 1) unsure.push('species');
+  const learnsAs = (p) => a.moves.filter((m) => m && p.moves?.includes(id(m))).length + (a.ability && p.abilities?.includes(a.ability) ? 1 : 0);
+  const learns = (f) => Math.max(...f.alike.map(learnsAs));
+  // The form the card's picture shows, when it is one of this name's: it settles what the stats, the ability and the
+  // moves leave open, and never overrules them (they are read exactly; a picture is matched).
+  const pic = all.find((q) => q.name === a.icon) ?? null;
+  const shown = (f) => (pic && f.alike.includes(pic) ? 1 : 0);
+  const ranked = forms.sort((x, y) => fits(y) - fits(x) || learns(y) - learns(x) || shown(y) - shown(x));
+  const tied = ranked.filter((q) => fits(q) === fits(ranked[0]) && learns(q) === learns(ranked[0]) && shown(q) === shown(ranked[0]));
+  if (!ranked[0] || tied.length > 1) unsure.push('species');
+  // Among forms the same in battle: the one whose ability and moves fit best, then the one in the picture, then the
+  // plain name.
+  const p = ranked[0] && [...ranked[0].alike].sort((x, y) => learnsAs(y) - learnsAs(x) || (y === pic) - (x === pic))[0];
   const species = p?.name ?? a.species;
   // The nature: the arrows, checked against the stats. The one nature the stats fit best (all six, or five with
   // one stat misread) wins over arrows missed or misread; arrows the stats don't single out are kept only if they
@@ -217,7 +227,9 @@ export function teamsFromReads(lex, reads) {
           clash: { sp: STATS.some((k) => stats[k].value === CLASH || stats[k].sp === CLASH), nature: arrows === CLASH },
         };
       }
-      return setOf(lex, card, status);
+      // The picture is on both tabs: what every showing of the visit that matched it agrees on.
+      const icon = plain(agreed(shows.map((x) => mode(x.reads.map((r) => r.mons[i]?.icon?.species ?? null)))));
+      return setOf(lex, { ...card, icon }, status);
     });
     // A team never holds a species twice: two cards read as one species are both in doubt.
     for (const x of sets) if (x.species && sets.filter((y) => y.species && base(y) === base(x)).length > 1 && !x.unsure.includes('species')) x.unsure.push('species');

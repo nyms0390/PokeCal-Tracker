@@ -86,3 +86,12 @@ export function speciesName(lex, name) {
   const n = String(name ?? '').replace(/-Mega.*$/, '');
   return !!n && lex.allPokemon.some((p) => p.name === n || p.baseSpecies === n);
 }
+
+// A form a Pokémon takes during a battle and leaves again (or only ever has there): never the form it is on a team.
+const IN_BATTLE = /-(?:Mega|Gmax|Totem|Blade|Hero|Hangry|Busted|Sunny|Rainy|Snowy|Bond)(?:-|$)/;
+export const battleForm = (name) => IN_BATTLE.test(String(name ?? ''));
+// Whether two catalog entries are the same Pokémon in everything the catalog holds about a battle: base stats, types
+// and abilities. Such forms differ only in looks (Vivillon's patterns) or in something no reading goes by (which stat
+// Order Up raises for each Tatsugiri).
+export const sameInBattle = (a, b) => ['baseStats', 'types'].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]))
+  && JSON.stringify([...(a.abilities ?? [])].sort()) === JSON.stringify([...(b.abilities ?? [])].sort());

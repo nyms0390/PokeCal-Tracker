@@ -381,6 +381,17 @@ After the Import and Battle reworks the owner found the page between them unchan
 - **Two older layout faults fixed too** (same day, "Yes fix them."): the field drawn for a live capture is at least the picture's shape and grows with its cards (as a fixed 16:9 box its cards ran over the message line from 901 to about 1133 px wide), and stacked (900 px and narrower) the cards and bench are as wide as the stage.
 - **Differs from the sketch:** a running capture's row shows when it started, not how long it has run. Not run in a browser test: the repository has none; the height was measured in Chromium over every step of two saved games at 1440, 1000 and 390 px.
 
+## Forms and male or female: which are told apart, and where (2026-12-25)
+
+The owner saw his Tatsugiri shown without its form ("Tatsugiri actually have different form, and that won't be recognized with image read (it's just color difference)") and asked for every such Pokémon to be checked ("There are many pokemons which have different form, or male/female matters. Check them all.").
+
+- **Checked**: all 390 catalog entries and all 424 sprites of the icon set. 33 species have more than one entry; 42 sprites had no catalog name at all (other colours of Alcremie, Florges, Furfrou and Vivillon, the female Pyroar, one Maushold, one Gourgeist, Mega Meowstic).
+- **Your own team** (team menu): the card's picture is matched and settles a form the stats, the ability and the moves leave open. The paste names the exact form (Tatsugiri-Droopy). The picture never overrules the stats, which are read exactly. This adds `icon` to a card of `teamScreen` in `ocr.jsonl` and `teams-seen.jsonl`. The owner accepted this format addition the same day ("Accepted").
+- **Battle log** (plate and team select icons): the icon names any form a Pokémon keeps for the battle and that differs in it (stats, types or abilities), where before only regional forms and females did. A form the same in battle keeps the plain name, because the usage lists and the review go by it; a form taken during the battle (Palafin-Hero, Aegislash-Blade) never renames the Pokémon.
+- **Icon library**: the 42 pictures without a catalog name are downloaded too and count as their Pokémon, so a blue Florges or a female Pyroar is recognised at all.
+- **Broadcast team sheets**: a form printed in words after the species is matched to that species' forms (Alolan, Hisuian, Wash, Dusk, Low Key, a Paldean breed), not only "(FEMALE)". Words that fit several forms equally leave the species unsure; words that are no form's leave the species as printed. Only "(FEMALE)" and "(MALE)" were seen on a real sheet; the rest follows the games' names for the forms.
+- **Not told apart**: Tatsugiri's form on the opponent's side is not written to the log (it changes only which stat Order Up raises, which the review does not follow). Male or female is not read anywhere: it changes a battle only through Rivalry (Luxray, Pyroar), Attract and Cute Charm, and the review does not follow those. Sinistcha's and Polteageist's rare forms, Mimikyu's and Greninja's battle forms and the female Mega Meowstic have no picture in the icon set; the first two are the same in battle as the plain ones.
+- **Measured on**: one iPad recording of the team menu (six of six cards matched, 13 or more ahead of the next Pokémon). The Switch's team menu draws the same picture but was not measured.
 
 ## A live game starts at its leads, and the team is shown before it (2026-12-25)
 
