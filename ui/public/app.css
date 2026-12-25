@@ -187,17 +187,21 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-foot { margin-top: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .message { flex: 1; min-width: 200px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 11px 14px; font-size: var(--text-md); min-height: 44px; }
 .field-view { display: flex; flex-direction: column; gap: 12px; }
-/* A saved battle beside its steps fills the window (to 940px, so a tall screen does not pull the sides apart) and no more:
+/* A saved battle beside its steps fills the window, to the height its tallest step was measured to need and no more
+   (780px with the bench beside the cards, 900px from 901 to 1160px wide where the bench has a line of its own):
    one height for every step and every game. The steps
    scroll in their column; a field that needs more than the window has scrolls in its own. Stacked (narrow) the field
    keeps the height of the game's tallest step instead (replay.js keepHeight). The room left over goes between the sides. */
 @media (min-width: 901px) {
-  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 940px); min-height: 640px; box-sizing: border-box; }
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 780px); min-height: 640px; box-sizing: border-box; }
   .app:has([data-replay]:not([hidden]):not(.live)) main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   [data-replay]:not(.live) { flex: 1; min-height: 0; }
   [data-replay]:not(.live) .replay-main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   [data-replay]:not(.live) .stage { min-height: 0; }
   [data-replay]:not(.live) .stage-body { min-height: 0; overflow-y: auto; }
+}
+@media (min-width: 901px) and (max-width: 1160px) {
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 900px); }
 }
 [data-replay]:not(.live) .field-view { flex: 1; justify-content: space-between; }
 .event-raw { min-height: 1lh; }
