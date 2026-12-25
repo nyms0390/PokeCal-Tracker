@@ -57,7 +57,7 @@ export function holdTo(v, lines, reach) {
   for (const l of lines ?? []) if (Math.abs(l - v) <= reach && (best === v || Math.abs(l - v) < Math.abs(best - v))) best = l;
   return best;
 }
-const HOLD_PX = 8; // on the screen: a corner this near a line is on it
+const HOLD_PX = 8, HOLD_MOST = 0.006; // on the screen: a corner this near a line is on it; of the picture: but no farther than this, when it is shown small
 
 // ---------- in the page ----------
 const LOOK_WIDTH = 640; // black borders are looked for on a picture this wide
@@ -90,7 +90,7 @@ export function areaEditor(host, video, area, onMove, lines = () => null) {
       const r = shot.getBoundingClientRect(), from = at(), dx = from.x - (e.clientX - r.left) / r.width, dy = from.y - (e.clientY - r.top) / r.height;
       const move = (m) => {
         const x = (m.clientX - r.left) / r.width + dx, y = (m.clientY - r.top) / r.height + dy, held = m.altKey ? null : lines();
-        set(moveCorner(now, corner, holdTo(x, held?.x, HOLD_PX / r.width), holdTo(y, held?.y, HOLD_PX / r.height)));
+        set(moveCorner(now, corner, holdTo(x, held?.x, Math.min(HOLD_MOST, HOLD_PX / r.width)), holdTo(y, held?.y, Math.min(HOLD_MOST, HOLD_PX / r.height))));
       };
       const end = () => { b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); };
       b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);

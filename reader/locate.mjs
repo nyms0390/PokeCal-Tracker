@@ -252,15 +252,15 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
     // unless another reads clearly more: it may be a little off, with half its HP outside their places.
     if (best?.hp >= 4) break;
   }
-  // Inside the others the game is looked for until one box reads every HP: a layout's own numbers can stand in three
-  // HP places of the box around it.
-  if (!(best?.hp >= 4)) {
+  // Inside the others the game is looked for only while none of them reads: most looks read nothing (the middle of a
+  // turn), and each box costs a reading.
+  if (!best) {
     for (const c of within) {
       for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
         const r = await battleReads(rec, P, frame, c.box);
         if (r.sure && (!best || r.points > best.points + 1 || r.hp > best.hp)) best = { box: c.box, profile: P.name, points: r.points, hp: r.hp };
       }
-      if (best?.hp >= 4) break;
+      if (best) break;
     }
   }
   if (best) delete best.hp;
