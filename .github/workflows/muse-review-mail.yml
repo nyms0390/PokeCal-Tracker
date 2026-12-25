@@ -49,7 +49,7 @@ jobs:
           mail = EmailMessage()
           mail["From"] = os.environ["MAIL_FROM"]
           mail["To"] = os.environ["MAIL_TO"]
-          mail["Subject"] = f"Review merged {repo} PR #{pr['number']}: {pr['title']}"
+          mail["Subject"] = f"Review {repo} PR #{pr['number']}: {pr['title']}"
           mail.set_content(
               f"This pull request was merged. Please review what it changed.\n\n"
               f"Repository: {repo}\n"
