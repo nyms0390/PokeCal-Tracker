@@ -1,7 +1,7 @@
 // The window or screen this page shares, and the pictures of it that go to the reader. One module for both pages:
 // Import starts the share and then turns into the Battle page without loading a new document (battle.js), because a
 // share ends with the document that started it.
-import { guessArea, pictureSize, validArea } from './game-area.js';
+import { guessArea, onLines, pictureSize, validArea } from './game-area.js';
 
 const PICTURE_MS = 250; // the rate the reader samples at (FEED_FPS in reader/source.mjs)
 const JPEG_QUALITY = 0.92;
@@ -32,13 +32,15 @@ export const gameArea = () => area;
 export const lines = () => straight;
 // `aspect`: the area is a guess for a game of this shape, made again when the window changes size. Without it the
 // area was set by hand and stays where it is.
-export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; ratio = video.videoWidth / video.videoHeight; lookedAt = 0; changed(); }
+export function setGameArea(next, aspect = null) { area = next; fitTo = aspect; recalled = null; ratio = video.videoWidth / video.videoHeight; lookedAt = 0; changed(); }
 // The game area of a window just picked, for a screen (`profile`) of shape `aspect`: the box last set by hand for that
 // screen when the picture has the same shape, else a guess. True when it is the box set by hand.
+// A window of the same shape can show its game elsewhere (another page, a video scrolled or made larger), so that box
+// is on trial until the first look: it stays when its sides lie on this picture's lines, else it is a guess like any.
 export function chooseGameArea(profile, aspect) {
   const was = remembered();
   const same = !!was.area && was.profile === profile && knownWindow();
-  if (same) setGameArea(was.area); else setGameArea(guessArea(video, aspect), aspect);
+  if (same) { setGameArea(was.area); recalled = aspect; } else setGameArea(guessArea(video, aspect), aspect);
   return !!same;
 }
 
@@ -67,7 +69,7 @@ export function remember(profile, picked = false) {
 const LOOK_MS = { menu: 0, unsure: 1000, sure: 5000, failed: 15000 };
 const LOOK_WIDTH = 2560; // the widest picture sent
 const SAME = 0.004; // areas this close are one: a line a pixel off is no reason to move the box
-let lookCanvas = null, straight = { x: [], y: [] };
+let lookCanvas = null, straight = { x: [], y: [] }, recalled = null;
 
 // What the last look found: null before the first answer, else { sure, profile?, times?, ratio?, failed? }: `sure` with
 // the screen (`profile`) that was read, `times` looks in a row; or not sure with the shape of the likeliest rectangle
@@ -97,6 +99,10 @@ async function look() {
     if (stream !== mine || area !== was) return; // the share or the box changed meanwhile: look again
     if (!answer) { cannotLook(); return; }
     if (answer.skipped) return;
+    if (recalled && answer.lines) {
+      if (!answer.found && !onLines(area, answer.lines, SAME)) fitTo = recalled;
+      recalled = null;
+    }
     failed = false; menuOpen = !!answer.found?.menu;
     if (answer.found) {
       const moved = !sameArea(area, answer.found.area), other = !located?.sure || located.profile !== answer.found.profile;

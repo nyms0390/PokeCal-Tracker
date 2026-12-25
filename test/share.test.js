@@ -13,7 +13,7 @@ import { createFeed } from '../ui/frames.mjs';
 import { createSessions } from '../ui/sessions.mjs';
 import { defaultCaptures } from '../ui/captures.mjs';
 import { frames, FFMPEG } from '../reader/source.mjs';
-import { fitArea, holdTo, litArea, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
+import { fitArea, holdTo, litArea, onLines, moveCorner, pictureSize, validArea } from '../ui/public/game-area.js';
 import { choices, nearestRatio, profileOf, ratios, ratioText } from '../ui/screens.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -400,4 +400,12 @@ test('a dragged side comes to rest on the nearest line within reach, and stays w
   assert.equal(holdTo(0.3, lines, 0.01), 0.3);
   assert.equal(holdTo(0.3, null, 0.01), 0.3);
   assert.equal(holdTo(0.49, lines, 0), 0.49);
+});
+
+test('a box kept from an earlier share is the game\'s here only when its sides lie on this picture\'s lines or edges', () => {
+  const lines = { x: [0.1, 0.9], y: [0.2] }, reach = 0.004;
+  assert.ok(onLines({ x: 0.101, y: 0.2, w: 0.8, h: 0.8 }, lines, reach), 'three lines and the bottom edge');
+  assert.ok(!onLines({ x: 0.101, y: 0.23, w: 0.8, h: 0.7 }, lines, reach), 'the video stands higher now');
+  assert.ok(!onLines({ x: 0.1, y: 0.2, w: 0.8, h: 0.8 }, { x: [], y: [] }, reach));
+  assert.ok(onLines({ x: 0, y: 0, w: 1, h: 1 }, null, reach), 'the whole picture');
 });

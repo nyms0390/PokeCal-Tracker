@@ -57,6 +57,12 @@ export function holdTo(v, lines, reach) {
   for (const l of lines ?? []) if (Math.abs(l - v) <= reach && (best === v || Math.abs(l - v) < Math.abs(best - v))) best = l;
   return best;
 }
+// Whether every side of an area lies on one of the picture's lines or on its edge, to within `reach`: a box kept from
+// an earlier share is the game's here only then (the same window can show its video elsewhere).
+export function onLines(area, lines, reach) {
+  const on = (v, list) => v <= reach || v >= 1 - reach || (list ?? []).some((l) => Math.abs(l - v) <= reach);
+  return on(area.x, lines?.x) && on(area.x + area.w, lines?.x) && on(area.y, lines?.y) && on(area.y + area.h, lines?.y);
+}
 const HOLD_PX = 8, HOLD_MOST = 0.006; // on the screen: a corner this near a line is on it; of the picture: but no farther than this, when it is shown small
 
 // ---------- in the page ----------
