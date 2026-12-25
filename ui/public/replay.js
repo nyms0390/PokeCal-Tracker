@@ -368,9 +368,9 @@ function gameLabels() {
   }));
   nameSides();
   showTeam(games[gameIndex].match);
-  $('[data-title]').textContent = `${log.title}, ${label(games[gameIndex], gameIndex)}`;
+  $('[data-title]').textContent = `${log.name ?? log.title}, ${label(games[gameIndex], gameIndex)}`;
 }
-const pageTitle = () => (log ? t('{title} · Battle · PokéCal Tracker', { title: log.title }) : t('Battle · PokéCal Tracker'));
+const pageTitle = () => (log ? t('{title} · Battle · PokéCal Tracker', { title: log.name ?? log.title }) : t('Battle · PokéCal Tracker'));
 function showGame(index, stepIndex = 0) {
   stop();
   gameIndex = index;
@@ -661,7 +661,7 @@ async function start() {
         const picker = $('[data-picker]');
         picker.hidden = false;
         picker.replaceChildren(...(logs.length
-          ? [el('h2', { textContent: t('Pick a turn log') }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? t('{title} · live now', { title: s.title }) : s.title })))]
+          ? [el('h2', { textContent: t('Pick a turn log') }), el('div', { className: 'picker-list' }, ...logs.map((s) => el('a', { className: 'button', href: `./replay.html?id=${encodeURIComponent(s.id)}`, textContent: s.state === 'live' ? t('{title} · live now', { title: s.name ?? s.title }) : s.name ?? s.title })))]
           : [el('p', { textContent: t('No turn logs yet.') }), el('a', { className: 'button', href: './', textContent: t('Import one') })]));
       };
       drawPicker();
@@ -680,7 +680,7 @@ start();
 // The heading and the tab's title; showGame names the game in the heading.
 function nameThePage() {
   document.title = pageTitle();
-  $('[data-title]').textContent = log?.title ?? t('Battle');
+  $('[data-title]').textContent = log?.name ?? log?.title ?? t('Battle');
 }
 // What this page's script drew, again in the other language: the same step, and a correction's form as it was filled in.
 onLocaleChange(() => {

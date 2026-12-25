@@ -5,7 +5,7 @@
 // team.txt is your team as pasted on the Battle page, for a recording that does not show your stat points.
 // teams-seen.jsonl holds the teams a live capture showed while its reader was not reading: { at, teamScreen | sheet } a
 // line, `at` in seconds since 1970 (parse.mjs --teams).
-// session.json holds { id, title, source, created, error? }. Nothing here knows about running work (ui/jobs.mjs).
+// session.json holds { id, title, source, created, name?, error? }; name is what a person called it on the Import page. Nothing here knows about running work (ui/jobs.mjs).
 import { appendFileSync, closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -23,11 +23,14 @@ export const parseLines = (text) => text.split('\n').flatMap((l, i) => {
   return [row];
 });
 
-// One line per game for the Import page's list: the same games the Replay page offers.
+// One line per game for the Import page's list: the same games the Replay page offers, with who played and what each side led with.
 export function summarize(events) {
   return splitGames(events).filter((g) => g.events.length).map((g) => {
     const end = g.events.findLast((e) => e.type === 'end');
-    return { turns: g.events.filter((e) => e.type === 'turn').length, partial: !!g.match?.partial, winner: end?.winner ?? null, forfeit: !!end?.forfeit, draw: !!end?.draw, ended: !!end };
+    const first = g.events.find((e) => e.type === 'turn')?.active ?? {};
+    const leads = (side) => ['left', 'right'].map((slot) => first[side]?.[slot]?.species).filter(Boolean);
+    return { turns: g.events.filter((e) => e.type === 'turn').length, partial: !!g.match?.partial, winner: end?.winner ?? null, forfeit: !!end?.forfeit, draw: !!end?.draw, ended: !!end,
+      players: { you: g.match?.players?.you ?? null, opp: g.match?.players?.opp ?? null }, leads: { you: leads('you'), opp: leads('opp') } };
   });
 }
 
@@ -69,6 +72,9 @@ export function createSessions(sessionsDir) {
 
     // A new title for a session (a YouTube video's own, once yt-dlp has said it). A folder already removed stays removed.
     rename(m, title) { if (existsSync(dir(m.id))) save({ ...this.meta(m.id), title }); },
+
+    // The name a person gives a battle; '' takes it away. The title stays what the import called it.
+    setName(id, name) { const { name: _was, ...m } = this.meta(id); save(name ? { ...m, name } : m); },
 
     // The screen a running capture is read as from now on.
     setProfile(id, profile) { if (existsSync(dir(id))) { const m = this.meta(id); save({ ...m, source: { ...m.source, profile } }); } },
