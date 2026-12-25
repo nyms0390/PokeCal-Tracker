@@ -36,6 +36,7 @@ export function stepText({ event: e, state }) {
       return `${who(e)} ${change}${why}${fx}${e.crit ? t(', critical hit') : ''}`;
     }
     case 'faint': return t('{who} fainted', { who: who(e) });
+    case 'lead': return t(e.side === 'opp' ? 'Opposing sent out {name}' : 'sent out {name}', { name: mon(e.species) });
     case 'switch': return e.out ? `${who(e, e.out)} → ${mon(e.in)}` : t(e.side === 'opp' ? 'Opposing sent out {name}' : 'sent out {name}', { name: mon(e.in) });
     case 'mega': return t('{who} Mega Evolved into {form}', { who: who(e), form: mon(e.form) });
     case 'reveal': return t('{who}: {what} revealed', { who: who(e), what: e.item != null ? nameOf('item', e.item) : nameOf('ability', e.ability) });
@@ -79,6 +80,7 @@ function rowOf({ event: e, state }) {
       const targets = (Array.isArray(e.targets) ? e.targets : []).filter((x) => typeof x === 'string' && REF.test(x));
       return row('action', mon(e.species), targets.length ? t('used {move} on {target}', { move: nameOf('move', e.move), target: listOf(targets.map(name)) }) : t('used {move}', { move: nameOf('move', e.move) }));
     }
+    case 'lead': return row('action', mon(e.species), t('came in'));
     case 'switch': return row('action', mon(e.in), e.out ? t('came in for {name}', { name: mon(e.out) }) : t('came in'));
     case 'mega': return row('action', mon(e.species), t('Mega Evolved into {form}', { form: mon(e.form) }));
     case 'hp': return row('result', mon(e.species), hpWords(e));

@@ -1,4 +1,8 @@
 {"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","players":{"you":"nyms","opp":null},"yourTeam":"Rotom @ Sitrus Berry\n\nSceptile @ Lum Berry\n\nSquawkabilly @ Choice Scarf\n\nIndeedee\n\nArmarouge @ Life Orb\n\nAnnihilape @ Leftovers","oppPreview":[],"t":31.26,"src":"ocr","conf":"likely","raw":"Rotom: Sitrus Berry×2 | Sceptile: Lum Berry×2 | Squawkabilly: Choice Scarf×2 | Indeedee: ?×2 | Armarouge: Life Orb×2 | Annihilape: Leftovers×2"}
+{"t":111.01,"src":"ocr","raw":"訓練家派出了大狃拉和烈咬陸鯊！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Sneasler"}
+{"t":111.01,"src":"ocr","raw":"訓練家派出了大狃拉和烈咬陸鯊！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Garchomp"}
+{"t":114.51,"src":"ocr","raw":"上吧！開始犯睏的怒鸚哥！愛管侍！","type":"lead","conf":"sure","side":"you","slot":"left","species":"Squawkabilly"}
+{"t":114.51,"src":"ocr","raw":"上吧！開始犯睏的怒鸚哥！愛管侍！","type":"lead","conf":"sure","side":"you","slot":"right","species":"Indeedee-F"}
 {"t":120.01,"src":"ocr","raw":"對手的大狃拉和對手的烈咬陸鯊的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Sneasler","stages":{"atk":-1}}
 {"t":120.01,"src":"ocr","raw":"對手的大狃拉和對手的烈咬陸鯊的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Garchomp","stages":{"atk":-1}}
 {"type":"reveal","t":122.26,"src":"ocr","conf":"sure","raw":"愛管侍的 / 精神製造者","side":"you","species":"Indeedee-F","ability":"Psychic Surge"}

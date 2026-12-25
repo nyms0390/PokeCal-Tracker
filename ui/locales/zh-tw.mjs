@@ -69,6 +69,17 @@ export const MESSAGES = {
   'Your team': '我的隊伍', 'Copy paste': '複製隊伍', 'Could not copy: the browser did not allow it.': '無法複製：瀏覽器不允許。',
   'From the in-game team sheet': '來自遊戲內的隊伍畫面', 'From the open team sheet': '來自公開隊伍表', 'From team preview': '來自隊伍預覽', '{n} of {all} exact': '{all} 隻中有 {n} 隻準確',
   'from team preview, not on the sheet': '來自隊伍預覽，不在隊伍畫面上', Exact: '準確', 'Stat points not read': '未讀到能力點數', 'Stat points assumed ({why})': '能力點數為推測（{why}）',
+  // Battle: your team while a capture waits for a game. 能力 and 狀態 are the tabs' names in the game.
+  'Open your team menu': '打開隊伍選單', 'Show {a} and {b}, a second each.': '「{a}」和「{b}」各顯示一秒。', 'Open the {tab} tab': '打開「{tab}」分頁', 'Show the {tab} tab again': '再顯示一次「{tab}」分頁',
+  'Items and moves are not read yet.': '還沒有讀到道具和招式。', 'Stat points are not read yet.': '還沒有讀到能力點數。',
+  'Optional. Without it the review has no stat points for your sets.': '可略過。略過的話，檢討時沒有我方的能力點數。', 'Optional. Without it the review has no items or moves for your sets.': '可略過。略過的話，檢討時沒有我方的道具和招式。', 'Optional. Without it the team below stays.': '可略過。略過的話，沿用下方的隊伍。',
+  'Optional. Without it the review guesses that part.': '可略過。略過的話，檢討時這部分只能推測。',
+  'One Pokémon was not read.': '有一隻寶可夢沒有讀到。', '{name}’s set was not read whole.': '{name}的配置沒有讀完整。', '{name}’s item was not read.': '沒有讀到{name}的道具。', '{name}’s ability was not read.': '沒有讀到{name}的特性。',
+  'Not every move of {name} was read.': '{name}的招式沒有全部讀到。', '{name}’s nature was not read.': '沒有讀到{name}的性格。', '{name}’s stat points were not read.': '沒有讀到{name}的能力點數。', '{n} sets were not read whole.': '有 {n} 隻的配置沒有讀完整。',
+  'Team read': '隊伍已讀取', 'Queue when you like.': '可以開始配對了。', 'Team updated': '隊伍已更新', '{n} set changed. Queue when you like.': '{n} 隻的配置有變動。可以開始配對了。', '{n} sets changed. Queue when you like.': '{n} 隻的配置有變動。可以開始配對了。',
+  'Same team kept': '沿用同一隊', 'Changed it? Open the team menu again.': '換過隊伍嗎？請再打開一次隊伍選單。',
+  'Read {time}': '{time} 讀取', 'Read {time}, before game {n}': '{time} 讀取，第 {n} 場之前', 'Pokémon not read': '未讀到寶可夢', 'nature not read': '未讀到性格', 'move not read': '未讀到招式',
+  'Waiting for game {n}': '正在等待第 {n} 場', 'Steps start by themselves when the leads are out.': '首發上場後，步驟會自動開始。',
   'item not read': '未讀到道具', 'ability not read': '未讀到特性', 'item and ability not read': '未讀到道具與特性',
 
   // Battle: a live capture
@@ -106,7 +117,7 @@ export const MESSAGES = {
   'No time': '無時間', 'this one': '這一步', Save: '儲存', Add: '新增', Back: '返回', 'New step after {time}': '在 {time} 之後新增步驟', 'Kind of step': '步驟種類',
   'Add a step after': '在後面新增步驟', 'Start a new game here': '從這裡開始新的一場', 'Join with previous game': '與前一場合併', 'Delete this step from the turn log?': '要從回合紀錄刪除這一步嗎？',
   'Start a new game at this step? Everything from here on moves to the new game.': '要從這一步開始新的一場嗎？之後的內容都會移到新的一場。', 'Join this game with the one before it?': '要把這一場與前一場合併嗎？',
-  'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
+  'Lead sent out': '首發', 'Choose screen': '選擇畫面', Move: '招式', 'HP change': 'HP 變化', Faint: '倒下', Switch: '替換', 'Mega Evolution': '超級進化', 'Item or ability': '道具或特性', 'Stat change': '能力變化', 'Game end': '對戰結束',
   Side: '哪一方', Slot: '位置', Pokémon: '寶可夢', Turn: '回合', 'Line-up': '場上寶可夢', Targets: '目標', Unit: '單位', Cause: '原因', Effect: '效果', 'Critical hit': '擊中要害', Out: '收回', In: '派出', 'Mega form': '超級進化形態', Ability: '特性', 'Stat changes': '能力變化', Winner: '獲勝方', Forfeit: '棄權',
   'edit|From': '變化前', 'edit|To': '變化後',
   Yours: '我方', Theirs: '對手', Left: '左', Right: '右', '%': '%', Points: '點數', 'Super effective': '效果絕佳', Resisted: '效果不好', Immune: '沒有效果', 'No effect': '沒有效果',

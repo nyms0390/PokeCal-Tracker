@@ -31,9 +31,8 @@ test('a move is a row of its own and what it did stands under it', () => {
 
 test('a row that follows no move in its turn is not put under one', () => {
   const rows = stepRows(live1().steps);
-  // Intimidate before the first choose screen.
-  assert.equal(rows[0].step.event.type, 'stat');
-  assert.deepEqual([rows[0].under, rows[0].who, rows[0].text], [false, 'Sneasler', 'Atk -1']);
+  // The leads come first, each its own action.
+  assert.deepEqual(rows.slice(0, 4).map((r) => [r.kind, r.side, r.who, r.text]), [['action', 'opp', 'Sneasler', 'came in'], ['action', 'opp', 'Garchomp', 'came in'], ['action', 'you', 'Squawkabilly', 'came in'], ['action', 'you', 'Indeedee-F', 'came in']]);
   // A switch is an action, and the choose screen that follows starts a new group.
   const sw = rowAt(rows, '訓練家派出了烈咬陸鯊！');
   assert.deepEqual([sw.kind, sw.under, sw.who, sw.text], ['action', false, 'Garchomp', 'came in']);

@@ -326,7 +326,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   async function full(id, extra = {}) {
     const has = sessions.hasLog(id); // a live capture has none until its first text
     const events = has ? sessions.readLog(id) : [];
-    return { ...status(id), ...extra, rev: has ? sessions.rev(id) : null, events, pokemon: await pokemonInfo(speciesIn(events)) };
+    const now = status(id), team = now.state === 'live' ? sessions.teamRead(id) : null, names = speciesIn(events);
+    for (const s of team?.team?.sets ?? []) if (s.species) names.add(s.species);
+    return { ...now, ...(team ? { team } : {}), ...extra, rev: has ? sessions.rev(id) : null, events, pokemon: await pokemonInfo(names) };
   }
   const finished = (id) => {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');

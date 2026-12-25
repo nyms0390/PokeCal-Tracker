@@ -1,5 +1,5 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
-// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>] [--team <Showdown paste>]
+// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>] [--team <Showdown paste>] [--teams <teams-seen.jsonl>] [--team-out <team.json>]
 // --team: a header "Nickname (Species) @ Item" names one of the player's own Pokémon (see "nicknames" below).
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
@@ -9,7 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm, speciesName, battleForm, sam
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
-import { MENU_VISIT, otherTeam, teamPaste, teamsFromReads } from './own-team.mjs';
+import { lastVisit, MENU_VISIT, otherTeam, teamCards, teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -18,6 +18,7 @@ const repo = opt('--repo', undefined);
 const lex = loadLexicon(repo);
 const rows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const allFrames = rows.filter((r) => r.regions);
+const live = !!rows[0]?.live; // from a capture, which may still be running
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');
 const profile = JSON.parse(readFileSync(profileArg.endsWith('.json') ? profileArg : new URL(`./profiles/${profileArg}.json`, import.meta.url), 'utf8'));
 const EN = profile.language === 'en';
@@ -568,6 +569,24 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     return { active, raw: [...new Set(raws)].slice(0, 8).join(' | ') };
   }
+  // The leads as they are sent out, one `lead` a slot, so that a game starts there and not at its first choose screen. Your line names the left one first, the opponent's the right one (they face you). Once
+  // that screen is read (`first`) its plates say who stands where, and who a name was that the line left open.
+  function leadSteps(first) {
+    for (const { side, base, sent } of leadLines) {
+      if (first && base.t >= turns[0].t) continue; // two sent out at once later in the game
+      const order = side === 'opp' ? ['right', 'left'] : ['left', 'right'];
+      const plates = Object.entries(first?.[side] ?? {});
+      const slots = sent.map((sp) => (sp && plates.find(([, a]) => a.species === sp.name)?.[0]) ?? null);
+      sent.forEach((sp, i) => {
+        // A name that was not read is taken from the plate of the slot left over. One that was read stands, also when the
+        // plates do not have it: it left at once, or the first choose screen read was not turn 1's.
+        const slot = slots[i] ?? order.find((x) => !slots.includes(x) && (x === order[i] || slots[1 - i])) ?? order[i];
+        const there = !sp ? first?.[side]?.[slot] : null;
+        const name = there?.species ?? sp?.name;
+        if (name) emit({ ...base, type: 'lead', conf: there ? 'likely' : conf(sp), side, slot, species: name });
+      });
+    }
+  }
   function mode(xs) {
     const c = new Map();
     for (const x of xs) c.set(x, (c.get(x) ?? 0) + 1);
@@ -710,6 +729,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     from: null, to: null, unit: unitOf(m.side), cause, ...extra });
   const STATUS_OF_DAMAGE = { poisoning: 'psn', poison: 'psn', burn: 'brn', 中毒: 'psn', 毒: 'psn', 燒傷: 'brn', 灼傷: 'brn' };
 
+  const leadLines = []; // { side, base, sent: the two Pokémon in the line's order }, the first line of each side
   const seenItemReveal = new Set();
   const seenAbilityReveal = new Set();
   emitMatch();
@@ -826,13 +846,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           break;
         }
         case 'leads': {
-          // Lead send-outs come before the first choose screen: the plates set the board; just learn names.
+          // Lead send-outs come before the first choose screen: the plates set the board. Here the names are learned, and
+          // the line is kept for the leads' own steps (leadSteps).
           const side = g.player !== undefined ? 'opp' : 'you'; // "派出了A和B！" with the trainer's name lost is still the opponent
           if (g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
-          for (const w of [g.who, g.who2]) {
-            const sp = sentOut(side, stripTitle(w));
-            if (sp && !known[side].includes(sp.name)) known[side].push(sp.name);
-          }
+          const sent = [g.who, g.who2].map((w) => sentOut(side, stripTitle(w)));
+          for (const sp of sent) if (sp && !known[side].includes(sp.name)) known[side].push(sp.name);
+          if (!leadLines.some((l) => l.side === side)) leadLines.push({ side, base, sent });
           break;
         }
         case 'item-reveal': // "X's Occa Berry lessened the damage it took!"
@@ -1606,8 +1626,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (unknown === 1 && start != null && end != null) for (const e of mine) e.conf = e.conf === 'unsure' ? 'unsure' : 'likely';
     }
   }
-  // Events before the first choose screen (Intimidate, White Herb) get their slot from its plates.
   const first = turns[0]?.snapshot?.active;
+  leadSteps(first);
+  // Events before the first choose screen (Intimidate, White Herb) get their slot from its plates.
   if (first) for (const e of events) if (e.t < turns[0].t && e.slot === null && e.side && e.species) e.slot = Object.entries(first[e.side]).find(([, a]) => a.species === base0(e.species))?.[0] ?? null;
   for (let i = 0; i < turns.length; i++) {
     const a = turns[i].snapshot?.active, b = turns[i + 1]?.snapshot?.active;
@@ -1966,7 +1987,9 @@ function splitGames(frames) {
     if (i === games.length - 1) for (const { t: c } of shown) if (c > last && c - last < IDLE) last = c;
     const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
-    if (fs.some((f) => f.choose)) out.push({ frames: fs, partial: false });
+    // A capture's newest game counts from its leads line on: its first choose screen is still to come, or the capture
+    // was stopped before it came.
+    if (fs.some((f) => f.choose) || (live && i === games.length - 1 && fs.length)) out.push({ frames: fs, partial: false });
   });
   return out;
 }
@@ -2050,7 +2073,9 @@ if (sheets.length) {
 // recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
 // one stands for the games after it. It replaces a team preview's lines (it has their items too) but those of
 // Pokémon it left out, and never a paste with stat points.
-const ownTeams = teamsFromReads(lex, teamRows.map((r) => ({ ...r.teamScreen, t: r.t })));
+const teamReads = teamRows.map((r) => ({ ...r.teamScreen, t: r.t }));
+const ownTeams = teamsFromReads(lex, teamReads);
+let lastUsed = null; // the team that stands for the last game
 if (ownTeams.length) {
   const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
   for (const r of results) {
@@ -2068,12 +2093,24 @@ if (ownTeams.length) {
     // The game starts at its team preview, or at its first battle line when no preview was read.
     const start = Math.max(m.t ?? 0, ...(m.yourTeam ? [] : r.events.slice(1, 2).map((e) => e.t ?? 0)));
     const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
+    if (r.events.length > 1) lastUsed = you?.team ?? null;
     if (!you || /^SPs:/m.test(m.yourTeam ?? '')) continue;
     // A Pokémon the sheet left out (its species not settled) keeps its team preview line.
     const onSheet = new Set(you.sets.map((x) => baseOf(x.species)));
     const kept = (m.yourTeam ?? '').split(/\n\s*\n/).filter((b) => b.trim() && !onSheet.has(baseOf(b.split(' @ ')[0].trim())));
     m.yourTeam = [teamPaste(you.team), ...kept].filter(Boolean).join('\n\n');
   }
+}
+// --team-out: the team a live capture would give its next game, known before that game starts. The last team read, the
+// last visit to the team menu (it can have shown the 狀態 tab alone, which names no Pokémon), and the last game's team.
+const teamOut = opt('--team-out', null);
+if (teamOut) {
+  const at = (t) => (liveStart != null ? liveStart + t : null), team = ownTeams.at(-1), visit = lastVisit(teamReads);
+  writeFileSync(teamOut, JSON.stringify({
+    team: team ? { t: team.t, at: at(team.t), tabs: team.tabs, sets: teamCards(team), paste: teamPaste(team) } : null,
+    visit: visit ? { ...visit, at: at(visit.t) } : null,
+    before: lastUsed ? teamCards(lastUsed) : null,
+  }));
 }
 const events = results.flatMap((r) => r.events);
 writeFileSync(outPath, events.map((e) => JSON.stringify(e)).join('\n') + '\n');

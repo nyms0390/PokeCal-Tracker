@@ -26,6 +26,7 @@ const species = { key: 'species', label: 'Pokémon', kind: 'species', required: 
 // The fields a person can change on each type of step, in the order the form shows them.
 // kind: choice (one of options), species / text (a name), number, flag (true or absent), targets, stages, lineup.
 export const FIELDS = {
+  lead: [side, slot, species],
   turn: [{ key: 'n', label: 'Turn', kind: 'number', min: 1, integer: true, required: true }, { key: 'active', label: 'Line-up', kind: 'lineup', required: true }],
   move: [side, slot, species, { key: 'move', label: 'Move', kind: 'text', required: true }, { key: 'targets', label: 'Targets', kind: 'targets' }],
   hp: [side, slot, species,
@@ -43,7 +44,7 @@ export const FIELDS = {
   end: [{ key: 'winner', label: 'Winner', kind: 'choice', options: SIDES, nullable: true }, { key: 'forfeit', label: 'Forfeit', kind: 'flag' }, { key: 'draw', label: 'Draw', kind: 'flag' }],
 };
 export const STEP_TYPES = Object.keys(FIELDS);
-export const STEP_NAME = { turn: 'Choose screen', move: 'Move', hp: 'HP change', faint: 'Faint', switch: 'Switch', mega: 'Mega Evolution', reveal: 'Item or ability', stat: 'Stat change', end: 'Game end' };
+export const STEP_NAME = { lead: 'Lead sent out', turn: 'Choose screen', move: 'Move', hp: 'HP change', faint: 'Faint', switch: 'Switch', mega: 'Mega Evolution', reveal: 'Item or ability', stat: 'Stat change', end: 'Game end' };
 export { SIDES, SLOTS, REFS, STATS, STATUSES };
 
 const baseOf = (name) => String(name ?? '').trim().replace(/-Mega(-[XYZ])?$/, '');

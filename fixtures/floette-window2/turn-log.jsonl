@@ -38,6 +38,10 @@
 {"t":215.5,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":93,"to":null,"unit":"pct","cause":"status","status":"psn"}
 {"t":220,"src":"ocr","raw":"The battle has ended due to a forfeit.","type":"end","conf":"unsure","winner":null,"forfeit":true}
 {"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
+{"t":460.75,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Floette"}
+{"t":460.75,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
+{"t":464.75,"src":"ocr","raw":"Go! Floette and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"left","species":"Floette"}
+{"t":464.75,"src":"ocr","raw":"Go! Floette and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"right","species":"Incineroar"}
 {"type":"reveal","t":469,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
 {"t":469.25,"src":"ocr","raw":"The opposing Floette's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Floette","stages":{"atk":-1}}
 {"type":"reveal","t":473,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}
@@ -115,6 +119,10 @@
 {"t":895.75,"src":"ocr","raw":"The opposing Whimsicott fainted!","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
 {"t":899.75,"src":"ocr","raw":"Liam lost!","type":"end","conf":"likely","winner":"you"}
 {"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":3,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":966.75,"src":"ocr","conf":"unsure","raw":""}
+{"t":971.25,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Floette"}
+{"t":971.25,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
+{"t":975.5,"src":"ocr","raw":"Go! Sneasler and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"left","species":"Sneasler"}
+{"t":975.5,"src":"ocr","raw":"Go! Sneasler and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"right","species":"Incineroar"}
 {"type":"reveal","t":979.25,"src":"ocr","conf":"sure","raw":"Incineroar's / Intimidate","side":"you","species":"Incineroar","ability":"Intimidate"}
 {"t":979.5,"src":"ocr","raw":"The opposing Floette's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Floette","stages":{"atk":-1}}
 {"type":"reveal","t":983.75,"src":"ocr","conf":"likely","raw":"Floette's / Flower Veil","side":"opp","species":"Floette","ability":"Flower Veil"}

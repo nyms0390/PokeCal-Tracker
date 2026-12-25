@@ -306,3 +306,19 @@ test('a Mega with a letter (Z, as X and Y) is the same Pokémon as before it Meg
     assert.deepEqual([last.active.you.left.species, last.active.you.left.hp.cur, last.bench.you.length], [`Lucario-Mega-${letter}`, 91, 0]);
   }
 });
+
+test('the leads stand on the field before turn 1 is read, and keep the HP of its plates once it is', () => {
+  const lead = (side, slot, species) => ({ type: 'lead', t: 1, src: 'ocr', conf: 'sure', side, slot, species });
+  const leads = [lead('opp', 'right', 'Regieleki'), lead('opp', 'left', 'Froslass'), lead('you', 'left', 'Gengar')];
+  const live = buildReplay(leads, { type: 'match' });
+  assert.deepEqual(live.steps.map((s) => s.focus.targets), [['opp.right'], ['opp.left'], ['you.left']]);
+  const { active, bench } = live.steps.at(-1).state;
+  assert.deepEqual([active.opp.left.species, active.opp.left.hp, active.opp.right.species, active.you.left.species, active.you.right], ['Froslass', { pct: 100 }, 'Regieleki', 'Gengar', null]);
+  assert.equal(active.you.left.hp, null, 'your HP is in points nobody has read yet');
+  assert.deepEqual(bench, { you: [], opp: [] });
+  assert.deepEqual(live.steps.map((s) => stepText(s)), ['Opposing sent out Regieleki', 'Opposing sent out Froslass', 'sent out Gengar']);
+  const plates = { you: { left: { species: 'Gengar', hp: { cur: 145, max: 145 } } }, opp: { left: { species: 'Froslass', hp: { pct: 100 } }, right: { species: 'Regieleki', hp: { pct: 100 } } } };
+  const read = buildReplay([...leads, { type: 'turn', n: 1, t: 5, field: {}, active: plates }], { type: 'match' });
+  assert.deepEqual(read.steps[2].state.active.you.left.hp, { cur: 145, max: 145 });
+  assert.deepEqual(read.steps.at(-1).state.bench, { you: [], opp: [] });
+});

@@ -135,7 +135,7 @@ export function createJobs({ sessions, maxUploadBytes, ytDlp = ['yt-dlp'], downl
     view(id) {
       const job = jobs.get(id);
       if (!job || job.state === 'cancelled') return null;
-      if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, ...(job.feed ? { paused: job.feed.idle() > sharePausedMs } : {}), ...liveStats(id) };
+      if (job.state === 'live') return { state: 'live', stopping: !!job.stopping, picture: sessions.readAs(id) != null, readAs: sessions.readAs(id), ...(job.feed ? { paused: job.feed.idle() > sharePausedMs } : {}), ...liveStats(id) };
       if (job.state === 'downloading') return { state: job.state, percent: job.percent ?? null };
       return job.state === 'running' ? { state: job.state, read: lastOcrTime(sessions.file(id, 'ocr.jsonl')), duration: job.duration ?? null } : { state: job.state };
     },
