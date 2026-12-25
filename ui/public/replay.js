@@ -189,7 +189,8 @@ const turnText = (n) => (n ? t('Turn {n}', { n }) : t('Before turn 1'));
 const messageOf = (step) => (step.event.type === 'turn' ? turnText(step.event.n) : told(step.event.raw) || stepText(step));
 let draft = null; // what is typed into a correction's form, for as long as the page is drawn in another language
 let shown = {}; // what the step list and the turn ticks were last built for
-let drawn = null; // the step the field last showed: coming to another one lets its HP bar slide
+let drawn = null; // which step the field last showed: coming to another one lets its HP bar slide. Named by game, place and
+// time, not by the step itself: a live log that grows builds its steps anew, and the bar must not slide again for that.
 // The HP change a step made, for the card it happened to: where the bar came from and the change in the Pokémon's own unit.
 function hitOf(step) {
   const e = step.event, ref = step.focus.targets[0];
@@ -211,8 +212,9 @@ function render() {
     ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', 'Tailwind')) })),
     ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', x)) }))),
   ].filter(Boolean));
-  const hit = hitOf(step), moving = drawn !== step;
-  drawn = step;
+  const showing = `${gameIndex}:${step.index}:${step.event.t}:${step.event.type}`;
+  const hit = hitOf(step), moving = drawn !== showing;
+  drawn = showing;
   for (const side of ['opp', 'you']) {
     $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => { const ref = `${side}.${slot}`; return monCard(state.active[side][slot], ref, step.focus, hit?.ref === ref ? hit : null, moving); }));
     $(`[data-bench="${side}"]`).replaceChildren(...state.bench[side].map((b) => benchMon(side, b)));
@@ -362,7 +364,7 @@ async function sendEdit(edit) {
   const next = await api(`/api/logs/${encodeURIComponent(log.id)}/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rev: log.rev, ...edit }) });
   useLog(next, next.at);
 }
-$('[data-edit]').addEventListener('click', () => setEditing(!editing));
+$('[data-edit]').addEventListener('click', () => { if (replay && !live()) setEditing(!editing); });
 // A log with nothing left to replay (every step deleted) still offers the way back.
 function nothingToReplay() {
   const none = !games.length;
@@ -507,7 +509,8 @@ function showPanel() {
   for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String(b.dataset.panel === on));
   if (on === 'sets') sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
 }
-for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; render(); });
+// A capture that has read no battle yet has tabs (your team can be known first) but nothing to draw again.
+for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; if (replay) render(); else showPanel(); });
 
 const LIVE_POLL_MS = 1000;
 let liveTimer;
@@ -560,6 +563,10 @@ function renderLive() {
     return;
   }
 
+  // Also before the first battle, when nothing else draws the tabs: no correction and no review while it runs.
+  editing = false;
+  q('edit').hidden = true;
+  showPanel();
   const mine = feedingThis(), lost = log.source.shared && !log.stopping && (mine ? !share.sharing() : log.paused);
   if (lost) fixing = null;
   if (asking) q('live-tools').hidden = true;
