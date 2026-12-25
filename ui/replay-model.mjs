@@ -4,6 +4,7 @@
 //   splitGames(events)  -> [{ match, events, first }]    one entry per `match` event; `first` is the line of
 //                                                        the game's first event in the whole log
 //   buildReplay(events) -> { match, steps, turns: [{ index, n }], result } for ONE game's events
+//   gameSummary(replay) -> { result, turns, seen: { you: [{ species, fainted }], opp: […] } }
 //
 // A step is one turn-log event plus the state of the field after it:
 //   { index, turn, turnIndex, event, focus, state }            turnIndex counts `turn` events (0 = before the first), so a
@@ -194,6 +195,23 @@ export function buildReplay(events, match = null) {
   // The stretch before the first choose screen only counts as a turn when something happened in it.
   const used = new Set(steps.map((s) => s.turnIndex));
   return { match, steps, turns: turns.filter((t) => used.has(t.index)), result };
+}
+
+// What a game came to, for the line above the field: its result, how many turns it took, and the Pokémon each side
+// showed, in the order they first appeared, each as it stood at the end.
+export function gameSummary(replay) {
+  const order = { you: [], opp: [] }, last = { you: new Map(), opp: new Map() };
+  for (const { state } of replay.steps) {
+    for (const side of SIDES) {
+      for (const m of [...SLOTS.map((slot) => state.active[side][slot]), ...state.bench[side]]) {
+        if (!m) continue;
+        const key = baseOf(m.species);
+        if (!last[side].has(key)) order[side].push(key);
+        last[side].set(key, { species: m.species, fainted: !!m.fainted });
+      }
+    }
+  }
+  return { result: replay.result, turns: Math.max(0, ...replay.turns.map((t) => t.n)), seen: Object.fromEntries(SIDES.map((side) => [side, order[side].map((key) => last[side].get(key))])) };
 }
 
 export { baseOf };
