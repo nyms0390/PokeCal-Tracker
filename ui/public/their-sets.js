@@ -157,30 +157,35 @@ export function theirSets({ host, sprite, go }) {
   function card(c, index) {
     const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
     const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
-    const picture = sprite(c.form, data.pokemon[c.form] ?? data.pokemon[c.species], c.side);
+    const choose = c.forms.length > 1;
+    // Only a card with a chooser goes by the form: the others keep the name they always had.
+    const shownAs = choose ? c.form : c.species;
+    const picture = sprite(shownAs, data.pokemon[shownAs] ?? data.pokemon[c.species], c.side);
     const meta = SAYS[c.state](c, Boolean(data.broadcast));
     // Its name does not tell its form: the title is the form the readings point to, marked unsure until somebody
     // chooses it. A card with a chooser cannot be one button, so its title is the button that opens it.
-    const choose = c.forms.length > 1;
     const toggle = () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); };
-    const name = el('strong', { textContent: nameOf('pokemon', c.form) });
+    const name = el('strong', { textContent: nameOf('pokemon', shownAs) });
     let title = name;
     if (choose) {
       const pick = el('select', { className: 'form-pick' },
         el('option', { value: '', textContent: t('Auto · from the readings'), selected: !c.picked }),
         ...c.forms.map((f) => el('option', { value: f, textContent: nameOf('pokemon', f), selected: c.picked === f })));
+      pick.dataset.form = `${c.side ?? 'opp'}:${c.base}`;
       pick.setAttribute('aria-label', t('Form of {name}', { name: nameOf('pokemon', c.base) }));
       pick.addEventListener('click', (e) => e.stopPropagation());
       pick.addEventListener('change', async () => {
         pick.disabled = true;
         try { await api(`/api/logs/${encodeURIComponent(about.id)}/form`, { method: 'POST', body: JSON.stringify({ game: about.game, side: c.side ?? 'opp', species: c.base, form: pick.value || null }) }); selected = null; await load(); } catch (e) { error = e.message; draw(true); }
+        // The cards were built anew: the keyboard stays on this chooser.
+        [...host.querySelectorAll('select.form-pick')].find((x) => x.dataset.form === pick.dataset.form)?.focus({ preventScroll: true });
       });
       const opener = opens ? el('button', { type: 'button', className: 'set-title' }, name) : name;
       if (opens) { opener.setAttribute('aria-expanded', String(on)); opener.addEventListener('click', (e) => { e.stopPropagation(); toggle(); }); }
       title = el('span', { className: 'set-title-row' }, opener, pick, c.formUnsure ? span('pill warning', t('unsure')) : null);
     }
     const whole = opens && !choose;
-    const head = el(whole ? 'button' : 'div', { className: `set-head${opens && choose ? ' opens' : ''}` }, picture,
+    const head = el(whole ? 'button' : 'div', { className: `set-head${choose ? ' pick' : ''}${opens && choose ? ' opens' : ''}` }, picture,
       el('span', { className: 'set-name' }, title,
         // One "unsure" a card: beside the name it is about the form, here about the readings.
         el('span', { className: 'set-meta' }, meta, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),

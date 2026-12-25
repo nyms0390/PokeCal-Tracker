@@ -122,7 +122,7 @@ export function createSessions(sessionsDir) {
     saveTeam: (id, text) => writeFileSync(file(id, 'team.txt'), text),
 
     // The forms chosen on the Battle page for Pokémon whose name does not tell them: { '<first game of the match, from 0>|<side>|<species>': form }.
-    forms: (id) => { try { return JSON.parse(readFileSync(file(id, 'forms.json'), 'utf8')); } catch { return {}; } },
+    forms: (id) => { try { const kept = JSON.parse(readFileSync(file(id, 'forms.json'), 'utf8')); return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}; } catch { return {}; } },
     saveForms: (id, forms) => writeFileSync(file(id, 'forms.json'), JSON.stringify(forms)),
 
     addTeamsSeen(id, rows) { if (rows.length && existsSync(dir(id))) appendFileSync(file(id, 'teams-seen.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join('')); },

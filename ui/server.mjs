@@ -375,10 +375,14 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
     const { ctx, formsOf, sameMatch } = await loadReviewer();
     const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
-    const [first] = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
+    const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g)), [first] = together;
     const entry = ctx.pokemonLookup.get(String(species ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''));
     const choices = formsOf(ctx, entry).map((f) => f.name);
     if (!['you', 'opp'].includes(side) || choices.length < 2 || (form != null && !choices.includes(form))) throw new HttpError(400, 'That is not a form this Pokémon can be.');
+    // Only for a Pokémon that side has in this match.
+    const baseOf = (name) => { const x = ctx.pokemonLookup.get(String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')); return x?.baseSpecies ?? x?.name; };
+    const there = together.flatMap((i) => games[i].events).some((e) => (e.type === 'turn' ? ['left', 'right'].map((slot) => e.active?.[side]?.[slot]?.species) : e.side === side ? [e.species, e.in, e.out, e.form] : []).some((name) => name && baseOf(name) === entry.name));
+    if (!there) throw new HttpError(400, 'That is not a form this Pokémon can be.');
     const forms = sessions.forms(id), key = `${first}|${side}|${entry.name}`;
     if (form == null) delete forms[key]; else forms[key] = form;
     sessions.saveForms(id, forms);

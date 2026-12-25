@@ -436,11 +436,16 @@ test('the form of a Pokémon whose name does not tell it can be chosen, per matc
   // Another match of the session keeps its own.
   assert.equal((await card(2)).picked, null);
 
-  for (const bad of [{ game: 1, side: 'opp', species: 'Indeedee', form: 'Rotom-Wash' }, { game: 1, side: 'opp', species: 'Politoed', form: 'Politoed' }, { game: 1, side: 'them', species: 'Indeedee', form: 'Indeedee' }]) assert.equal((await choose(bad)).status, 400);
+  for (const bad of [{ game: 1, side: 'opp', species: 'Indeedee', form: 'Rotom-Wash' }, { game: 1, side: 'opp', species: 'Politoed', form: 'Politoed' }, { game: 1, side: 'them', species: 'Indeedee', form: 'Indeedee' }, { game: 1, side: 'you', species: 'Indeedee', form: 'Indeedee' }, { game: 1, side: 'opp', species: 'Rotom', form: 'Rotom-Wash' }]) assert.equal((await choose(bad)).status, 400);
   assert.equal((await post(`/api/logs/${id}/form`, 'not json')).status, 400);
   assert.equal((await choose({ game: 9, side: 'opp', species: 'Indeedee', form: 'Indeedee' })).status, 404);
   assert.equal((await card(1)).picked, 'Indeedee');
 
   assert.equal((await choose({ game: 1, side: 'opp', species: 'Indeedee', form: null })).status, 200);
   assert.deepEqual(await card(1), auto);
+  // A file that is not what was saved is taken as no choice.
+  writeFileSync(join(sessionsDir, id, 'forms.json'), 'null');
+  assert.deepEqual(await card(1), auto);
+  assert.equal((await choose({ game: 1, side: 'opp', species: 'Indeedee', form: 'Indeedee-F' })).status, 200);
+  assert.equal((await card(1)).picked, 'Indeedee-F');
 });
