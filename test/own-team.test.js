@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProfile } from '../reader/gates.mjs';
 import { readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
+import { buildLibrary } from '../reader/icons.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon, speciesName } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
@@ -574,4 +575,87 @@ test('the review takes your sets from a team sheet paste with stat points as exa
   // --team still wins over the sheet.
   const other = politoed.replace('12 Def / 22 SpA', '32 SpA');
   assert.equal(reviewLog(ctx, log(politoed), { teamPaste: other }).own.find((o) => o.species === 'Politoed').state.sp.spa, 32);
+});
+
+// ---------- forms that share a name: the card's picture ----------
+// A sprite of flat colour discs, and the same drawn on a card of the menu where the game draws its picture.
+function disc(seed) {
+  const size = 120, data = new Uint8Array(size * size * 4);
+  let s = seed;
+  const r = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+  for (let d = 0; d < 5; d++) {
+    const cx = 30 + r() * 60, cy = 30 + r() * 60, rad = 12 + r() * 22, c = [r() * 255, r() * 255, r() * 255];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= rad ** 2) data.set([...c, 255], (y * size + x) * 4);
+  }
+  return { width: size, height: size, data };
+}
+function drawOnCard(f, sprite, card) {
+  const origins = TEAM_SCREEN.rows.flatMap((y) => TEAM_SCREEN.cols.map((x) => [x, y]));
+  const k = f.width / 1280, [ix, iy, size] = TEAM_SCREEN.icon, drawn = Math.round(size * k);
+  const x0 = Math.round((origins[card][0] + ix) * k), y0 = Math.round((origins[card][1] + iy) * k);
+  for (let y = 0; y < drawn; y++) for (let x = 0; x < drawn; x++) {
+    const sp = (Math.floor(y * 120 / drawn) * 120 + Math.floor(x * 120 / drawn)) * 4;
+    if (sprite.data[sp + 3] >= 128) f.data.set(sprite.data.subarray(sp, sp + 3), ((y0 + y) * f.width + x0 + x) * 3);
+  }
+}
+
+test('the team menu read names the Pokémon each card\'s picture shows, when given the icons', async () => {
+  const names = ['Tatsugiri', 'Tatsugiri-Droopy', 'Tatsugiri-Stretchy', 'Dondozo', 'Gengar'];
+  const sprites = Object.fromEntries(names.map((n, i) => [n, disc(40 + i)]));
+  const library = buildLibrary(names.map((species) => ({ species, shiny: false, ...sprites[species] })));
+  const rec = { read: async (imgs) => imgs.map(() => ({ text: '' })) };
+  for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+    const f = frameWith({ tab: 'ability', width, height });
+    drawOnCard(f, sprites.Dondozo, 0);
+    drawOnCard(f, sprites['Tatsugiri-Droopy'], 1);
+    const { mons } = await readTeamTab(rec, f, 'ability', { library });
+    // A card with no picture the matcher is sure of has no icon; nor has any card when no library is given.
+    assert.deepEqual(mons.map((m) => m.icon?.species ?? null), ['Dondozo', 'Tatsugiri-Droopy', null, null, null, null]);
+    assert.ok((await readTeamTab(rec, f, 'ability')).mons.every((m) => !('icon' in m)));
+  }
+});
+
+test('the card\'s picture settles a form the stats, ability and moves leave open, and never overrules them', () => {
+  const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
+  const card = (sp, ab, item, moves, icon) => ({ species: zh(lex.pokemon, sp), ability: zh(lex.abilities, ab), item: zh(lex.items, item), moves: moves.map((m) => zh(lex.moves, m)), ...(icon ? { icon: { species: icon, shiny: false, score: 20, margin: 14 } } : {}) });
+  const mons = (pictures) => [
+    card('Tatsugiri', 'Commander', 'Focus Sash', ['Draco Meteor', 'Muddy Water', 'Icy Wind', 'Protect'], pictures && 'Tatsugiri-Droopy'),
+    // Intimidate and these moves are every Squawkabilly's; the white and yellow ones have another third ability.
+    card('Squawkabilly', 'Intimidate', 'Sitrus Berry', ['Fake Out', 'Protect', 'Parting Shot', 'Quash'], pictures && 'Squawkabilly-White'),
+    card('Maushold', 'Friend Guard', 'Rocky Helmet', ['Follow Me', 'Protect', 'Helping Hand', 'Super Fang'], pictures && 'Maushold-Four'),
+    // Minus is the Low Key form's ability: the picture of the other form does not change that.
+    card('Toxtricity', 'Minus', 'Choice Scarf', ['Overdrive', 'Sludge Bomb', 'Protect', 'Snarl'], pictures && 'Toxtricity'),
+    // A picture of another species says nothing about the form.
+    { ...ABILITY.mons[1], ...(pictures ? { icon: { species: 'Gengar', shiny: false, score: 20, margin: 14 } } : {}) },
+    // 肯泰羅 is Tauros and its three Paldean breeds, which differ in type; every one of them learns these.
+    card('Tauros', 'Intimidate', 'Sitrus Berry', ['Protect', 'Close Combat', 'Earthquake', 'Rock Slide'], pictures && 'Tauros-Paldea-Aqua'),
+  ];
+  const [plain] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(false), t: 0 }]);
+  assert.deepEqual(plain.sets.slice(0, 5).map((x) => x.species), ['Tatsugiri', 'Squawkabilly', 'Maushold', 'Toxtricity-Low-Key', 'Garchomp']);
+  // Without the picture the Tauros is one of several that differ: not settled, so left out of the paste.
+  assert.ok(plain.sets[5].unsure.includes('species'));
+  assert.doesNotMatch(teamPaste(plain), /Tauros/);
+  const [seen] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(true), t: 0 }]);
+  assert.deepEqual(seen.sets.slice(0, 5).map((x) => x.species), ['Tatsugiri-Droopy', 'Squawkabilly-White', 'Maushold-Four', 'Toxtricity-Low-Key', 'Garchomp']);
+  assert.deepEqual(seen.sets.map((x) => x.unsure.includes('species')), [false, false, false, false, false, false]);
+  assert.equal(seen.sets[5].species, 'Tauros-Paldea-Aqua');
+  assert.match(teamPaste(seen), /^Tatsugiri-Droopy @ Focus Sash\nAbility: Commander/);
+  // Two showings whose pictures disagree settle no form.
+  const other = mons(true); other[0] = { ...other[0], icon: { ...other[0].icon, species: 'Tatsugiri-Stretchy' } };
+  const [clash] = teamsFromReads(lex, [{ tab: 'ability', mons: mons(true), t: 0 }, { tab: 'status', mons: other.map((m) => ({ stats: {}, up: null, down: null, icon: m.icon })), t: 3 }]);
+  assert.equal(clash.sets[0].species, 'Tatsugiri');
+});
+
+test('a picture of the stats\' other form does not rename a Pokémon whose stats say which it is', () => {
+  // Indeedee: the female has other base stats. Stats of the male with a female picture stay the male.
+  const male = lex.allPokemon.find((p) => p.name === 'Indeedee');
+  const zh = (tab, n) => tab.entries.find((e) => e.name === n).aliases.find((a) => /[\u4e00-\u9fff]/.test(a));
+  const icon = { species: 'Indeedee-F', shiny: false, score: 20, margin: 14 };
+  const ability = { tab: 'ability', mons: [{ species: zh(lex.pokemon, 'Indeedee'), ability: zh(lex.abilities, 'Psychic Surge'), item: zh(lex.items, 'Focus Sash'), moves: ['Follow Me', 'Protect', 'Helping Hand', 'Psychic'].map((m) => zh(lex.moves, m)), icon }, ...ABILITY.mons.slice(1)] };
+  const value = (k) => (k === 'hp' ? male.baseStats.hp + 75 : male.baseStats[k] + 20);
+  const status = { tab: 'status', mons: [{ stats: Object.fromEntries(['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map((k) => [k, { value: String(value(k)), sp: '0' }])), up: null, down: null }, ...STATUS.mons.slice(1)] };
+  const [team] = teamsFromReads(lex, [{ ...ability, t: 0 }, { ...status, t: 4 }]);
+  assert.deepEqual([team.sets[0].species, team.sets[0].unsure.includes('species')], ['Indeedee', false]);
+  const [female] = teamsFromReads(lex, [{ ...ability, t: 0 }]);
+  assert.equal(female.sets[0].species, 'Indeedee-F'); // no stats shown: the picture is all there is
 });

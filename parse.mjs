@@ -5,7 +5,7 @@
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexicon.mjs';
+import { loadLexicon, match, levenshtein, megaForm, speciesName, battleForm, sameInBattle } from './lexicon.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
@@ -1804,10 +1804,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 // Forms share a zh-TW name (風速狗 is Arcanine and Arcanine-Hisui), so the name alone picks one. A move the picked
 // form can't learn but exactly one sibling form can (Head Smash) settles it: relabel that side's species everywhere.
 const moveId = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-// The icon settles it before that: it shows the form itself.
-const REGIONAL = /-(?:Alola|Galar|Hisui|Paldea)|-F$/;
+// The icon settles it before that: it shows the form itself. A form is an answer when the Pokémon keeps it for the
+// whole battle and it differs from the plain one in stats, types or abilities (a regional form, a female Indeedee,
+// Lycanroc-Dusk, Toxtricity-Low-Key, a white Squawkabilly). A form the same in battle keeps the plain name, which is the
+// one the usage lists go by; a form taken during the battle (Palafin-Hero) is not what the Pokémon is.
+const kept = (form) => {
+  const p = pokemonEntry(form), plain = p && pokemonEntry(p.baseSpecies ?? p.name);
+  return Boolean(p) && !battleForm(form) && (!plain || plain === p || !sameInBattle(p, plain));
+};
 // The form of a species that the plates' icons of one side show on two samples or more, and more often than any other
-// of its looks: among its Megas (`mega`), or among the others, where only a regional form (REGIONAL) is an answer.
+// of its looks: among its Megas (`mega`), or among the others, where only a form it keeps (kept) is an answer.
 function iconForm(frames, side, species, mega) {
   const base = baseOf(species), count = new Map();
   // The team select screen shows the opponent's six too, also the ones a plate never showed.
@@ -1818,7 +1824,7 @@ function iconForm(frames, side, species, mega) {
     if (/-Mega/.test(ic.species) === mega) count.set(ic.species, (count.get(ic.species) ?? 0) + 1);
   }
   const [best, next] = [...count].sort((a, b) => b[1] - a[1]);
-  return best && best[1] >= 2 && best[1] > (next?.[1] ?? 0) && (mega || REGIONAL.test(best[0])) ? best[0] : null;
+  return best && best[1] >= 2 && best[1] > (next?.[1] ?? 0) && (mega || kept(best[0])) ? best[0] : null;
 }
 function fixForms(events, frames) {
   const byName = new Map(lex.allPokemon.map((p) => [p.name, p]));

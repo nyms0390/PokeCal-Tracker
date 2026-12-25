@@ -9,9 +9,20 @@ import { locate, teamIn, jpegSize, areaToBox, boxToArea } from './locate.mjs';
 import { FFMPEG } from './source.mjs';
 import { loadRecognizer } from './rec.mjs';
 import { modelFiles } from './models.mjs';
+import { iconsComplete, loadLibrary } from './icons.mjs';
+import { loadLexicon } from '../lexicon.mjs';
 
 const profiles = allProfiles(fileURLToPath(new URL('../profiles', import.meta.url)));
 let rec = null;
+// The Pokémon icons, loaded the first time a team menu is read, when the reader has downloaded them (track.mjs does on
+// its first run with such a profile). Without them the menu is read as before, by its text.
+let icons;
+function library() {
+  if (icons === undefined) {
+    try { const names = loadLexicon().allPokemon.map((p) => p.name); icons = iconsComplete(names) ? loadLibrary({ names }) : null; } catch (e) { console.error(`locate: reading without Pokémon icons (${e.message})`); icons = null; }
+  }
+  return icons;
+}
 
 function decode(jpeg) {
   const size = jpegSize(jpeg);
@@ -36,7 +47,7 @@ process.on('message', async ({ id, jpeg, also = [], first = null }) => {
     rec ??= await loadRecognizer({ ...(await modelFiles('ppocrv6-small', {})), threads: 2 });
     const { found, guess } = await locate({ rec, profiles, frame, also: also.map((a) => areaToBox(a, frame)), first });
     // Where the game is does not hang on the team.
-    const team = await teamIn(rec, profiles, frame, found).catch((e) => { console.error(`locate: the team was not read: ${e.message}`); return null; });
+    const team = await teamIn(rec, profiles, frame, found, { library }).catch((e) => { console.error(`locate: the team was not read: ${e.message}`); return null; });
     process.send({ id, ...(team ? { team } : {}), found: found && { area: boxToArea(found.box, frame), profile: found.profile, ...(found.menu ? { menu: true } : {}), ...(found.sheet ? { sheet: true } : {}) }, guess: guess && { area: boxToArea(guess.box, frame), ratio: guess.ratio } });
   } catch (e) { process.send({ id, error: e.message }); }
 });

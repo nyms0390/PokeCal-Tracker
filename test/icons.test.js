@@ -6,7 +6,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildLibrary, decodePNG, fetchIcons, iconsComplete, LAYOUTS, loadLibrary, matchIcon, readIcons, slotBoxes, spriteId } from '../reader/icons.mjs';
+import { buildLibrary, decodePNG, fetchIcons, iconsComplete, LAYOUTS, loadLibrary, matchIcon, readIcons, slotBoxes, spriteId, spritesOf } from '../reader/icons.mjs';
 
 // A small seeded generator, so every run draws the same pictures.
 function rng(seed) {
@@ -379,6 +379,38 @@ test('a sprite folder counts as whole only after a download ran to its end', asy
     writeFileSync(join(dir, '.complete'), mark);
     // A catalog that has grown since needs another download.
     assert.equal(iconsComplete(['Pikachu', 'Eevee', 'Mew'], dir), false);
+  } finally {
+    globalThis.fetch = realFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- one Pokémon, several pictures ----------
+test('a Pokémon with looks the catalog does not name is matched by any of them, as that Pokémon', async () => {
+  // Where the sprite set and the catalog name a picture differently.
+  assert.deepEqual(['Maushold', 'Maushold-Four', 'Gourgeist-Super', 'Meowstic-M-Mega'].map(spriteId), ['maushold-three', 'maushold', 'gourgeist-jumbo', 'meowstic-mega']);
+  assert.deepEqual(spritesOf(['Pyroar', 'Pikachu']), [['pyroar', 'Pyroar'], ['pyroar-female', 'Pyroar'], ['pikachu', 'Pikachu']]);
+  assert.ok(spritesOf(['Florges']).some(([id]) => id === 'florges-blue') && spritesOf(['Vivillon']).length === 18);
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-icons-'));
+  const pictures = { 'pyroar': sprite(700), 'pyroar-female': sprite(701), 'shiny/pyroar': sprite(700, 1), 'shiny/pyroar-female': sprite(701, 1), 'pikachu': sprite(702), 'shiny/pikachu': sprite(702, 1) };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const s = pictures[String(url).split('/sprites/')[1].replace(/\.png$/, '')];
+    if (!s) return { ok: false, status: 404, url };
+    const buf = png(s.width, s.height, s.data, () => 0);
+    return { ok: true, status: 200, url, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) };
+  };
+  try {
+    // The download asks for the other looks too.
+    assert.equal((await fetchIcons(['Pyroar', 'Pikachu'], { dir, log: () => {} })).got, 6);
+    const lib = loadLibrary({ dir, names: ['Pyroar', 'Pikachu'] });
+    const f = frame(1280, 720);
+    draw(f, pictures['pyroar-female'], 300, 200, 72);
+    draw(f, pictures['shiny/pyroar-female'], 600, 200, 72);
+    const female = matchIcon(lib, f, [300, 200, 72]), shiny = matchIcon(lib, f, [600, 200, 72]);
+    // A look of its own species is not a rival: the match is as sure as any, and shiny goes by the same look's twin.
+    assert.deepEqual([female.species, female.shiny, female.confident], ['Pyroar', false, true]);
+    assert.deepEqual([shiny.species, shiny.shiny, shiny.confident], ['Pyroar', true, true]);
   } finally {
     globalThis.fetch = realFetch;
     rmSync(dir, { recursive: true, force: true });
