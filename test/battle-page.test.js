@@ -106,7 +106,9 @@ test('an HP change that was not read is not told as a hit', () => {
     { type: 'move', t: 1, side: 'opp', slot: 'right', species: 'Garchomp', move: 'Earthquake', targets: ['you.left', 'you.right'] },
     { type: 'hp', t: 2, side: 'you', slot: 'right', species: 'Sceptile', from: null, to: null, unit: 'pct', cause: 'move', src: 'inferred' },
   ]);
-  assert.deepEqual(eventLine(g.steps.find((s) => s.event.t === 2)), { what: 'Sceptile', result: 'HP not read', loss: false });
+  assert.deepEqual(eventLine(g.steps.find((s) => s.event.t === 2)), { what: 'Sceptile', result: 'HP not read', loss: false });  // A hit the game announced keeps its move, also where the plate was not read (the saved broadcast, 39.5 s).
+  const read = game('floette-window2', 1).steps.find((x) => x.event.t === 39.5 && x.event.type === 'hp');
+  assert.deepEqual([read.event.src, read.event.to, eventLine(read).what], ['ocr', null, 'Glimmora’s Sludge Bomb hit Floette']);
 });
 
 test('HP that stayed the same is "no damage" only after a move', () => {

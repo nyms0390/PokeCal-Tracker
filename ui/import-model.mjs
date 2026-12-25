@@ -8,10 +8,15 @@ export function sourceOf(text) {
   return { kind: /^(https?:\/\/|www\.|([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\/)/i.test(value) ? 'link' : 'path', value };
 }
 
-// A dropped or browsed file: a video by its ending. Anything else goes to the reader of saved files, which takes a turn
-// log or an OCR file under any name and says why another file is neither.
-export const VIDEO_ENDINGS = ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'ts', 'mts', 'm2ts', 'avi', 'flv', 'wmv', 'mpg', 'mpeg'];
-export const fileKind = (name) => (new RegExp(`\\.(${VIDEO_ENDINGS.join('|')})$`, 'i').test(name) ? 'video' : 'log');
+// A dropped or browsed file, from its name, the type the browser gives it and its first characters (`head`): a saved
+// turn log or OCR file is lines of JSON under any name; a video is one by its type or a known ending; a file named like
+// a saved one goes to the reader of saved files, which says what is wrong with it. null: neither, so nothing is sent.
+const VIDEO_ENDINGS = /\.(mp4|mov|m4v|mkv|webm|ts|mts|m2ts|avi|flv|wmv|mpg|mpeg)$/i;
+export function fileKind({ name, type = '', head = '' }) {
+  if (head.replace(/^\ufeff/, '').trimStart().startsWith('{')) return 'log';
+  if (type.startsWith('video/') || VIDEO_ENDINGS.test(name)) return 'video';
+  return /\.(jsonl|json|txt|log)$/i.test(name) ? 'log' : null;
+}
 
 // Who a log's battles are between, from its games (sessions.mjs summarize): per side the player's name and the two
 // Pokémon it first led with. One capture can hold several matches, so a side whose games name different players has

@@ -215,7 +215,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .play[data-shows="play"] .i-play, .play[data-shows="pause"] .i-pause, .play[data-shows="replay"] .i-replay { display: inline; }
 /* A turn is as wide as it has steps, and each step is a tick. */
 .turns { flex: 1 1 240px; min-width: 0; display: flex; gap: 8px; }
-.turn-tick { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.turn-tick { flex: 1 1 0; min-width: 0; white-space: nowrap; min-height: 40px; padding: 0; border: 0; box-shadow: none; background: transparent; display: flex; flex-direction: column; gap: 5px; justify-content: center; align-items: stretch; text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+/* A turn's label that has no room is left out, never cut (replay.js fitTurnLabels); the turn shown keeps its own. */
+.turn-tick > span:last-child { overflow: hidden; }
+.turn-tick.tight > span:last-child { visibility: hidden; }
+.turn-tick.tight[aria-current="true"] > span:last-child { visibility: visible; overflow: visible; position: relative; z-index: 1; }
 .ticks { display: flex; gap: 2px; align-items: center; height: 12px; }
 .ticks i { flex: 1; min-width: 1px; height: 8px; border-radius: 2px; background: var(--line); }
 .ticks i.done { background: var(--accent); opacity: 0.55; }

@@ -21,10 +21,15 @@ test('one line takes a path or a YouTube link, and says which it is', () => {
   assert.equal(sourceOf('   '), null);
 });
 
-test('a dropped file is a video by its ending, and a saved file otherwise', () => {
-  for (const name of ['match.mp4', 'MATCH.MOV', 'window2.ts', 'a.mkv', 'a.webm', 'a.m4v', 'a.avi']) assert.equal(fileKind(name), 'video', name);
-  // Anything else goes to the reader of saved files, which says why it is not one (review M-20261225-08).
-  for (const name of ['turn-log.jsonl', 'OCR.JSONL', 'log.json', 'log.txt', 'battle.log', 'turn-log', 'photo.png', 'archive.zip', 'log.jsonl.gz']) assert.equal(fileKind(name), 'log', name);
+test('a dropped file is told by how it starts, then by what it says it is', () => {
+  // A saved turn log or OCR file is lines of JSON, under any name.
+  for (const [name, head] of [['turn-log.jsonl', '{"type":"match"'], ['battle.log', '\ufeff {"t":1'], ['turn-log', '{'], ['clip.mp4', '{"type":"turn"']]) assert.equal(fileKind({ name, type: '', head }), 'log', name);
+  // A video by its type or its ending, whatever ending that is.
+  for (const [name, type] of [['match.mp4', 'video/mp4'], ['clip.3gp', 'video/3gpp'], ['big.ogv', 'video/ogg'], ['window2.ts', ''], ['a.MKV', ''], ['a.mov', '']]) assert.equal(fileKind({ name, type, head: '\u0000\u0000\u0000 ftyp' }), 'video', name);
+  // A file named like a saved one goes to the reader of saved files, which says what is wrong with it.
+  for (const name of ['empty.jsonl', 'notes.txt', 'log.json']) assert.equal(fileKind({ name, type: 'text/plain', head: 'hello' }), 'log', name);
+  // Anything else is neither, and is not sent anywhere (review M-20261225-08: a picture was read as a recording).
+  for (const [name, type] of [['photo.png', 'image/png'], ['archive.zip', 'application/zip'], ['log.jsonl.gz', 'application/gzip'], ['recording', '']]) assert.equal(fileKind({ name, type, head: 'PK\u0003\u0004' }), null, name);
 });
 
 test('the list is told each game\'s players and the two Pokémon each side led with', () => {

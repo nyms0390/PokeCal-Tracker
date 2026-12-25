@@ -109,8 +109,8 @@ export function eventLine(step) {
   if (e.type !== 'hp') return { what: [row.who, row.text].filter(Boolean).join(getLocale() === 'en' ? ' ' : ''), result: null, loss: false };
   const { loss } = hpChange(e);
   const [side, slot] = (focus.actor ?? '').split('.');
-  // No hit is told where the HP was not read: the parser only knows a move should have reached this Pokémon.
-  const actor = focus.move && e.to != null ? state.active[side]?.[slot] : null;
+  // No hit is told where the parser only worked out that a move should have reached this Pokémon and no HP was read.
+  const actor = focus.move && !(e.src === 'inferred' && e.to == null) ? state.active[side]?.[slot] : null;
   if (!actor) return { what: row.who, result: row.text, loss };
   return { what: t('{who}’s {move} hit {target}', { who: mon(actor.species), move: nameOf('move', focus.move), target: row.who }), result: row.text, loss };
 }

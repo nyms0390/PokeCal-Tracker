@@ -296,8 +296,15 @@ async function importVideoFile(file) {
   refresh();
 }
 
-// One place takes every file: a saved log or OCR file by its ending, a video otherwise.
-const takeFile = (file) => (fileKind(file.name) === 'log' ? importFile(file) : importVideoFile(file));
+// One place takes every file. What it is, is read from its first characters, its type and its name (fileKind).
+async function takeFile(file) {
+  let head = '';
+  try { head = await file.slice(0, 64).text(); } catch { /* unreadable: told by type and name */ }
+  const kind = fileKind({ name: file.name, type: file.type, head });
+  if (kind === 'log') importFile(file);
+  else if (kind === 'video') importVideoFile(file);
+  else say('{file}: neither a video nor a saved turn log or OCR file.', { file: file.name });
+}
 const zone = $('[data-drop]');
 // Only files are taken here: a link or text dragged onto the line is the browser's to put in it.
 const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');

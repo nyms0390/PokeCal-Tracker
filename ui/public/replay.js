@@ -249,9 +249,14 @@ function keepHeight() {
   body.style.minHeight = `${most}px`;
   drawField(replay.steps[at], false);
   drawArrow(replay.steps[at].focus); // the cards may stand elsewhere now
+  fitTurnLabels();
+}
+// With many turns a tick is narrower than "T12": such a label is left out, and the turn shown keeps its own.
+function fitTurnLabels() {
+  for (const b of document.querySelectorAll('[data-turns] .turn-tick')) { b.classList.remove('tight'); const label = b.lastElementChild; b.classList.toggle('tight', label.scrollWidth > label.clientWidth); }
 }
 let resized = null;
-window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at].focus); clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
+window.addEventListener('resize', () => { if (replay) { drawArrow(replay.steps[at].focus); fitTurnLabels(); } clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
 
 function render() {
   const step = replay.steps[at];
@@ -302,6 +307,7 @@ function render() {
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
+  fitTurnLabels();
   for (const i of document.querySelectorAll('[data-turns] i')) { const n = Number(i.dataset.step); i.classList.toggle('done', n < at); i.classList.toggle('now', n === at); }
 
   const play = $('[data-act="play"]'), playWord = t(playing ? 'Pause' : atNewest() ? 'Replay' : 'Play');

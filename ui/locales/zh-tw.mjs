@@ -120,7 +120,7 @@ export const MESSAGES = {
   'Draw after {n} turn': '{n} 回合後平手', 'Draw after {n} turns': '{n} 回合後平手', '{name} won in {n} turn': '{name}在 {n} 回合獲勝', '{name} won in {n} turns': '{name}在 {n} 回合獲勝',
   'You won in {n} turn': '你在 {n} 回合獲勝', 'You won in {n} turns': '你在 {n} 回合獲勝', 'You lost in {n} turn': '你在 {n} 回合落敗', 'You lost in {n} turns': '你在 {n} 回合落敗',
   'Forfeit after {n} turn': '{n} 回合後有一方棄權', 'Forfeit after {n} turns': '{n} 回合後有一方棄權', 'No result, {n} turn read': '沒有結果，讀到 {n} 回合', 'No result, {n} turns read': '沒有結果，讀到 {n} 回合',
-  'to {hp}': '剩 {hp}', 'no damage': '沒有傷害', 'no change': '沒有變化', '{hp} left': '剩 {hp}', '{change} ({left})': '{change}（{left}）',
+  'to {hp}': '剩 {hp}', 'no damage': '沒有傷害', 'no change': '沒有變化', '{file}: neither a video nor a saved turn log or OCR file.': '{file}：不是影片，也不是存好的回合紀錄或 OCR 檔。', '{hp} left': '剩 {hp}', '{change} ({left})': '{change}（{left}）',
   'used {move} on {target}': '對{target}使出{move}', 'used {move}': '使出{move}', 'came in for {name}': '上場，換下{name}', 'came in': '上場', 'Mega Evolved into {form}': '超級進化為{form}',
   'holds {what}': '攜帶{what}', 'has {what}': '的特性是{what}', '{who}’s {move} hit {target}': '{who}的{move}擊中{target}',
 

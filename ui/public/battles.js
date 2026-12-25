@@ -95,15 +95,23 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     return line;
   }
 
-  // The row whose name is being typed stays the very same node while the rest is drawn again, so the focus (also on
-  // Save or Cancel), the caret and a character still being composed are kept; only its words follow the language.
+  // The form of the name being typed stays the very same node, in its row, while the rest is drawn again, so the focus
+  // (also on Save or Cancel), the caret and a character still being composed are kept.
   function redraw() {
     if (renaming && !logs.some((s) => s.id === renaming.id)) renaming = null;
     const kept = renaming ? [...host.children].find((r) => r.dataset.id === renaming.id && r.querySelector('.name-form')) : null;
-    if (kept) wordForm(kept.querySelector('.name-form'));
     empty.hidden = logs.length > 0;
     some.hidden = !logs.length;
-    const rows = logs.map((s) => (kept && s.id === renaming.id ? kept : row(s)));
+    const rows = logs.map((s) => {
+      if (!kept || s.id !== renaming.id) return row(s);
+      // Only the form stays; every other cell of its row is built again, for a capture that ended or another language.
+      const form = kept.querySelector('.name-form'), fresh = row(s);
+      wordForm(form);
+      form.nextElementSibling.textContent = fresh.querySelector('.from').textContent;
+      while (kept.children.length > 1) kept.lastElementChild.remove();
+      kept.append(...[...fresh.children].slice(1));
+      return kept;
+    });
     for (const child of [...host.children]) if (child !== kept) child.remove();
     rows.forEach((node, i) => { if (host.children[i] !== node) host.insertBefore(node, host.children[i] ?? null); });
   }
