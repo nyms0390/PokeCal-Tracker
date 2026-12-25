@@ -14,7 +14,7 @@ import { allProfiles } from '../reader/gates.mjs';
 import { decodePNG, iconsDir, loadLibrary } from '../reader/icons.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
-import { readTeamTab, teamArea, teamTab } from '../reader/team-screen.mjs';
+import { menuAt, readTeamTab, teamArea } from '../reader/team-screen.mjs';
 import { loadLexicon } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
 
@@ -36,11 +36,10 @@ for (const file of files) {
   for (let i = 0; i < png.width * png.height; i++) data.set(png.data.subarray(i * 4, i * 4 + 3), i * 3);
   const frame = { width: png.width, height: png.height, data };
   const off = (p) => Math.abs(p.aspect - png.width / png.height);
-  const P = screens.reduce((a, b) => (off(b) < off(a) ? b : a)), menu = teamArea(P, frame);
-  const tab = teamTab(menu);
-  if (!tab) { console.log(`${basename(file)}: no team sheet tab`); continue; }
-  const t0 = Date.now();
-  const read = await readTeamTab(rec, menu, tab, { library });
+  const P = screens.reduce((a, b) => (off(b) < off(a) ? b : a)), menu = menuAt(teamArea(P, frame));
+  if (!menu) { console.log(`${basename(file)}: no team sheet tab`); continue; }
+  const t0 = Date.now(), { tab } = menu;
+  const read = await readTeamTab(rec, menu.area, tab, { library });
   console.log(`${basename(file)}: ${P.name}, ${tab} tab, read in ${Date.now() - t0} ms`);
   if (args.includes('--raw')) for (const m of read.mons) console.log(`  raw: ${JSON.stringify(m)}`);
   reads.push({ ...read, t: 0 });

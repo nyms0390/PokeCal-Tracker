@@ -9,7 +9,7 @@ import { basename } from 'node:path';
 import { decodePNG } from '../reader/icons.mjs';
 import { modelFiles } from '../reader/models.mjs';
 import { loadRecognizer } from '../reader/rec.mjs';
-import { readSheet, sheetSide } from '../reader/sheet.mjs';
+import { readSheet, sheetAt } from '../reader/sheet.mjs';
 import { loadLexicon } from '../lexicon.mjs';
 import { sheetPaste, sheetsFromReads } from '../team-sheet.mjs';
 
@@ -25,10 +25,10 @@ for (const file of files) {
   const data = new Uint8Array(png.width * png.height * 3);
   for (let i = 0; i < png.width * png.height; i++) data.set(png.data.subarray(i * 4, i * 4 + 3), i * 3);
   const frame = { width: png.width, height: png.height, data };
-  const side = sheetSide(frame);
+  const shown = sheetAt(frame), side = shown?.side;
   if (!side) { console.log(`${basename(file)}: no team sheet\n`); continue; }
   const t0 = Date.now();
-  const read = await readSheet(rec, frame, side);
+  const read = await readSheet(rec, shown.area, side);
   const [sheet] = sheetsFromReads(lex, [read]);
   sheets++;
   console.log(`${basename(file)}: ${side} panel, player "${sheet.player}", read in ${Date.now() - t0} ms`);

@@ -9,8 +9,9 @@
 // Until one of these shows there is nothing to read, and locate() gives its best guess from the lines.
 // Frames are { data: packed RGB, width, height }; boxes are [x, y, w, h] in the frame's pixels.
 import { regionLines, labelReads } from './read.mjs';
-import { menuFit, readTeamTab, teamArea, teamTab } from './team-screen.mjs';
-import { readSheet, sheetFit, sheetSide } from './sheet.mjs';
+import { BORDERED, menuAt, menuFit, readTeamTab, teamArea } from './team-screen.mjs';
+import { snap } from './snap.mjs';
+import { readSheet, sheetAt, sheetFit } from './sheet.mjs';
 
 const LOOK_WIDTH = 960; // lines are looked for on a picture this wide
 const STEP = 5; // two neighbours this far apart in brightness lie on different sides of a line
@@ -157,8 +158,8 @@ const inBox = (frame, [cx, cy, cw, ch]) => ({ ...frame, cx, cy, cw, ch });
 export const reads = async (rec, P, frame, box) => teamShown(P, frame, box) ?? battleReads(rec, P, frame, box);
 function teamShown(P, frame, box) {
   const seen = { points: 4, label: false, hp: 0, names: 0, sure: true };
-  if (P.teamScreen && teamTab(teamArea(P, inBox(frame, box)))) return { ...seen, menu: true };
-  return P.sheet && sheetSide(inBox(frame, box)) ? { ...seen, sheet: true } : null;
+  if (P.teamScreen && menuAt(teamArea(P, inBox(frame, box)))) return { ...seen, menu: true };
+  return P.sheet && sheetAt(inBox(frame, box)) ? { ...seen, sheet: true } : null;
 }
 async function battleReads(rec, P, frame, box) {
   const lines = (name, b) => { const g = cut(frame, b, P, box); return regionLines({ singleLine: P.singleLine }, g, name, [0, 0, g.width, g.height]); };
@@ -238,12 +239,12 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
 export async function teamIn(rec, profiles, frame, found, { library = () => null } = {}) {
   const P = found && profiles.find((p) => p.name === found.profile);
   if (found?.menu) {
-    const area = teamArea(P, inBox(frame, found.box)), tab = teamTab(area);
-    return tab ? { teamScreen: await readTeamTab(rec, area, tab, { library: P.icons ? await library() : null }) } : null;
+    const menu = menuAt(teamArea(P, inBox(frame, found.box)));
+    return menu ? { teamScreen: await readTeamTab(rec, menu.area, menu.tab, { library: P.icons ? await library() : null }) } : null;
   }
   if (found?.sheet) {
-    const area = inBox(frame, found.box), side = sheetSide(area);
-    return side ? { sheet: await readSheet(rec, area, side) } : null;
+    const sheet = sheetAt(inBox(frame, found.box));
+    return sheet ? { sheet: await readSheet(rec, sheet.area, sheet.side) } : null;
   }
   return null;
 }
@@ -254,10 +255,7 @@ export async function teamIn(rec, profiles, frame, found, { library = () => null
 // finds a box no line gives (a window whose own border is a few pixels wide).
 // The iPad's menu is the Switch's in the middle of a taller screen, so there both screens show it, at one place: then
 // the taller is the game. How well each one's box fitted does not count, since the menu they show is the same.
-// Another screen can have the tabs' and cards' colours by chance in a box that is off (the iPad's team list with its pop-up
-// open, the screen before the menu). No border stands where a card's should there: measured 0.4 against 45 to 54 on
-// real menus, and 20 on a menu whose box is 3% off.
-const BORDERED = 10;
+// Another screen can have the tabs' and cards' colours by chance: no border stands where a card's should there (BORDERED).
 const STRAY = 0.03; // a screen whose box was this far (of its width) from the one that follows did not show this menu
 function menuBox(menus, frame) {
   if (!menus.length) return null;
@@ -275,30 +273,6 @@ function menuBox(menus, frame) {
   return { box, profile: P.name, points, menu: true };
 }
 const sheetBox = (boxes, frame) => snap(boxes, (box) => { const f = inBox(frame, box); return Math.max(sheetFit(f, 'right'), sheetFit(f, 'left')); }, frame);
-// The best fitting of `boxes`, moved until it fits best: up and down, sideways, then wider or narrower from its middle
-// or either side, each within 2% of its width, twice over. It stays in the picture and keeps its shape. A box that fits
-// nearly as well as the moved one stays as it is: it came from the picture's lines, which are exact.
-const FITS = 0.88, ALIKE = 0.03;
-function snap(boxes, fit, { width, height }) {
-  const start = boxes.map((box) => ({ box, fit: fit(box) })).reduce((p, q) => (q.fit > p.fit ? q : p));
-  let best = start;
-  const reach = Math.round(best.box[2] * 0.02), shape = best.box[2] / best.box[3];
-  const wider = (side) => ([x, y, w, h], d) => { const nh = Math.round((w + d) / shape); return [x - Math.round(d * side), y - Math.round((nh - h) / 2), w + d, nh]; };
-  const moves = [(b, d) => [b[0], b[1] + d, b[2], b[3]], (b, d) => [b[0] + d, b[1], b[2], b[3]], wider(0.5), wider(0), wider(1)];
-  for (let round = 0; round < 2; round++) for (const move of moves) {
-    const from = best.box, tried = [best];
-    for (let d = -reach; d <= reach; d++) {
-      const box = move(from, d);
-      if (!d || box[0] < 0 || box[1] < 0 || box[0] + box[2] > width || box[1] + box[3] > height) continue;
-      tried.push({ box, fit: fit(box), d: Math.abs(d) });
-    }
-    // Several places next to each other can fit alike (a border is a few pixels soft): the nearest of them.
-    const top = Math.max(...tried.map((t) => t.fit));
-    best = tried.filter((t) => t.fit >= top - Math.abs(top) * ALIKE).sort((a, b) => (a.d ?? 0) - (b.d ?? 0))[0];
-  }
-  return start.fit >= best.fit * FITS ? start.box : best.box;
-}
-
 // The whole picture as the game, when it has nearly one of the shapes.
 function wholePicture(frame, ratios) {
   const shape = frame.width / frame.height, ratio = [...ratios].sort((a, b) => Math.abs(shape / a - 1) - Math.abs(shape / b - 1))[0];

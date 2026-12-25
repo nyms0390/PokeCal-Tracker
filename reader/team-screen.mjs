@@ -2,8 +2,8 @@
 // Pokémon's species, ability, item and four moves; 狀態 shows its six stats, the stat points after each, and the
 // nature as a pink ▲ / blue ▼ after the raised and lowered stat. Open both tabs for a few seconds at the start of
 // a recording or a live run and the reader reads them; parse.mjs makes your team paste from them (own-team.mjs).
-//   const tab = teamTab(f);                   // 'ability' | 'status' | null
-//   const read = await readTeamTab(rec, f, tab);
+//   const menu = menuAt(teamArea(P, f));      // { area, tab: 'ability' | 'status' } | null
+//   const read = await readTeamTab(rec, menu.area, menu.tab);
 //     ability: { tab, mons: [{ species, ability, item, moves: [4] }] }   (text as read)
 //     status:  { tab, mons: [{ stats: { hp: { value, sp }, … }, up, down }] }   (value, sp as read; up/down: stat keys or null)
 //   With an icon library (reader/icons.mjs) a card of either tab also has `icon: { species, shiny, score, margin }`, the
@@ -16,6 +16,7 @@
 import { rect } from './gates.mjs';
 import { cropRGB, splitLines, stretchContrast } from './lines.mjs';
 import { matchIcon } from './icons.mjs';
+import { snap } from './snap.mjs';
 
 export const TEAM_SCREEN = {
   ref: [1280, 720],
@@ -66,11 +67,74 @@ const dist = (a, b) => a.reduce((s, v, k) => s + Math.abs(v - b[k]), 0);
 const cards = () => TEAM_SCREEN.rows.flatMap((y) => TEAM_SCREEN.cols.map((x) => [x, y]));
 const at = ([ox, oy], [x, y, w, h]) => [ox + x, oy + y, w, h];
 
-// The frame with its content rect set to the menu's 16:9 picture: the profile's teamScreen box.
+// The frame with its content rect set to where the menu's 16:9 picture should stand: the profile's teamScreen box. The
+// menu is not read there but where menuAt() finds it.
 export function teamArea(P, f) {
   const [cx, cy, cw, ch] = rect(P, f, P.teamScreen);
   return { ...f, cx, cy, cw, ch };
 }
+
+// The menu in a frame whose content rect is where it should stand (teamArea): where it does stand, and its open tab.
+// -> { area, tab } | null; `area` is the frame with its content rect on the menu, as teamTab and readTeamTab take it.
+// Where a menu should stand is known only roughly: the game's area in a shared window is a guess from the picture's
+// lines, a video can be cut or moved by whoever made it, and the tabs' patches leave 4 px of room either way at 720p.
+// (A video shared from a window on 2026-12-26 showed the menu 13 px lower than the box said, and no team was read.) So
+// the place is settled by the cards' own borders, as locate.mjs settles the game's box, and the tabs are looked at
+// there. The search is done only on a picture with enough of the cards' colour in it and an open tab's lime near where
+// the tabs should be, and not again while the menu stays where `last` (what this gave for the picture before) found it.
+export function menuAt(f, last = null) {
+  if (last && sameFrame(f, last.area)) {
+    const area = { ...f, cx: last.area.cx, cy: last.area.cy, cw: last.area.cw, ch: last.area.ch }, tab = teamTab(area);
+    if (tab && menuFit(area) >= last.fit * STAYS) return { area, tab, fit: last.fit };
+  }
+  if (cardColoured(f) < CARDS || !tabBarNear(f)) return null;
+  const from = [f.cx || 0, f.cy || 0, f.cw || f.width, f.ch || f.height];
+  // Places a pixel apart at 720p: a border is that soft.
+  const box = snap([from], (b) => menuFit({ ...f, cx: b[0], cy: b[1], cw: b[2], ch: b[3] }), f, { inside: false, middle: true, step: Math.max(1, Math.round(from[2] / TEAM_SCREEN.ref[0])), least: BORDERED / 2 });
+  if (!box) return null;
+  const [cx, cy, cw, ch] = box, area = { ...f, cx, cy, cw, ch }, tab = teamTab(area), fit = tab ? menuFit(area) : 0;
+  return tab && fit >= BORDERED ? { area, tab, fit } : null;
+}
+const sameFrame = (f, g) => f.width === g.width && f.height === g.height;
+// Another screen can have the tabs' and cards' colours by chance (the iPad's team list with its pop-up open, the screen
+// before the menu). No border stands where a card's should there: menuFit measured 0.4 against 45 to 54 on real menus,
+// and 20 on a menu whose box is 3% off.
+export const BORDERED = 10;
+const STAYS = 0.88; // of the fit it was found with: a menu still in its place
+// How much of the picture has the cards' colour, on a grid 16 px apart at 720p. The six cards are 41% of the menu:
+// measured 0.37 to 0.40 on a Switch video's two tabs and 0.40 on an iPad live picture, at most 0.03 in battles and 0.23 on the
+// battle's own status panel.
+const CARDS = 0.3;
+function cardColoured(f) {
+  const cw = f.cw || f.width, ch = f.ch || f.height, [W, H] = TEAM_SCREEN.ref;
+  let n = 0, of = 0;
+  for (let y = 8; y < H; y += 16) for (let x = 8; x < W; x += 16) {
+    const i = (f.cx || 0) + Math.round((x * cw) / W), j = (f.cy || 0) + Math.round((y * ch) / H);
+    of++;
+    if (i < 0 || j < 0 || i >= f.width || j >= f.height) continue;
+    const p = (j * f.width + i) * 3;
+    if (isCard(f.data[p], f.data[p + 1], f.data[p + 2])) n++;
+  }
+  return n / of;
+}
+// Whether an open tab's lime is near where either tab should be: in its patch made taller by as far as the menu is
+// looked for (REACH of the width, up and down), as much lime as the patch itself holds. A tab is six times the patch's
+// width, so sideways it is there anyway.
+const REACH = 0.02;
+function tabBarNear(f) {
+  const up = Math.round(TEAM_SCREEN.ref[0] * REACH);
+  return Object.values(TEAM_SCREEN.tabs).some(([x, y, w, h]) => {
+    const [fx, fy, fw, fh] = toFrame(f, [x, y - up, w, h + 2 * up]);
+    let lime = 0;
+    for (let j = Math.max(0, fy); j < Math.min(f.height, fy + fh); j++) for (let i = Math.max(0, fx); i < Math.min(f.width, fx + fw); i++) {
+      const p = (j * f.width + i) * 3;
+      if (dist([f.data[p], f.data[p + 1], f.data[p + 2]], LIME) <= TAB_MAX) lime++;
+    }
+    return lime >= (fw * fh * h) / (h + 2 * up) * 0.8;
+  });
+}
+// The card bodies are blue-violet: blue well above red and green (by 49 and 60 at least in the iPad recording).
+const isCard = (r, g, b) => b > 150 && b - r > 35 && b - g > 35;
 
 // Which tab of the team sheet the frame shows, with all six cards drawn: 'ability', 'status' or null.
 export function teamTab(f) {
@@ -78,8 +142,7 @@ export function teamTab(f) {
   const tab = dist(a, LIME) <= TAB_MAX && dist(s, LAVENDER) <= TAB_MAX ? 'ability'
     : dist(s, LIME) <= TAB_MAX && dist(a, LAVENDER) <= TAB_MAX ? 'status' : null;
   if (!tab) return null;
-  // The card bodies are blue-violet: blue well above red and green (by 49 and 60 at least in the iPad recording).
-  const shown = cards().every((o) => { const [r, g, b] = meanColour(f, at(o, TEAM_SCREEN.body)); return b > 150 && b - r > 35 && b - g > 35; });
+  const shown = cards().every((o) => isCard(...meanColour(f, at(o, TEAM_SCREEN.body))));
   return shown ? tab : null;
 }
 
@@ -135,13 +198,21 @@ function arrowInk(f, box) {
   return { up: up / k, down: down / k };
 }
 
-// The Pokémon each card's picture shows, null where the matcher is not sure.
+// The Pokémon each card's picture shows, null where the matcher is not sure. A picture is 48 px wide at 720p, and
+// whether its match is sure can turn on which of the picture's pixels the matcher happens to sample (measured on one
+// video: sure at three of every four places a pixel apart, the same Pokémon best at all of them). So a match that is
+// not sure is tried again half a sampling step to either side, and stands when the same Pokémon is sure there.
 function cardIcons(library, f) {
   const [ix, iy, size] = TEAM_SCREEN.icon;
+  const sure = (m) => m.confident && !m.alike.length;
   return cards().map((o) => {
     const [x, y, drawn] = toFrame(f, at(o, [ix, iy, size, size]));
-    const m = matchIcon(library, f, [x, y, drawn]);
-    return m.confident && !m.alike.length ? { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin } : null;
+    let m = matchIcon(library, f, [x, y, drawn]);
+    if (!sure(m)) {
+      const beside = Math.max(1, Math.round(drawn / 24));
+      m = [beside, -beside].map((d) => matchIcon(library, f, [x + d, y, drawn])).find((n) => sure(n) && n.species === m.species) ?? m;
+    }
+    return sure(m) ? { species: m.species, shiny: m.shiny, score: m.score, margin: m.margin } : null;
   });
 }
 

@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHEET, SheetGate, sheetBoxes, sheetSide } from '../reader/sheet.mjs';
+import { SHEET, sheetAt, SheetGate, sheetBoxes, sheetSide } from '../reader/sheet.mjs';
 import { loadLexicon } from '../lexicon.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from '../team-sheet.mjs';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
@@ -43,6 +43,45 @@ test('a sheet still sliding in, or a red backdrop, is not a sheet', () => {
   assert.equal(sheetSide(frameWith({ cards: 5 })), null);
   assert.equal(sheetSide(frameWith({ titleColour: [190, 30, 50] })), null);
   assert.equal(sheetSide(frameWith({ cards: 0 })), null);
+});
+
+// A sheet as the stills show it (a title bar from 4 to 25 below a card's origin, the white nature box), drawn `dx`, `dy`
+// away from where the picture's box says it is.
+function sheetOff({ dx = 0, dy = 0, side = 'right', width = 1280, height = 720 } = {}) {
+  const data = new Uint8Array(width * height * 3).fill(20), k = width / 1280, shift = side === 'left' ? SHEET.leftShift : 0;
+  const paint = ([x, y, w, h], rgb) => {
+    for (let j = Math.round((y + dy) * k); j < Math.round((y + dy + h) * k); j++) for (let i = Math.round((x + dx) * k); i < Math.round((x + dx + w) * k); i++) {
+      if (i >= 0 && j >= 0 && i < width && j < height) data.set(rgb, (j * width + i) * 3);
+    }
+  };
+  for (const y of SHEET.rows) for (const x of SHEET.cols) {
+    paint([x + shift + 1, y + 4, 295, 21], SHEET.headerColour);
+    const [nx, ny, nw, nh] = SHEET.fields.nature;
+    paint([x + shift + nx, y + ny, nw, nh], [250, 250, 250]);
+  }
+  return { data, width, height };
+}
+
+// 2026-12-26: a team was not read from a video whose picture stood 13 px off its box. Measured on eight broadcast
+// stills: with the box 13 px off a sheet was not seen or gave none of its 48 paste lines.
+test('a sheet that stands a few pixels off the picture\'s box is found where it stands, and read there', () => {
+  for (const [dx, dy, side, width, height] of [[0, 13, 'right', 1280, 720], [0, -13, 'left', 1280, 720], [-13, 0, 'left', 1280, 720], [10, -10, 'right', 1280, 720], [-9, 18, 'right', 1920, 1080]]) {
+    const f = sheetOff({ dx, dy, side, width, height }), k = width / 1280, at = sheetAt(f);
+    assert.equal(at?.side, side, `${dx},${dy} ${side}`);
+    assert.ok(Math.abs(at.area.cx - dx * k) <= 3 * k && Math.abs(at.area.cy - dy * k) <= 2 * k, `${[at.area.cx, at.area.cy]} for ${[dx * k, dy * k]}`);
+    // The boxes that are read follow it.
+    const [, species] = sheetBoxes(at.area, side), [, where] = sheetBoxes(sheetOff({ side, width, height }), side);
+    assert.ok(Math.abs(species.box[0] - where.box[0] - dx * k) <= 3 * k && Math.abs(species.box[1] - where.box[1] - dy * k) <= 2 * k);
+  }
+  // In its place it stays there, and what is no sheet is none wherever it is looked for.
+  const inPlace = sheetAt(sheetOff());
+  assert.deepEqual([inPlace.side, inPlace.area.cx, inPlace.area.cy], ['right', 0, 0]);
+  assert.equal(sheetAt(frameWith({ cards: 0 })), null);
+  assert.equal(sheetAt(frameWith({ titleColour: [190, 30, 50] })), null);
+  // Found once, it is looked for there first; a picture without it gives none again.
+  const f = sheetOff({ dy: 13 }), first = sheetAt(f);
+  assert.deepEqual(sheetAt(f, first).area.cy, first.area.cy);
+  assert.equal(sheetAt(frameWith({ cards: 0 }), first), null);
 });
 
 test('the boxes to read follow the panel: one name, then eight fields for each of six cards', () => {

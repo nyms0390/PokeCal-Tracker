@@ -4,10 +4,11 @@
 // same panel 640 px further left. Text is all caps at some events and mixed case at others.
 //
 // The reader writes what it read, as text; parse.mjs snaps it to catalog names and turns it into a paste.
-//   const side = sheetSide(f);                 // 'right' | 'left' | null (null also while the cards animate in)
-//   const read = await readSheet(rec, f, side); // { side, player, mons: [{ species, ability, nature, moves: [4], item }] }
+//   const sheet = sheetAt(f);                  // { area, side: 'right' | 'left' } | null (null also while the cards animate in)
+//   const read = await readSheet(rec, sheet.area, sheet.side); // { side, player, mons: [{ species, ability, nature, moves: [4], item }] }
 // Frames are { data: packed RGB, width, height } plus an optional content rect (cx, cy, cw, ch), as in gates.mjs.
 import { cropRGB } from './lines.mjs';
+import { snap } from './snap.mjs';
 
 // Measured on 1280×720 frames. Card origins for the right-hand panel; the left-hand panel is LEFT_SHIFT px left.
 export const SHEET = {
@@ -75,12 +76,63 @@ export function sheetSide(f) {
 // other borders. The bar runs from 4 to 25 below a card's origin on eight stills.
 const STEP = 60;
 const BORDERS = [[[190, 5, 24, 2], [190, 0, 24, 2]], [[190, 22, 24, 2], [190, 27, 24, 2]], [[6, 8, 3, 12], [-6, 8, 3, 12]]];
+// Sideways the bars say little: they are long, and their left end tells only within 6 px. The white nature box does: how
+// much whiter its middle is than the strip left of it, on the same scale. It starts 94 to 101 right of a card's origin
+// on eight stills and is 67 wide, so this falls off evenly as far as 50 px to either side.
+const NATURE_IN = [104, 42, 56, 12], NATURE_LEFT = [82, 42, 10, 12];
 export function sheetFit(f, side) {
   const off = (b) => Math.min(STEP, meanColour(f, b).reduce((s, v, k) => s + Math.abs(v - SHEET.headerColour[k]), 0));
+  const white = (b) => (Math.min(...meanColour(f, b)) / 255) * STEP;
   let sum = 0;
-  for (const o of cardOrigins(side)) for (const [inside, outside] of BORDERS) sum += off(at(o, outside)) - off(at(o, inside));
-  return sum / (6 * BORDERS.length);
+  for (const o of cardOrigins(side)) {
+    for (const [inside, outside] of BORDERS) sum += off(at(o, outside)) - off(at(o, inside));
+    sum += white(at(o, NATURE_IN)) - white(at(o, NATURE_LEFT));
+  }
+  return sum / (6 * (BORDERS.length + 1));
 }
+
+// The sheet in a frame whose content rect is the game's picture as far as it is known: where the sheet does stand, and
+// on which half. -> { area, side } | null; `area` is the frame with its content rect moved so that the sheet stands where
+// SHEET says, as sheetSide and readSheet take it.
+// The picture's box is known only roughly (a shared window's game area is a guess from its lines; a stream can sit a few
+// pixels off in a page). Measured on three stills: with the box 8 px off a sheet loses 3 to 32 of its 49 texts, and 13 px
+// off it loses nearly all of them or is not seen. So the place is settled by the title bars' own borders, as the team
+// menu's is by its cards' (team-screen.mjs), and not again while the sheet stays where `last` (what this gave for the
+// picture before) found it.
+export function sheetAt(f, last = null) {
+  const fit = (g) => Math.max(sheetFit(g, 'right'), sheetFit(g, 'left'));
+  const moved = (b) => ({ ...f, cx: b[0], cy: b[1], cw: b[2], ch: b[3] });
+  if (last && f.width === last.area.width && f.height === last.area.height) {
+    const area = moved([last.area.cx, last.area.cy, last.area.cw, last.area.ch]), side = sheetSide(area);
+    if (side && fit(area) >= last.fit * STAYS) return { area, side, fit: last.fit };
+  }
+  if (barColoured(f) < BARS) return null;
+  const from = [f.cx || 0, f.cy || 0, f.cw || f.width, f.ch || f.height], px = Math.max(1, Math.round(from[2] / SHEET.ref[0]));
+  // Sideways the fit tells the sheet's place only with the bars at their height, and the other way round: both at once first.
+  const box = snap([from], (b) => fit(moved(b)), f, { inside: false, coarse: 4 * px, step: px, least: BARRED / 2 });
+  if (!box) return null;
+  const area = moved(box), side = sheetSide(area), fits = side ? sheetFit(area, side) : 0;
+  return side && fits >= BARRED ? { area, side, fit: fits } : null;
+}
+// sheetFit measured 44 to 49 on eight sheets in their place, and under 1 where no sheet is.
+export const BARRED = 10;
+// How much of the picture has the title bars' colour, on a grid 8 px apart at 720p: 0.124 to 0.137 on eight sheets, 0.065
+// on a broadcast's other panel of both teams, under 0.01 in battles. The six bars alone are 0.04: nothing is looked for
+// with less than most of that.
+const BARS = 0.03;
+function barColoured(f) {
+  const cw = f.cw || f.width, ch = f.ch || f.height, [W, H] = SHEET.ref;
+  let n = 0, of = 0;
+  for (let y = 4; y < H; y += 8) for (let x = 4; x < W; x += 8) {
+    const i = (f.cx || 0) + Math.round((x * cw) / W), j = (f.cy || 0) + Math.round((y * ch) / H);
+    of++;
+    if (i < 0 || j < 0 || i >= f.width || j >= f.height) continue;
+    const p = (j * f.width + i) * 3;
+    if (Math.abs(f.data[p] - SHEET.headerColour[0]) + Math.abs(f.data[p + 1] - SHEET.headerColour[1]) + Math.abs(f.data[p + 2] - SHEET.headerColour[2]) <= HEADER_MAX) n++;
+  }
+  return n / of;
+}
+const STAYS = 0.88; // of the fit it was found with: a sheet still in its place
 
 // The boxes to read, in frame pixels: [{ key: 'player' | 'species' | …, mon: 0–5 (-1 for the player), box }].
 export function sheetBoxes(f, side) {
