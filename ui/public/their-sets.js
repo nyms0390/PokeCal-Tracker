@@ -122,7 +122,10 @@ export function theirSets({ host, sprite, go }) {
       const heads = data.sides.map((s) => { const at = first; first += s.cards.length; return [at, el('h4', { className: 'set-player', textContent: s.name ?? t(SIDES[s.side]) })]; });
       for (const [at, head] of heads.reverse()) cards.splice(at, 0, head);
     }
-    if (data.missing.length || pasting) cards.unshift(teamForm());
+    // Asked for in one line, so the cards stay in view; the box opens when it is wanted.
+    if (pasting) cards.unshift(teamForm());
+    else if (data.missing.length) cards.unshift(el('div', { className: 'team-ask' }, el('span', {}, el('strong', { textContent: t('Your stat points are needed') }), ' ', t('Not known: {names}.', { names: listOf(data.missing.map((x) => nameOf('pokemon', x))) })),
+      el('button', { type: 'button', textContent: t('Paste team'), onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } })));
     else if (data.team && !data.broadcast) cards.push(el('button', { type: 'button', className: 'link', textContent: t('Change your team'), onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
     for (const note of data.notes) cards.unshift(el('p', { className: 'sets-note', textContent: told(`Your ${note}`) }));
     if (!cardsShown().length) cards.push(el('p', { className: 'supporting', textContent: t(data.broadcast ? 'No Pokémon was read in this game.' : 'No opposing Pokémon was read in this game.') }));
@@ -150,8 +153,8 @@ export function theirSets({ host, sprite, go }) {
     return el('div', { className: 'team-form' },
       el('h4', { textContent: t(data.missing.length ? 'Your stat points are needed' : 'Change your team') }),
       el('p', { className: 'supporting', textContent: why }), box, problem, send,
-      data.missing.length ? el('p', { className: 'supporting', textContent: t('Next time, open your team’s two tabs in the game while recording and this is filled in for you.') })
-        : el('button', { type: 'button', className: 'link', textContent: t('Cancel'), onclick: () => { pasting = false; draft = ''; refused = null; draw(true); } }));
+      data.missing.length ? el('p', { className: 'supporting', textContent: t('Next time, open your team’s two tabs in the game while recording and this is filled in for you.') }) : null,
+      el('button', { type: 'button', className: 'link', textContent: t('Cancel'), onclick: () => { pasting = false; draft = ''; refused = null; draw(true); } }));
   }
 
   function card(c, index) {

@@ -1,11 +1,11 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { isBroadcast } from './broadcast.mjs';
-import { buildReplay, splitGames } from './replay-model.mjs';
+import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
 import { teamView } from './team-view.mjs';
-import { stepText, hpText, hpLabel } from './replay-text.mjs';
+import { eventLine, hpChange, hpText, hpLabel, stepRows, stepText } from './replay-text.mjs';
 import { editor } from './edit.js';
 import { knowNames, translatePage } from './language.js';
-import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, told } from './i18n.mjs';
+import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
 import * as share from './share.js';
@@ -46,14 +46,18 @@ function sprite(side, species, info = log.pokemon[species]) {
   return box;
 }
 
-function monCard(mon, ref, focus) {
+// A Pokémon's HP as a share of its bar; null when it can't be told (never read, or points with the maximum unknown).
+const pctOf = (hp, max = hp?.max) => (hp == null ? null : hp.pct != null ? hp.pct : max ? (hp.cur / max) * 100 : null);
+const within = (pct) => Math.max(0, Math.min(100, pct));
+// `hit`: the HP change this step made to this card, { from, text, loss }, or null. `moving`: the step was just come to,
+// so the bar slides from the old value.
+function monCard(mon, ref, focus, hit, moving) {
   if (!mon) return el('div', { className: 'mon empty', textContent: '—' });
   const types = log.pokemon[mon.species]?.types ?? [];
-  const pct = mon.hp == null ? null : mon.hp.pct != null ? mon.hp.pct : mon.hp.max ? (mon.hp.cur / mon.hp.max) * 100 : null;
+  const pct = pctOf(mon.hp);
   const tags = [
     ...types.map((type) => { const b = el('span', { className: 'type-badge', textContent: nameOf('type', type) }); b.style.background = TYPE_COLORS[type] ?? '#777'; return b; }),
     mon.status ? el('span', { className: 'pill status', textContent: t(STATUS[mon.status] ?? mon.status) }) : null,
-    mon.fainted ? el('span', { className: 'pill danger', textContent: t('Fainted') }) : null,
     mon.ability ? el('span', { className: 'pill', textContent: nameOf('ability', mon.ability) }) : null,
     mon.item ? el('span', { className: 'pill', textContent: nameOf('item', mon.item) }) : null,
     ...Object.entries(mon.stages ?? {}).filter(([, v]) => v).map(([k, v]) => el('span', { className: `pill ${v > 0 ? 'good' : 'warning'}`, textContent: `${t(STAGE[k] ?? k)} ${v > 0 ? '+' : ''}${v}` })),
@@ -61,14 +65,35 @@ function monCard(mon, ref, focus) {
   // No percentage (HP never read, or read in points with the maximum unknown): a full striped bar, not an empty one.
   const unknown = pct == null && !mon.fainted;
   const bar = el('div', { className: `hp${mon.hpUnread || unknown ? ' unread' : pct != null && pct <= 20 ? ' low' : pct != null && pct <= 50 ? ' mid' : ''}` }, el('div'));
-  bar.firstChild.style.width = `${unknown ? 100 : Math.max(0, Math.min(100, pct ?? 0))}%`;
+  const width = unknown ? 100 : within(pct ?? 0);
+  bar.firstChild.style.width = `${width}%`;
+  if (hit?.from != null && !unknown && hit.from !== width) {
+    // What was lost stays marked on the bar; the bar itself slides to the new value.
+    if (hit.from > width) { const was = el('span', { className: 'was' }); was.style.left = `${width}%`; was.style.width = `${hit.from - width}%`; bar.append(was); }
+    if (moving) {
+      bar.firstChild.style.width = `${hit.from}%`;
+      requestAnimationFrame(() => requestAnimationFrame(() => { bar.firstChild.style.width = `${width}%`; }));
+    }
+  }
   const card = el('article', { className: `mon${mon.fainted ? ' fainted' : ''}${focus.actor === ref ? ' actor' : ''}${focus.targets.includes(ref) && focus.actor !== ref ? ' target' : ''}` },
     el('div', { className: 'mon-top' }, sprite(ref.split('.')[0], mon.species), el('div', {}, el('div', { className: 'mon-name', textContent: nameOf('pokemon', mon.species) }), el('div', { className: 'mon-tags' }, ...tags))),
-    bar,
-    el('div', { className: 'hp-text', textContent: hpLabel(mon) }));
+    mon.fainted ? null : bar,
+    el('div', { className: 'hp-line' }, el('span', { className: 'hp-text', textContent: mon.fainted ? t('Fainted') : hpLabel(mon) }), hit?.text ? el('span', { className: `delta${hit.loss ? ' loss' : ''}`, textContent: hit.text }) : null));
   card.dataset.ref = ref;
   card.setAttribute('aria-label', listOf([nameOf('pokemon', mon.species), mon.fainted ? t('fainted') : `HP ${hpText(mon.hp)}`, ...(mon.hpUnread && !mon.fainted ? [t('new value not read')] : [])]));
   return card;
+}
+
+// A Pokémon off the field, beside its side: what it left with.
+function benchMon(side, b) {
+  const pct = pctOf(b.hp), unknown = pct == null;
+  const bar = el('div', { className: `hp${b.hpUnread || unknown ? ' unread' : pct <= 20 ? ' low' : pct <= 50 ? ' mid' : ''}` }, el('div'));
+  bar.firstChild.style.width = `${unknown ? 100 : within(pct)}%`;
+  const node = el('div', { className: `bench-mon${b.fainted ? ' fainted' : ''}` }, sprite(side, b.species),
+    el('span', { className: 'bench-name', textContent: nameOf('pokemon', b.species) }),
+    b.fainted ? el('span', { className: 'bench-hp', textContent: t('Fainted') }) : bar);
+  node.title = `${nameOf('pokemon', b.species)} · ${b.fainted ? t('fainted') : hpLabel(b)}`;
+  return node;
 }
 
 // From one edge straight into the field to `turnY`, along it, and straight to the other edge.
@@ -110,8 +135,8 @@ function drawArrow(focus) {
     svg.append(line);
   }
   if (!from) return;
-  const effect = focus.effect === 'super' ? el('span', { className: 'pill danger', textContent: t('super effective') }) : focus.effect === 'resisted' ? el('span', { className: 'pill', textContent: t('resisted') }) : focus.effect === 'immune' ? el('span', { className: 'pill', textContent: t('no effect') }) : null;
-  label.replaceChildren(nameOf('move', focus.move), effect ?? '', focus.crit ? el('span', { className: 'pill warning', textContent: t('critical hit') }) : '');
+  // How well it hit stands in the line above the field, so the arrow carries the move's name alone.
+  label.replaceChildren(nameOf('move', focus.move));
   label.hidden = false;
   if (!targets.length) {
     label.style.left = `${from.x}px`;
@@ -164,6 +189,18 @@ const turnText = (n) => (n ? t('Turn {n}', { n }) : t('Before turn 1'));
 const messageOf = (step) => (step.event.type === 'turn' ? turnText(step.event.n) : told(step.event.raw) || stepText(step));
 let draft = null; // what is typed into a correction's form, for as long as the page is drawn in another language
 let shown = {}; // what the step list and the turn ticks were last built for
+let drawn = null; // which step the field last showed: coming to another one lets its HP bar slide. Named by game, place and
+// time, not by the step itself: a live log that grows builds its steps anew, and the bar must not slide again for that.
+// The HP change a step made, for the card it happened to: where the bar came from and the change in the Pokémon's own unit.
+function hitOf(step) {
+  const e = step.event, ref = step.focus.targets[0];
+  if (e.type !== 'hp' || !ref || e.from == null || e.to == null || e.from === e.to) return null;
+  const [side, slot] = ref.split('.'), mon = step.state.active[side]?.[slot];
+  if (!mon) return null;
+  const from = e.unit === 'pct' ? e.from : pctOf({ cur: e.from }, mon.hp?.max);
+  const { change, loss } = hpChange(e);
+  return { ref, from: from == null ? null : within(from), text: change, loss };
+}
 function render() {
   const step = replay.steps[at];
   const state = step.state;
@@ -175,52 +212,73 @@ function render() {
     ...['you', 'opp'].filter((s) => state.field.tailwind?.[s]).map((s) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', 'Tailwind')) })),
     ...['you', 'opp'].flatMap((s) => (state.field.screens?.[s] ?? []).map((x) => el('span', { className: 'pill selected', textContent: ofSide(s, nameOf('move', x)) }))),
   ].filter(Boolean));
-  for (const side of ['opp', 'you']) $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => monCard(state.active[side][slot], `${side}.${slot}`, step.focus)));
+  const showing = `${gameIndex}:${step.index}:${step.event.t}:${step.event.type}`;
+  const hit = hitOf(step), moving = drawn !== showing;
+  drawn = showing;
+  for (const side of ['opp', 'you']) {
+    $(`[data-side="${side}"]`).replaceChildren(...['left', 'right'].map((slot) => { const ref = `${side}.${slot}`; return monCard(state.active[side][slot], ref, step.focus, hit?.ref === ref ? hit : null, moving); }));
+    $(`[data-bench="${side}"]`).replaceChildren(...state.bench[side].map((b) => benchMon(side, b)));
+    $(`[data-bench-label="${side}"]`).hidden = !state.bench[side].length;
+  }
+  // The step in words, once, above the field. The game's own line follows where it adds something: read in another
+  // language than the page's, or a note the parser wrote itself.
+  const line = step.event.type === 'turn' ? { what: '', result: null } : eventLine(step);
+  $('[data-event-what]').textContent = line.what ?? '';
+  $('[data-event-result]').textContent = line.result ?? '';
+  $('[data-event-result]').classList.toggle('loss', !!line.loss);
+  const raw = step.event.type !== 'turn' && (games[gameIndex].match?.language !== getLocale() || step.event.src === 'inferred') ? told(step.event.raw ?? '') : '';
+  $('[data-event-raw]').textContent = raw;
+  $('[data-event-raw]').hidden = !raw || live();
   $('[data-message]').textContent = messageOf(step);
-  const bench = ['you', 'opp'].flatMap((side) => state.bench[side].map((b) => el('span', { className: `pill${b.fainted ? ' danger' : ''}`, textContent: `${broadcast() ? t('{side}: {name}', { side: sideNames()[side], name: nameOf('pokemon', b.species) }) : side === 'opp' ? t('Their {name}', { name: nameOf('pokemon', b.species) }) : nameOf('pokemon', b.species)} · ${b.fainted ? t('fainted') : hpLabel(b)}` })));
-  $('[data-bench]').replaceChildren(...(bench.length ? [el('span', { className: 'caption', textContent: t('Bench') }), ...bench] : []));
 
-  const inTurn = replay.steps.filter((s) => s.turnIndex === step.turnIndex);
-  $('[data-steps-title]').textContent = turnText(step.turn);
-  $('[data-steps-count]').textContent = `${inTurn.indexOf(step) + 1} / ${inTurn.length}`;
-  // The step list is built once per turn and the turn ticks once per game; a step only moves the marks.
+  // The step list and the turn bar are built once per game; a step only moves the marks.
   // A clicked step or tick gives up focus, so Space goes on playing and pausing afterwards.
   if (shown.replay !== replay) {
     $('[data-turns]').replaceChildren(...replay.turns.map(({ index, n }) => {
-      const b = el('button', { type: 'button', className: 'turn-tick', textContent: index ? t('T{n}', { n }) : t('Start') });
+      const inTurn = replay.steps.filter((s) => s.turnIndex === index);
+      const b = el('button', { type: 'button', className: 'turn-tick' },
+        el('span', { className: 'ticks' }, ...inTurn.map((s) => { const i = el('i'); i.dataset.step = s.index; return i; })),
+        el('span', { textContent: index ? t('T{n}', { n }) : t('Start') }));
+      b.style.flexGrow = inTurn.length;
       b.setAttribute('aria-label', turnText(index ? n : null));
+      b.title = turnText(index ? n : null);
       b.dataset.index = index;
       b.addEventListener('click', () => { b.blur(); go(replay.steps.findIndex((s) => s.turnIndex === index)); });
       return b;
     }));
   }
-  // While correcting, the editor stands in place of the current step, so the list follows every step. A live capture
-  // lists every turn of the game under its heading, so the list fills up and never starts empty at a new turn.
-  const all = live();
-  if (shown.replay !== replay || shown.all !== all || (!all && shown.turnIndex !== step.turnIndex) || editing || shown.editing) {
+  // Every turn of the game is listed under its heading, a move with what it did under it. While correcting, the
+  // editor stands in place of the current step, so the list is then built again at every step.
+  if (shown.replay !== replay || editing || shown.editing) {
     let turn = null;
-    $('[data-steps]').replaceChildren(...(all ? replay.steps : inTurn).flatMap((s) => {
-      if (editing && s.index === at) return el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }));
-      const words = el('span', { textContent: all && s.event.type === 'turn' ? t('Turn {n} begins', { n: s.event.n }) : stepText(s) });
+    $('[data-steps]').replaceChildren(...stepRows(replay.steps).flatMap((row) => {
+      const s = row.step;
+      // What happened before the first choose screen has no turn line of its own to stand under.
+      const head = s.turnIndex !== turn && row.kind !== 'turn' ? el('li', { className: 'turn-head', textContent: turnText(s.turn) }) : null;
+      turn = s.turnIndex;
+      if (editing && s.index === at) return [head, el('li', {}, editor({ step: s, index: games[gameIndex].first + s.index, canJoin: !!games[gameIndex].match && games[gameIndex].first > 1, send: sendEdit, close: () => setEditing(false), draft }))].filter(Boolean);
+      const words = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
       // A step a person changed or added says so.
       if (s.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
-      const b = el('button', { type: 'button', className: 'step' }, el('span', { className: 'time', textContent: clock(s.event.t) }), words);
+      const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },
+        row.kind === 'turn' || row.kind === 'end' || row.under ? null : el('span', { className: `dot ${row.side ?? ''}` }), words, el('span', { className: 'time', textContent: clock(s.event.t) }));
       b.dataset.index = s.index;
       b.addEventListener('click', () => { b.blur(); go(s.index); });
-      const head = all && s.turnIndex !== turn ? el('li', { className: 'turn-head', textContent: turnText(s.turn) }) : null;
-      turn = s.turnIndex;
       return [head, el('li', {}, b)].filter(Boolean);
     }));
   }
-  shown = { replay, turnIndex: step.turnIndex, editing, all };
+  shown = { replay, editing };
   $('[data-edit]').setAttribute('aria-pressed', String(editing));
   $('[data-edit]').hidden = live(); // a log that is still being written can't be corrected
   $('[data-revert="panel"]').hidden = !(editing && log.edited);
   mark('[data-steps] button', at, 'step');
   mark('[data-turns] button', step.turnIndex, 'true');
+  for (const i of document.querySelectorAll('[data-turns] i')) { const n = Number(i.dataset.step); i.classList.toggle('done', n < at); i.classList.toggle('now', n === at); }
 
-  const play = $('[data-act="play"]');
-  play.textContent = t(playing ? 'Pause' : atNewest() ? 'Replay' : 'Play');
+  const play = $('[data-act="play"]'), playWord = t(playing ? 'Pause' : atNewest() ? 'Replay' : 'Play');
+  play.dataset.shows = playing ? 'pause' : atNewest() ? 'replay' : 'play';
+  play.setAttribute('aria-label', playWord);
+  play.title = t('{what} (Space)', { what: playWord });
   $('[data-act="prev"]').disabled = $('[data-act="start"]').disabled = at === 0;
   $('[data-act="next"]').disabled = atNewest();
   $('[data-act="speed"]').textContent = `${speed}×`;
@@ -306,7 +364,7 @@ async function sendEdit(edit) {
   const next = await api(`/api/logs/${encodeURIComponent(log.id)}/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rev: log.rev, ...edit }) });
   useLog(next, next.at);
 }
-$('[data-edit]').addEventListener('click', () => setEditing(!editing));
+$('[data-edit]').addEventListener('click', () => { if (replay && !live()) setEditing(!editing); });
 // A log with nothing left to replay (every step deleted) still offers the way back.
 function nothingToReplay() {
   const none = !games.length;
@@ -330,13 +388,14 @@ let profiles = [], ownSheetProfiles = new Set();
 const profilesKnown = api('/api/profiles').then((all) => { profiles = all; ownSheetProfiles = new Set(all.filter((p) => p.teamScreen).map((p) => p.name)); }, () => {});
 // "2 HP / 32 Atk" of a paste with its stats in the page's language.
 const spsText = (sps) => sps.split('/').map((x) => { const [, n, stat] = /^\s*(\d+)\s+(.+?)\s*$/.exec(x) ?? []; return n ? `${n} ${t(stat)}` : x.trim(); }).join(' / ');
+let hasTeam = false; // the game has a team of yours to show, as a tab beside the steps
 function showTeam(match) {
   const text = match?.yourTeam;
   const v = teamView(text, { ownSheet: ownSheetProfiles.has(match?.profile) });
-  $('[data-team]').hidden = !v.sets.length;
-  if (!v.sets.length) return;
+  hasTeam = v.sets.length > 0;
+  if (!hasTeam) return;
   const screen = v.source === 'team-screen';
-  $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })} ·` : ' ·'}`;
+  $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })}` : ''}`;
   $('[data-team-copy]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
   $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
     const why = t(s.missing.length > 1 ? 'item and ability not read' : s.missing.length ? `${s.missing[0]} not read` : 'not read');
@@ -355,20 +414,46 @@ function showTeam(match) {
   }));
 }
 
-// The game's buttons, team and heading.
+// The game's buttons, team, summary and heading.
+const endOf = (g) => g.events.findLast((e) => e.type === 'end') ?? null;
 function gameLabels() {
   const label = (g, i) => t('Game {n}', { n: g.match?.game ?? i + 1 });
   const picker = $('[data-games]');
   picker.hidden = games.length < 2;
   picker.replaceChildren(...games.map((g, i) => {
-    const b = el('button', { type: 'button', textContent: label(g, i) });
+    // How a game of yours ended stands on its button. A broadcast has no side of yours to win or lose.
+    const end = isBroadcast(g.match, g.events) ? null : endOf(g);
+    const how = end?.draw ? 'draw' : end?.winner === 'you' ? 'won' : end?.winner === 'opp' ? 'lost' : null;
+    const b = el('button', { type: 'button' }, label(g, i), how ? el('span', { className: `pill${how === 'won' ? ' good' : ''}`, textContent: t(how) }) : null);
     b.setAttribute('aria-pressed', String(i === gameIndex));
     b.addEventListener('click', () => selectGame(i));
     return b;
   }));
   nameSides();
   showTeam(games[gameIndex].match);
+  showSummary();
   $('[data-title]').textContent = `${log.name ?? log.title}, ${label(games[gameIndex], gameIndex)}`;
+}
+// Above the field: what the game came to and the Pokémon each side showed. A capture still running has no result yet,
+// so only its games are there to pick from.
+function showSummary() {
+  const saved = !live() && replay?.steps.length > 0;
+  $('[data-summary]').hidden = !saved && games.length < 2;
+  for (const node of [$('[data-result]'), $('[data-versus]'), ...document.querySelectorAll('[data-seen]')]) node.hidden = !saved;
+  if (!saved) return;
+  const { result, turns, seen } = gameSummary(replay), names = sideNames();
+  const winner = result?.winner;
+  $('[data-result]').textContent = result?.draw ? tn(turns, 'Draw after {n} turn', 'Draw after {n} turns')
+    : winner && broadcast() ? tn(turns, '{name} won in {n} turn', '{name} won in {n} turns', { name: names[winner] })
+      : winner === 'you' ? tn(turns, 'You won in {n} turn', 'You won in {n} turns')
+        : winner === 'opp' ? tn(turns, 'You lost in {n} turn', 'You lost in {n} turns')
+          : result?.forfeit ? tn(turns, 'Forfeit after {n} turn', 'Forfeit after {n} turns')
+            : tn(turns, 'No result, {n} turn read', 'No result, {n} turns read');
+  for (const side of ['you', 'opp']) {
+    const host = $(`[data-seen="${side}"]`);
+    host.replaceChildren(...seen[side].map((m) => { const box = sprite(`seen.${side}`, m.species); box.classList.toggle('out', m.fainted); box.title = `${nameOf('pokemon', m.species)}${m.fainted ? ` · ${t('fainted')}` : ''}`; return box; }));
+    host.setAttribute('aria-label', `${names[side]}: ${listOf(seen[side].map((m) => nameOf('pokemon', m.species)))}`);
+  }
 }
 const pageTitle = () => (log ? t('{title} · Battle · PokéCal Tracker', { title: log.name ?? log.title }) : t('Battle · PokéCal Tracker'));
 function showGame(index, stepIndex = 0) {
@@ -403,6 +488,8 @@ function nameSides() {
   const names = sideNames();
   for (const label of document.querySelectorAll('[data-side-label]')) label.textContent = names[label.dataset.sideLabel];
   $('[data-panel="sets"]').textContent = t(broadcast() ? 'Sets' : 'Their sets');
+  // The step list marks a side by a dot, not by a word in every row.
+  $('[data-legend]').replaceChildren(...['you', 'opp'].map((side) => el('span', {}, el('span', { className: `dot ${side}` }), names[side])));
 }
 // What stands on one side of the field: Tailwind, a screen.
 const ofSide = (side, what) => (broadcast() ? t('{what}: {side}', { what, side: sideNames()[side] }) : t(side === 'you' ? '{what}: yours' : '{what}: theirs', { what }));
@@ -411,14 +498,19 @@ const ofSide = (side, what) => (broadcast() ? t('{what}: {side}', { what, side: 
 let panel = 'steps';
 const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
 function showPanel() {
-  const on = panel === 'sets' && !live() && !editing;
-  $('[data-panel-tabs]').hidden = live();
-  $('[data-steps-panel]').hidden = on;
-  $('[data-sets-panel]').hidden = !on;
-  for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String((b.dataset.panel === 'sets') === on));
-  if (on) sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
+  // A capture still running has no review yet, and a correction is made in the step list.
+  const on = editing || (panel === 'sets' && live()) || (panel === 'team' && !hasTeam) ? 'steps' : panel;
+  $('[data-panel="sets"]').hidden = live();
+  $('[data-panel="team"]').hidden = !hasTeam;
+  $('[data-panel-tabs]').hidden = live() && !hasTeam; // nothing to choose between
+  $('[data-steps-panel]').hidden = on !== 'steps';
+  $('[data-sets-panel]').hidden = on !== 'sets';
+  $('[data-team-panel]').hidden = on !== 'team';
+  for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String(b.dataset.panel === on));
+  if (on === 'sets') sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
 }
-for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; render(); });
+// A capture that has read no battle yet has tabs (your team can be known first) but nothing to draw again.
+for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; if (replay) render(); else showPanel(); });
 
 const LIVE_POLL_MS = 1000;
 let liveTimer;
@@ -454,9 +546,13 @@ function renderLive() {
   $('[data-act="live"]').hidden = !on || newest;
   $('[data-act="next"]').hidden = on && newest;
   q('controls').hidden = on && !replay;
-  q('steps-head').hidden = on;
+  // Live, one line under the field says what is going on or awaited, with its buttons; a saved battle has its line above.
+  q('live-foot').hidden = !on;
+  q('event').hidden = on;
+  if (on) q('event-raw').hidden = true;
+  showSummary();
   // The field conditions stand beside the turn in a replay; live, the tools are there and the conditions go below.
-  if (on) q('bench').before(q('field')); else q('turn').parentElement.insertBefore(q('field'), q('live-tools'));
+  if (on) q('live-conditions').append(q('field')); else q('event').before(q('field'));
   const box = q('message-box'), note = q('message-note'), actions = q('message-actions');
   if (!on) {
     fixing = asking = null;
@@ -467,6 +563,10 @@ function renderLive() {
     return;
   }
 
+  // Also before the first battle, when nothing else draws the tabs: no correction and no review while it runs.
+  editing = false;
+  q('edit').hidden = true;
+  showPanel();
   const mine = feedingThis(), lost = log.source.shared && !log.stopping && (mine ? !share.sharing() : log.paused);
   if (lost) fixing = null;
   if (asking) q('live-tools').hidden = true;
@@ -518,7 +618,8 @@ function renderLive() {
   else if (over) say(t('Waiting for the next game'));
   else say(newest && last.type === 'turn' ? t('Choosing moves') : messageOf(replay.steps[at]));
   if (!replay) {
-    q('field').replaceChildren(); q('bench').replaceChildren();
+    q('field').replaceChildren();
+    for (const side of ['you', 'opp']) { $(`[data-bench="${side}"]`).replaceChildren(); $(`[data-bench-label="${side}"]`).hidden = true; }
     q('steps').replaceChildren(el('li', { className: 'empty-state', textContent: t('Steps appear here once a battle starts.') }));
   }
 }
@@ -651,12 +752,17 @@ document.addEventListener('click', (e) => {
 window.addEventListener('beforeunload', (e) => { if (feedingThis()) e.preventDefault(); });
 window.addEventListener('pagehide', () => { if (feedingThis()) navigator.sendBeacon(`/api/logs/${encodeURIComponent(log.id)}/stop`); });
 
+const LAST_VIEWED = 'pokecal-tracker.battle';
+const lastViewed = () => { try { return localStorage.getItem(LAST_VIEWED); } catch { return null; } };
 let drawPicker = null; // the list of turn logs, when the page was opened without one
 async function start() {
   const id = params.get('id');
   try {
     if (!id) {
       const logs = (await api('/api/logs')).filter((s) => s.state === 'done' || s.state === 'live');
+      // Battle with nothing picked opens the capture that is running, else the battle looked at last.
+      const open = logs.find((s) => s.state === 'live') ?? logs.find((s) => s.id === lastViewed());
+      if (open) { location.replace(`./replay.html?id=${encodeURIComponent(open.id)}`); return; }
       drawPicker = () => {
         const picker = $('[data-picker]');
         picker.hidden = false;
@@ -669,6 +775,7 @@ async function start() {
     }
     [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
     if (live()) { const first = log; log = undefined; useLive(first); return; }
+    try { localStorage.setItem(LAST_VIEWED, id); } catch { /* storage is off: Battle then asks which one */ }
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);
     if (nothingToReplay()) return;

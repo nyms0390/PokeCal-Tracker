@@ -1,6 +1,6 @@
 // The words the Battle page shows for a step and for a Pokémon's HP, in the page's language (ui/i18n.mjs). Kept apart from
 // the model (ui/replay-model.mjs), which gives structure and no wording. Pure, so the page and the tests share it.
-import { listOf, nameOf, t } from './i18n.mjs';
+import { getLocale, listOf, nameOf, t } from './i18n.mjs';
 
 const REF = /^(you|opp)\.(left|right)$/;
 export const hpText = (hp) => (hp == null ? '—' : hp.pct != null ? `${hp.pct}%` : hp.max != null ? `${hp.cur} / ${hp.max}` : `${hp.cur}`);
@@ -47,3 +47,68 @@ export function stepText({ event: e, state }) {
 
 // The HP line of a Pokémon on the field or on the bench. A change that was not read keeps the last value and says so.
 export const hpLabel = (m) => (m.hpUnread ? t('{hp} → not read', { hp: hpText(m.hp) }) : m.hp == null ? t('HP not read') : m.hp.pct == null && m.hp.max == null ? `${m.hp.cur} HP` : hpText(m.hp));
+
+// An HP change as what was lost or won and what is left: "−176" and "1 left". `loss` says whether HP went down.
+export function hpChange(e) {
+  const unit = e.unit === 'pct' ? '%' : '';
+  if (e.to == null) return { change: t('HP not read'), left: null, loss: false };
+  if (e.from == null) return { change: t('to {hp}', { hp: `${e.to}${unit}` }), left: null, loss: e.to === 0 };
+  const d = e.to - e.from;
+  if (!d) return { change: t('no damage'), left: null, loss: false };
+  return { change: `${d < 0 ? '−' : '+'}${Math.abs(d)}${unit}`, left: e.to > 0 ? t('{hp} left', { hp: `${e.to}${unit}` }) : null, loss: d < 0 };
+}
+const EFFECT = { super: 'super effective', resisted: 'resisted', immune: 'no effect' };
+// Everything an HP step says after the Pokémon's name: the change, what caused it when that was no move, how well it hit.
+function hpWords(e) {
+  const { change, left } = hpChange(e);
+  // A hit that did nothing says so once: "no effect", not "no damage" beside it.
+  return [e.from === e.to && e.effect === 'immune' ? null : left ? t('{change} ({left})', { change, left }) : change, e.cause && e.cause !== 'move' ? causeText(e) : null, EFFECT[e.effect] ? t(EFFECT[e.effect]) : null, e.crit ? t('critical hit') : null].filter(Boolean).join(' · ');
+}
+
+// The step list of the Battle page: one row a step. A move, a switch and a Mega Evolution are actions; what follows an
+// action in its turn stands under it. `who` is the Pokémon the row is about (the side is told by a mark, not a word)
+// and `text` the rest of the line.
+function rowOf({ event: e, state }) {
+  const name = (ref) => { const [side, slot] = ref.split('.'); const m = state.active[side]?.[slot]; return m ? mon(m.species) : ref; };
+  const row = (kind, who, text) => ({ kind, side: e.side === 'you' || e.side === 'opp' ? e.side : null, who, text });
+  switch (e.type) {
+    case 'turn': return row('turn', null, t('Turn {n}', { n: e.n }));
+    case 'end': return row('end', null, stepText({ event: e, state }));
+    case 'move': {
+      const targets = (Array.isArray(e.targets) ? e.targets : []).filter((x) => typeof x === 'string' && REF.test(x));
+      return row('action', mon(e.species), targets.length ? t('used {move} on {target}', { move: nameOf('move', e.move), target: listOf(targets.map(name)) }) : t('used {move}', { move: nameOf('move', e.move) }));
+    }
+    case 'switch': return row('action', mon(e.in), e.out ? t('came in for {name}', { name: mon(e.out) }) : t('came in'));
+    case 'mega': return row('action', mon(e.species), t('Mega Evolved into {form}', { form: mon(e.form) }));
+    case 'hp': return row('result', mon(e.species), hpWords(e));
+    case 'faint': return row('result', mon(e.species), t('fainted'));
+    case 'reveal': return row('result', mon(e.species), e.item != null ? t('holds {what}', { what: nameOf('item', e.item) }) : t('has {what}', { what: nameOf('ability', e.ability) }));
+    case 'stat': return row('result', mon(e.species), listOf(Object.entries(e.stages ?? {}).map(([k, v]) => `${t(STAT_LABEL_SHORT[k] ?? k)} ${v > 0 ? '+' : ''}${v}`)));
+    default: return row('result', e.species ? mon(e.species) : null, e.type);
+  }
+}
+const STAT_LABEL_SHORT = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
+export function stepRows(steps) {
+  let turnIndex = null, acted = false;
+  return steps.map((step) => {
+    if (step.turnIndex !== turnIndex) { turnIndex = step.turnIndex; acted = false; }
+    const row = rowOf(step);
+    if (row.kind === 'turn' || row.kind === 'end') acted = false;
+    const under = row.kind === 'result' && acted;
+    if (row.kind === 'action') acted = true;
+    return { step, under, ...row };
+  });
+}
+
+// The line above the field for the step shown. Damage from a move names the move and who used it; any other step
+// reads as its row does.
+export function eventLine(step) {
+  const { event: e, focus, state } = step;
+  const row = rowOf(step);
+  if (e.type !== 'hp') return { what: [row.who, row.text].filter(Boolean).join(getLocale() === 'en' ? ' ' : ''), result: null, loss: false };
+  const { loss } = hpChange(e);
+  const [side, slot] = (focus.actor ?? '').split('.');
+  const actor = focus.move ? state.active[side]?.[slot] : null;
+  if (!actor) return { what: row.who, result: row.text, loss };
+  return { what: t('{who}’s {move} hit {target}', { who: mon(actor.species), move: nameOf('move', focus.move), target: row.who }), result: row.text, loss };
+}
