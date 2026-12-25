@@ -301,7 +301,7 @@ function render() {
         el('span', { className: 'time', textContent: first ? clock(first.event.t) : '' }));
       head.dataset.turn = g.turnIndex;
       if (first) head.dataset.index = first.index;
-      head.addEventListener('click', () => { head.blur(); chosenTurns = turnToggled(chosenTurns, g.turnIndex, replay.steps[at].turnIndex); foldTurns(); });
+      head.addEventListener('click', () => { head.blur(); chosenTurns = turnToggled(chosenTurns, g.turnIndex, replay.steps[at].turnIndex, heldTurn()); foldTurns(); });
       return [editing && first?.index === at ? edit(first) : el('li', {}, head), ...g.rows.map((row) => {
         const s = row.step;
         if (editing && s.index === at) return edit(s);
@@ -343,9 +343,8 @@ function render() {
   renderLive();
   showPanel();
   // Last, because the parts above set how high the list is.
-  let current = $('[data-steps] [aria-current], [data-steps] .editor');
   // In a turn a person folded, its line stands for the step.
-  if (current?.closest('li').hidden) current = $(`[data-steps] button[data-turn="${step.turnIndex}"]`);
+  const current = $('[data-steps] li:not([hidden]) > [aria-current], [data-steps] .editor');
   if (current) keepInList(current);
   // A correction is asked for by the person, and in a narrow window its form stands in a list shown whole.
   if (editing) current?.scrollIntoView({ block: 'nearest' });
@@ -355,14 +354,17 @@ function render() {
 // Only the turn shown is open; every other turn is one line, until a person opens or folds one (`chosenTurns`).
 // A correction is made in the list, so its turn is open whatever was chosen.
 let chosenTurns = new Map(), turnsOf = { game: null, turn: null };
+const heldTurn = () => (editing ? replay.steps[at].turnIndex : null);
 function foldTurns() {
   const shownTurn = replay.steps[at].turnIndex;
-  const open = (turn) => (editing && turn === shownTurn) || turnIsOpen(chosenTurns, turn, shownTurn);
+  const open = (turn) => turnIsOpen(chosenTurns, turn, shownTurn, heldTurn());
   for (const li of document.querySelectorAll('[data-steps] li[data-turn]')) li.hidden = !open(Number(li.dataset.turn));
   for (const b of document.querySelectorAll('[data-steps] button[data-turn]')) {
     const turn = Number(b.dataset.turn);
     b.setAttribute('aria-expanded', String(open(turn)));
     b.classList.toggle('here', turn === shownTurn);
+    // Folded by hand, the turn shown has its line stand for the step.
+    if (Number(b.dataset.index) === at || (turn === shownTurn && !open(turn))) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
   }
 }
 

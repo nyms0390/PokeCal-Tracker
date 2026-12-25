@@ -138,6 +138,11 @@ test('only the turn shown is open, until a person opens or folds one', () => {
   // Coming to another turn opens it and folds the one left, whatever was chosen for those two; turn 1 stays as chosen.
   chosen = turnsAfterMove(turnToggled(chosen, 3, 2), 2, 3);
   assert.deepEqual([0, 1, 2, 3].map((i) => turnIsOpen(chosen, i, 3)), [false, true, false, true]);
+  // The turn a correction's form stands in is open whatever was chosen, and a click on its heading chooses nothing.
+  const foldedByHand = turnToggled(new Map(), 3, 3);
+  assert.equal(turnIsOpen(foldedByHand, 3, 3, 3), true);
+  assert.equal(turnToggled(new Map(), 3, 3, 3).size, 0);
+  assert.equal(turnIsOpen(turnToggled(new Map(), 2, 3, 3), 2, 3, 3), true);
   // A step within the same turn changes nothing.
   const folded = turnToggled(new Map(), 3, 3);
   assert.equal(turnIsOpen(turnsAfterMove(folded, 3, 3), 3, 3), false);

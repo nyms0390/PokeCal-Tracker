@@ -117,8 +117,9 @@ export function turnGroups(rows) {
   return groups;
 }
 // Which turns are open: the one shown, and whatever a person opened or folded by hand (`chosen`: turn index -> open).
-export const turnIsOpen = (chosen, turnIndex, shown) => chosen.get(turnIndex) ?? turnIndex === shown;
-export const turnToggled = (chosen, turnIndex, shown) => new Map(chosen).set(turnIndex, !turnIsOpen(chosen, turnIndex, shown));
+// `held`: a turn that is open whatever was chosen and can't be folded, the one a correction's form stands in.
+export const turnIsOpen = (chosen, turnIndex, shown, held = null) => turnIndex === held || (chosen.get(turnIndex) ?? turnIndex === shown);
+export const turnToggled = (chosen, turnIndex, shown, held = null) => (turnIndex === held ? chosen : new Map(chosen).set(turnIndex, !turnIsOpen(chosen, turnIndex, shown)));
 // Coming to another turn opens it and folds the one left; what was chosen for other turns stays.
 export function turnsAfterMove(chosen, from, to) {
   if (from === to) return chosen;
