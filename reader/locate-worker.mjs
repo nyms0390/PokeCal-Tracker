@@ -14,13 +14,16 @@ import { loadLexicon } from '../lexicon.mjs';
 
 const profiles = allProfiles(fileURLToPath(new URL('../profiles', import.meta.url)));
 let rec = null;
-// The Pokémon icons, loaded the first time a team menu is read, when the reader has downloaded them (track.mjs does on
-// its first run with such a profile). Without them the menu is read as before, by its text.
-let icons;
+// The Pokémon icons, loaded the first time a team menu is read after the reader has downloaded them (track.mjs does on
+// its first run with such a profile). Until they are there the menu is read as before, by its text, and each read
+// looks again: the download can end while this process lives.
+let icons = null, broken = false;
 function library() {
-  if (icons === undefined) {
-    try { const names = loadLexicon().allPokemon.map((p) => p.name); icons = iconsComplete(names) ? loadLibrary({ names }) : null; } catch (e) { console.error(`locate: reading without Pokémon icons (${e.message})`); icons = null; }
-  }
+  if (icons || broken) return icons;
+  try {
+    const names = loadLexicon().allPokemon.map((p) => p.name);
+    if (iconsComplete(names)) icons = loadLibrary({ names });
+  } catch (e) { broken = true; console.error(`locate: reading without Pokémon icons (${e.message})`); }
   return icons;
 }
 

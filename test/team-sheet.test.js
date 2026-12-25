@@ -107,12 +107,16 @@ test('a form in brackets names the form, and male is the plain species', () => {
 });
 
 test('a form in words names the form of that species, whatever stands around it', () => {
-  const named = (text) => sheetsFromReads(lex, [{ ...LIAM, mons: LIAM.mons.map((m, i) => (i === 3 ? { ...m, species: text } : m)) }])[0].sets[3].species;
+  const set = (text) => sheetsFromReads(lex, [{ ...LIAM, mons: LIAM.mons.map((m, i) => (i === 3 ? { ...m, species: text } : m)) }])[0].sets[3];
+  const named = (text) => set(text).species;
   assert.deepEqual(['NINETALES (ALOLAN FORM)', 'ARCANINE (HISUIAN FORM)', 'ROTOM (WASH ROTOM)', 'LYCANROC (DUSK FORM)', 'TAUROS (PALDEAN FORM - AQUA BREED)', 'TOXTRICITY (LOW KEY FORM)', 'GOURGEIST (JUMBO SIZE)', 'INDEEDEE (FEMAIE)'].map(named),
     ['Ninetales-Alola', 'Arcanine-Hisui', 'Rotom-Wash', 'Lycanroc-Dusk', 'Tauros-Paldea-Aqua', 'Toxtricity-Low-Key', 'Gourgeist-Super', 'Indeedee-F']);
   // Words that name the plain form, a form the same in battle, or one taken during a battle: the species as printed.
   assert.deepEqual(['LYCANROC (MIDDAY FORM)', 'TATSUGIRI (CURLY FORM)', 'TATSUGIRI (DROOPY FORM)', 'MAUSHOLD (FAMILY OF FOUR)', 'PALAFIN (HERO FORM)', 'FLOETTE (ETERNAL FLOWER)'].map(named),
     ['Lycanroc', 'Tatsugiri', 'Tatsugiri', 'Maushold', 'Palafin', 'Floette']);
+  // Part of a form's words is enough when no other form has them; words several forms share settle none.
+  assert.deepEqual([named('TAUROS (COMBAT BREED)'), set('TAUROS (COMBAT BREED)').unsure.includes('species')], ['Tauros-Paldea-Combat', false]);
+  assert.deepEqual([named('TAUROS (PALDEAN FORM)'), set('TAUROS (PALDEAN FORM)').unsure.includes('species')], ['Tauros', true]);
 });
 
 test('reads of one showing are merged, the most common reading of a field winning', () => {

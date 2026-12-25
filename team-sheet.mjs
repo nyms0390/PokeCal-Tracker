@@ -27,27 +27,32 @@ export function snap(text, names) {
 }
 
 // A species as a sheet prints it, with its form in words: "INDEEDEE (FEMALE)" -> Indeedee-F, "INDEEDEE (MALE)" ->
-// Indeedee, "ROTOM (WASH)" -> Rotom-Wash, "NINETALES (ALOLAN FORM)" -> Ninetales-Alola, "TATSUGIRI (DROOPY FORM)" ->
-// Lycanroc-Dusk. The species is the part before the bracket; the form is the one of that species whose name's
-// words all stand in the bracket (a form's words as the catalog has them, or as the games say them). Words that name
-// no form (male, midday, "form") leave the species as printed, and so does a form the same in battle as the plain
-// one (a Droopy Tatsugiri, a family of four): the log and the usage lists go by the plain name, as in parse.mjs. Only "(FEMALE)" and "(MALE)" were seen on a real
-// sheet (2026-12-21); the other wordings are the games' own names for the forms.
+// Indeedee, "ROTOM (WASH)" -> Rotom-Wash, "NINETALES (ALOLAN FORM)" -> Ninetales-Alola, "LYCANROC (DUSK FORM)" ->
+// Lycanroc-Dusk. The species is the part before the bracket; the form is the one of that species with the most of its
+// name's words in the bracket (a form's words as the catalog has them, or as the games say them). Words shared by
+// several forms and no more ("PALDEAN FORM" of Tauros) leave the species unsure. Words that are no form's (male,
+// midday, "form", or a form's word misread past recognition) leave the species as printed, and so does a form the same
+// in battle as the plain one (a Droopy Tatsugiri, a family of four): the log and the usage lists go by the plain name,
+// as in parse.mjs. Only "(FEMALE)" and "(MALE)" were seen on a real sheet (2026-12-21); the other wordings are the
+// games' own names for the forms.
 const SAID = { alola: ['alolan'], galar: ['galarian'], hisui: ['hisuian'], paldea: ['paldean'], f: ['female'], super: ['jumbo'], low: ['lowkey'], key: ['lowkey'] };
 const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && levenshtein(a, b) <= 1);
+// -> { name, tied }: the form the words name (null: none), tied when several forms fit them equally.
 function formIn(c, entry, words) {
   const base = entry.baseSpecies ?? entry.name;
   const said = words.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const plain = c.species.find((e) => e.name === base);
   // A species the catalog has in one form only (Floette is Floette-Eternal) goes by the name printed, as in battle text.
-  if (!plain) return null;
-  let best = null;
+  if (!plain) return { name: null, tied: false };
+  const fit = [];
   for (const e of c.species) {
     if ((e.baseSpecies ?? e.name) !== base || e.name === base || battleForm(e.name) || sameInBattle(e, plain)) continue;
-    const own = e.name.slice(base.length + 1).toLowerCase().split('-');
-    if (own.every((w) => said.some((x) => [w, ...(SAID[w] ?? [])].some((y) => near(x, y)))) && own.length > (best?.n ?? 0)) best = { e, n: own.length };
+    const n = e.name.slice(base.length + 1).toLowerCase().split('-').filter((w) => said.some((x) => [w, ...(SAID[w] ?? [])].some((y) => near(x, y)))).length;
+    if (n) fit.push({ e, n });
   }
-  return best?.e.name ?? null;
+  fit.sort((a, b) => b.n - a.n);
+  const tied = fit.length > 1 && fit[1].n === fit[0].n;
+  return { name: fit.length && !tied ? fit[0].e.name : null, tied };
 }
 // -> { name, sure }: the catalog name of a card's species text.
 function speciesOf(c, text) {
@@ -56,7 +61,8 @@ function speciesOf(c, text) {
   const sp = snap(m[1], c.speciesNames), entry = c.byName.get(sp.name);
   // A text with a bracket that is no species before it is read as a whole.
   if (!sp.sure || !entry) { const whole = snap(text, c.speciesNames); return whole.sure ? whole : sp; }
-  return { ...sp, name: formIn(c, entry, m[2]) ?? sp.name };
+  const form = formIn(c, entry, m[2]);
+  return { ...sp, name: form.name ?? sp.name, sure: !form.tied };
 }
 
 function catalog(lex) {

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { loadProfile } from '../reader/gates.mjs';
 import { readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
 import { buildLibrary } from '../reader/icons.mjs';
+import { teamIn } from '../reader/locate.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon, speciesName } from '../lexicon.mjs';
 import { teamPaste, teamsFromReads } from '../own-team.mjs';
@@ -612,6 +613,12 @@ test('the team menu read names the Pokémon each card\'s picture shows, when giv
     // A card with no picture the matcher is sure of has no icon; nor has any card when no library is given.
     assert.deepEqual(mons.map((m) => m.icon?.species ?? null), ['Dondozo', 'Tatsugiri-Droopy', null, null, null, null]);
     assert.ok((await readTeamTab(rec, f, 'ability')).mons.every((m) => !('icon' in m)));
+    // The app's own look at a shared window reads the menu the same way, and asks for the icons only then.
+    const profiles = [loadProfile(join(trackerDir, 'profiles', 'player-zh.json'))], found = { profile: 'player-zh', menu: true, box: [0, 0, width, height] };
+    let asked = 0;
+    const seen = await teamIn(rec, profiles, f, found, { library: () => { asked++; return library; } });
+    assert.deepEqual([asked, seen.teamScreen.mons.map((m) => m.icon?.species ?? null).slice(0, 2)], [1, ['Dondozo', 'Tatsugiri-Droopy']]);
+    assert.ok((await teamIn(rec, profiles, f, found, { library: () => null })).teamScreen.mons.every((m) => !('icon' in m)));
   }
 });
 

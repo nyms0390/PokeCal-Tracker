@@ -411,6 +411,10 @@ test('a Pokémon with looks the catalog does not name is matched by any of them,
     // A look of its own species is not a rival: the match is as sure as any, and shiny goes by the same look's twin.
     assert.deepEqual([female.species, female.shiny, female.confident], ['Pyroar', false, true]);
     assert.deepEqual([shiny.species, shiny.shiny, shiny.confident], ['Pyroar', true, true]);
+    // A look with no shiny picture of its own: its colouring is not called by another look's.
+    const half = buildLibrary([{ species: 'Pyroar', look: 'pyroar', shiny: false, ...pictures.pyroar }, { species: 'Pyroar', look: 'pyroar', shiny: true, ...pictures['shiny/pyroar'] },
+      { species: 'Pyroar', look: 'pyroar-female', shiny: false, ...pictures['pyroar-female'] }, { species: 'Pikachu', shiny: false, ...pictures.pikachu }]);
+    assert.deepEqual([matchIcon(half, f, [300, 200, 72]).species, matchIcon(half, f, [300, 200, 72]).shiny], ['Pyroar', null]);
   } finally {
     globalThis.fetch = realFetch;
     rmSync(dir, { recursive: true, force: true });
