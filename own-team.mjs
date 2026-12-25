@@ -1,6 +1,6 @@
 // Your own team from the game's team sheet (reader/team-screen.mjs reads its two tabs) -> a Showdown paste with
 // exact stat points, as --team would give.
-//   const teams = teamsFromReads(lex, reads);   // [{ t, sets: [{ species, ability, item, moves, nature, sp, unsure }] }]
+//   const teams = teamsFromReads(lex, reads);   // [{ t, tabs, sets: [{ species, ability, item, moves, nature, sp, unsure }] }]
 //   teamPaste(team)                              // "Species @ Item\nAbility: …\nLevel: 50\nSPs: …\n… Nature\n- Move" × 6
 // The names are zh-TW, snapped to catalog names through their aliases (lexicon.mjs), moves and ability among the
 // species' own first. The 狀態 tab gives each stat's value and stat points, and the nature as which stat is raised
@@ -158,24 +158,43 @@ function setOf(lex, a, s) {
   return { species, ability: a.ability, item: a.item, moves: a.moves, nature, sp, unsure };
 }
 
-// Every read of the team sheet's tabs -> one team per visit to the menu that showed the 能力 tab.
-export function teamsFromReads(lex, reads) {
+// Another team of the menu came on screen between two reads of one tab: most cards were read in both, and they differ.
+const swiped = (a, b) => {
+  const of = (x) => (a.tab === 'ability' ? clean(x?.species) : num(x?.stats?.hp?.value));
+  return a.mons.filter((m, i) => of(m) && of(b.mons[i])).length >= 4 && otherTeam(a, b);
+};
+
+// The visits to the team menu, in time: { t0, t, reads }. Looking through several teams, each is a visit of its own.
+function visitsOf(reads) {
   // One visit to the team menu: reads (either tab) each within MENU_VISIT s of the one before. Its 能力 and 狀態 tabs are
   // one team. Each showing of a tab is voted on its own; where two showings of the visit settle a card's field
   // differently (a misread, or sets edited in between), that field is not settled: a card's stat points are never
   // taken from a 狀態 showing that disagrees with another, and nothing carries over from one visit to the next.
   const visits = [];
   for (const r of [...reads].sort((a, b) => (a.t ?? 0) - (b.t ?? 0))) {
-    const last = visits.at(-1);
-    if (last && r.t != null && last.t != null && r.t - last.t <= MENU_VISIT) { last.reads.push(r); last.t = r.t; }
+    const last = visits.at(-1), before = last?.reads.findLast((x) => x.tab === r.tab);
+    if (last && r.t != null && last.t != null && r.t - last.t <= MENU_VISIT && !(before && swiped(before, r))) { last.reads.push(r); last.t = r.t; }
     else visits.push({ t0: r.t ?? null, t: r.t ?? null, reads: [r] });
   }
-  // The one value the showings settled, null when none did, CLASH when they disagree.
+  return visits;
+}
+const tabsOf = (v) => ['ability', 'status'].filter((tab) => v.reads.some((r) => r.tab === tab));
+
+// The last visit to the team menu: when it began and which tabs were read. Null when there was none.
+export function lastVisit(reads) {
+  const v = visitsOf(reads).at(-1);
+  return v ? { t: v.t0, tabs: tabsOf(v) } : null;
+}
+
+// Every read of the team sheet's tabs -> one team per visit to the menu that showed the 能力 tab.
+export function teamsFromReads(lex, reads) {
+  // The one value the showings settled, null when none did, CLASH when they disagree. A value the last two of them agree
+  // on stands whatever came before: shown again after an edit or a misread, the tab says which it is.
   const CLASH = Symbol('clash');
-  const agreed = (vs) => { const set = [...new Set(vs.filter((v) => v != null))]; return set.length === 1 ? set[0] : set.length ? CLASH : null; };
+  const agreed = (vs) => { const read = vs.filter((v) => v != null); return !read.length ? null : read.length === 1 || read.at(-1) === read.at(-2) ? read.at(-1) : CLASH; };
   const plain = (v) => (v === CLASH ? null : v);
   const base = (x) => lex.allPokemon.find((p) => p.name === x.species)?.baseSpecies ?? x.species;
-  return visits.flatMap((v) => {
+  return visitsOf(reads).flatMap((v) => {
     const shows = showings(v.reads);
     const ab = shows.filter((x) => x.tab === 'ability').map((x) => abilityCards(lex, x));
     if (!ab.length) return [];
@@ -200,9 +219,18 @@ export function teamsFromReads(lex, reads) {
     });
     // A team never holds a species twice: two cards read as one species are both in doubt.
     for (const x of sets) if (x.species && sets.filter((y) => y.species && base(y) === base(x)).length > 1 && !x.unsure.includes('species')) x.unsure.push('species');
-    return [{ t: v.t0, sets }];
+    return [{ t: v.t0, tabs: tabsOf(v), sets }];
   });
 }
+
+const spsOf = (sp) => STATS.filter((k) => sp[k]).map((k) => `${sp[k]} ${LABEL[k]}`).join(' / ') || '0 HP';
+
+// A team as the waiting view shows it (ui/team-view.mjs): each card's fields as read, null where the reads did not
+// settle one, and in `unsure` the names of those.
+export const teamCards = (team) => team.sets.map((s) => {
+  const settled = (f) => s[f] && !s.unsure.includes(f);
+  return { species: s.species ?? null, item: s.item ?? null, ability: s.ability ?? null, nature: settled('nature') ? s.nature : null, sps: settled('sp') ? spsOf(s.sp) : null, moves: (s.moves ?? []).filter(Boolean), unsure: s.unsure };
+});
 
 // A team as a paste. A field the reads did not settle is left out (a set whose species is unsure, entirely), and
 // the stat points only when every one of them fits its shown value.
@@ -214,7 +242,7 @@ export function teamPaste(team) {
     'Level: 50',
     // A set with stat points is taken as exact (review.mjs, as --team), where a missing item or ability means none:
     // so stat points only with the item and ability settled too.
-    ...(s.sp && ['sp', 'nature', 'item', 'ability'].every((f) => ok(s, f)) ? [`SPs: ${STATS.filter((k) => s.sp[k]).map((k) => `${s.sp[k]} ${LABEL[k]}`).join(' / ') || '0 HP'}`] : []),
+    ...(s.sp && ['sp', 'nature', 'item', 'ability'].every((f) => ok(s, f)) ? [`SPs: ${spsOf(s.sp)}`] : []),
     ...(s.nature && ok(s, 'nature') ? [`${s.nature} Nature`] : []),
     ...s.moves.filter(Boolean).map((m) => `- ${m}`),
   ].join('\n')).join('\n\n');

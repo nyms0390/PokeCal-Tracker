@@ -12,7 +12,7 @@ import { loadProfile } from '../reader/gates.mjs';
 import { readTeamTab, TEAM_SCREEN, teamArea, teamTab } from '../reader/team-screen.mjs';
 import { SheetGate } from '../reader/sheet.mjs';
 import { loadLexicon, speciesName } from '../lexicon.mjs';
-import { teamPaste, teamsFromReads } from '../own-team.mjs';
+import { teamCards, teamPaste, teamsFromReads } from '../own-team.mjs';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
 
 const trackerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -574,4 +574,51 @@ test('the review takes your sets from a team sheet paste with stat points as exa
   // --team still wins over the sheet.
   const other = politoed.replace('12 Def / 22 SpA', '32 SpA');
   assert.equal(reviewLog(ctx, log(politoed), { teamPaste: other }).own.find((o) => o.species === 'Politoed').state.sp.spa, 32);
+});
+
+test('two teams looked at one after the other are two teams, not one that disagrees with itself', () => {
+  const teams = teamsFromReads(lex, [{ ...LADDER_ABILITY, t: 0 }, { ...LADDER_STATUS, t: 3 }, { ...STATUS, t: 8 }, { ...ABILITY, t: 12 }]);
+  assert.equal(teams.length, 2);
+  assert.equal(teamPaste(teams[1]), FISKE);
+  assert.match(teamPaste(teams[0]), /^SPs:/m);
+});
+
+test('a tab shown again settles what two showings disagreed on', () => {
+  const edited = structuredClone(ABILITY);
+  edited.mons[1].item = '文柚果';
+  const reads = [{ ...ABILITY, t: 0 }, { ...STATUS, t: 5 }, { ...edited, t: 20 }];
+  assert.equal(teamsFromReads(lex, reads)[0].sets[1].item, null);
+  const [team] = teamsFromReads(lex, [...reads, { ...STATUS, t: 24 }, { ...edited, t: 28 }]);
+  assert.equal(team.sets[1].item, 'Sitrus Berry');
+  assert.deepEqual(team.sets[1].unsure, []);
+});
+
+test('the parser also gives the team as read so far, before any game uses it', () => {
+  const rows = readLog(join(trackerDir, 'fixtures', 'ipad-ladder-1', 'ocr.jsonl'));
+  const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
+  const given = (ocrRows, seen) => {
+    const inPath = join(dir, 'ocr.jsonl'), teams = join(dir, 'teams-seen.jsonl'), out = join(dir, 'team.json');
+    writeFileSync(inPath, [{ ...rows[0], liveStart: 5000 }, ...ocrRows].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    writeFileSync(teams, seen.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    execFileSync(process.execPath, ['parse.mjs', inPath, join(dir, 'turn-log.jsonl'), '--teams', teams, '--team-out', out], { cwd: trackerDir, stdio: 'pipe' });
+    return JSON.parse(readFileSync(out, 'utf8'));
+  };
+  try {
+    const nothing = [{ frame: 's0', i: 0, t: 0, choose: false, regions: {} }];
+    assert.deepEqual(given(nothing, []), { team: null, visit: null, before: null });
+    // The 狀態 tab names no Pokémon: a visit, and no team yet.
+    assert.deepEqual(given(nothing, [{ at: 4990, teamScreen: LADDER_STATUS }]), { team: null, visit: { t: -10, tabs: ['status'], at: 4990 }, before: null });
+    const [whole] = teamsFromReads(lex, [{ ...LADDER_ABILITY, t: -10 }, { ...LADDER_STATUS, t: -8 }]);
+    const both = [{ at: 4990, teamScreen: LADDER_ABILITY }, { at: 4992, teamScreen: LADDER_STATUS }];
+    const waiting = given(nothing, both);
+    assert.deepEqual(waiting, { team: { t: -10, at: 4990, tabs: ['ability', 'status'], sets: teamCards(whole), paste: teamPaste(whole) }, visit: { t: -10, tabs: ['ability', 'status'], at: 4990 }, before: null });
+    assert.deepEqual(waiting.team.sets[0], { species: 'Raichu', item: 'Raichunite Y', ability: 'Lightning Rod', nature: 'Modest', sps: '32 HP / 2 SpA / 32 Spe', moves: ['Thunderbolt', 'Protect', 'Fake Out', 'Nasty Plot'], unsure: [] });
+    // Once a game has been read with it, that game's team is given beside it, to tell a change by.
+    const played = given(rows.slice(1), both);
+    assert.deepEqual(played.before, played.team.sets);
+    // The menu opened again after the game, another team shown: the one before stays the game's.
+    const after = rows.at(-1).t + 30;
+    const next = given(rows.slice(1), [...both, { at: 5000 + after, teamScreen: ABILITY }]);
+    assert.deepEqual([next.team.t, next.team.tabs, next.team.sets[0].species, next.before], [after, ['ability'], 'Charizard', played.before]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,5 +1,5 @@
 // OCR JSON lines (ocr.swift / fasttrack.swift) -> turn log JSON lines (docs/battle-tracker.md "Turn log format").
-// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>] [--team <Showdown paste>]
+// Usage: node parse.mjs <ocr.jsonl> <turn-log.jsonl> [--repo <PokéCal checkout, default: the pinned node_modules/pokecal>] [--video <name>] [--profile <name|path>] [--team <Showdown paste>] [--teams <teams-seen.jsonl>] [--team-out <team.json>]
 // --team: a header "Nickname (Species) @ Item" names one of the player's own Pokémon (see "nicknames" below).
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
@@ -9,7 +9,7 @@ import { loadLexicon, match, levenshtein, megaForm, speciesName } from './lexico
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
-import { MENU_VISIT, otherTeam, teamPaste, teamsFromReads } from './own-team.mjs';
+import { lastVisit, MENU_VISIT, otherTeam, teamCards, teamPaste, teamsFromReads } from './own-team.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -2065,7 +2065,9 @@ if (sheets.length) {
 // recording or live run, it stands for every game whose own species it holds; opened again (sets changed), the newer
 // one stands for the games after it. It replaces a team preview's lines (it has their items too) but those of
 // Pokémon it left out, and never a paste with stat points.
-const ownTeams = teamsFromReads(lex, teamRows.map((r) => ({ ...r.teamScreen, t: r.t })));
+const teamReads = teamRows.map((r) => ({ ...r.teamScreen, t: r.t }));
+const ownTeams = teamsFromReads(lex, teamReads);
+let lastUsed = null; // the team that stands for the last game
 if (ownTeams.length) {
   const asSheets = ownTeams.map((team) => ({ team, sets: team.sets.filter((s) => s.species && !s.unsure.includes('species')) }));
   for (const r of results) {
@@ -2083,12 +2085,24 @@ if (ownTeams.length) {
     // The game starts at its team preview, or at its first battle line when no preview was read.
     const start = Math.max(m.t ?? 0, ...(m.yourTeam ? [] : r.events.slice(1, 2).map((e) => e.t ?? 0)));
     const you = fit.filter((x) => (x.team.t ?? 0) <= start).at(-1) ?? fit[0];
+    if (r.events.length > 1) lastUsed = you?.team ?? null;
     if (!you || /^SPs:/m.test(m.yourTeam ?? '')) continue;
     // A Pokémon the sheet left out (its species not settled) keeps its team preview line.
     const onSheet = new Set(you.sets.map((x) => baseOf(x.species)));
     const kept = (m.yourTeam ?? '').split(/\n\s*\n/).filter((b) => b.trim() && !onSheet.has(baseOf(b.split(' @ ')[0].trim())));
     m.yourTeam = [teamPaste(you.team), ...kept].filter(Boolean).join('\n\n');
   }
+}
+// --team-out: the team a live capture would give its next game, known before that game starts. The last team read, the
+// last visit to the team menu (it can have shown the 狀態 tab alone, which names no Pokémon), and the last game's team.
+const teamOut = opt('--team-out', null);
+if (teamOut) {
+  const at = (t) => (liveStart != null ? liveStart + t : null), team = ownTeams.at(-1), visit = lastVisit(teamReads);
+  writeFileSync(teamOut, JSON.stringify({
+    team: team ? { t: team.t, at: at(team.t), tabs: team.tabs, sets: teamCards(team), paste: teamPaste(team) } : null,
+    visit: visit ? { ...visit, at: at(visit.t) } : null,
+    before: lastUsed ? teamCards(lastUsed) : null,
+  }));
 }
 const events = results.flatMap((r) => r.events);
 writeFileSync(outPath, events.map((e) => JSON.stringify(e)).join('\n') + '\n');

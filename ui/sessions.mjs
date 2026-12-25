@@ -1,10 +1,11 @@
 // The sessions folder: one folder per import.
-//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, forms.json?, ocr.jsonl?, teams-seen.jsonl?, source.<ext>?, …}
+//   <sessions>/<id>/{session.json, turn-log.jsonl, turn-log.original.jsonl?, team.txt?, forms.json?, ocr.jsonl?, teams-seen.jsonl?, team.json?, source.<ext>?, …}
 // turn-log.original.jsonl is the turn log as it was before the first correction. The log counts as corrected
 // while it differs from that copy; undoing the corrections removes the copy.
 // team.txt is your team as pasted on the Battle page, for a recording that does not show your stat points.
 // teams-seen.jsonl holds the teams a live capture showed while its reader was not reading: { at, teamScreen | sheet } a
 // line, `at` in seconds since 1970 (parse.mjs --teams).
+// team.json is the team a live capture read last, before a game uses it (parse.mjs --team-out).
 // session.json holds { id, title, source, created, name?, error? }; name is what a person called it on the Import page. Nothing here knows about running work (ui/jobs.mjs).
 import { appendFileSync, closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,6 +131,9 @@ export function createSessions(sessionsDir) {
     // The forms chosen on the Battle page for Pokémon whose name does not tell them: { '<first game of the match, from 0>|<side>|<species>': form }.
     forms: (id) => { try { const kept = JSON.parse(readFileSync(file(id, 'forms.json'), 'utf8')); return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}; } catch { return {}; } },
     saveForms: (id, forms) => writeFileSync(file(id, 'forms.json'), JSON.stringify(forms)),
+
+    // The team a running capture would give its next game, as parse.mjs --team-out writes it; null before its first parse.
+    teamRead: (id) => { try { return JSON.parse(readFileSync(file(id, 'team.json'), 'utf8')); } catch { return null; } },
 
     addTeamsSeen(id, rows) { if (rows.length && existsSync(dir(id))) appendFileSync(file(id, 'teams-seen.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join('')); },
     // The teams in ocr.jsonl, kept before another reader starts that file anew.

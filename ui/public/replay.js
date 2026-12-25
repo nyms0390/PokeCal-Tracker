@@ -1,7 +1,7 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { isBroadcast } from './broadcast.mjs';
 import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
-import { teamView } from './team-view.mjs';
+import { teamView, waitsForGame, waitView } from './team-view.mjs';
 import { eventLine, hpChange, hpText, hpLabel, stepRows, stepText } from './replay-text.mjs';
 import { editor } from './edit.js';
 import { knowNames, translatePage } from './language.js';
@@ -428,6 +428,58 @@ const profilesKnown = api('/api/profiles').then((all) => { profiles = all; ownSh
 // "2 HP / 32 Atk" of a paste with its stats in the page's language.
 const spsText = (sps) => sps.split('/').map((x) => { const [, n, stat] = /^\s*(\d+)\s+(.+?)\s*$/.exec(x) ?? []; return n ? `${n} ${t(stat)}` : x.trim(); }).join(' / ');
 let hasTeam = false; // the game has a team of yours to show, as a tab beside the steps
+const copy = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
+
+// While a capture waits for a game, Your team answers whether to queue: what was read of the team menu, and what to
+// show it again for (waitView in ui/team-view.mjs). Only for a screen whose team menu is read.
+let waiting = null; // the view while the capture waits, else null
+let waited = null; // whether it waited at the last look: the tab changes by itself only when that changes
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const hhmm = (at) => { const d = new Date(at * 1000), two = (n) => String(n).padStart(2, '0'); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+function lookForTeam() {
+  const reads = live() && !log.stopping && ownSheetProfiles.has(log.source.profile ?? log.readAs);
+  waiting = reads && waitsForGame(games ?? [], log.team) ? waitView(log.team, games ?? [], (species) => nameOf('pokemon', species)) : null;
+  // Your team opens by itself when the wait starts, and the steps when the leads are out.
+  if (live() && !!waiting !== waited) { waited = !!waiting; panel = waiting ? 'team' : 'steps'; }
+  if (!live()) waited = null;
+  // The game before keeps its result in sight while the next is awaited.
+  if (live() && games?.length === 1) $('[data-games]').hidden = !waiting;
+  for (const name of ['verdict', 'team-rows', 'team-foot']) $(`[data-${name}]`).hidden = !waiting;
+  for (const name of ['team-head', 'team-sets']) $(`[data-${name}]`).hidden = !!waiting;
+  if (!waiting) return;
+  const v = waiting, box = $('[data-verdict]');
+  // Built again only when it says something else: it is read out, and it is looked at every second.
+  rebuild(box, JSON.stringify([getLocale(), v.kind, v.mark, v.title, v.text, v.aside]), () => {
+    box.className = `verdict ${v.kind}`;
+    const mark = el('span', { className: 'mark' }, v.mark ?? '');
+    if (!v.mark) mark.innerHTML = TICK;
+    box.replaceChildren(mark, el('h3', { textContent: v.title }), el('p', { textContent: v.text }), ...(v.aside ? [el('div', { className: 'aside', textContent: v.aside })] : []));
+    for (const node of box.querySelectorAll('h3, p')) node.lang = getLocale(); // the tab's name in it is Chinese either way
+  });
+  rebuild($('[data-team-rows]'), JSON.stringify([getLocale(), v.sets, Object.keys(log.pokemon)]), () => $('[data-team-rows]').replaceChildren(...(v.sets.length ? v.sets.map(teamRow) : Array.from({ length: 6 }, ghostRow))));
+  $('[data-team-foot]').hidden = !v.paste;
+  $('[data-team-read]').textContent = !v.at ? '' : games?.length ? t('Read {time}, before game {n}', { time: hhmm(v.at), n: v.before }) : t('Read {time}', { time: hhmm(v.at) });
+  $('[data-team-read-copy]').onclick = () => copy(v.paste);
+}
+const ghostRow = () => { const row = el('li', { className: 'team-row ghost' }, el('span', { className: 'sprite' }), el('div', {}, el('i'), el('i'))); row.setAttribute('aria-hidden', 'true'); return row; };
+// One set, quiet: only what was not read, or is another than in the game before, is marked.
+function teamRow(s) {
+  if (!s.species || s.unsure.includes('species')) return el('li', { className: 'team-row ghost' }, el('span', { className: 'sprite' }), el('div', {}, el('span', { className: 'missing', textContent: t('Pokémon not read') })));
+  const lacks = (f) => s.unsure.includes(f), missing = (text) => el('span', { className: 'missing', textContent: t(text) });
+  const now = (text, changed) => (changed ? el('span', { className: 'now', textContent: text }) : text);
+  const item = lacks('item') ? missing('item not read') : s.item ? [s.changed.item ? el('span', { className: 'was', textContent: nameOf('item', s.changed.item) }) : null, s.changed.item ? ' ' : null, now(nameOf('item', s.item), s.changed.item)] : null;
+  const ability = lacks('ability') ? missing('ability not read') : s.ability ? now(nameOf('ability', s.ability), s.changed.ability) : null;
+  const sps = lacks('sp') ? missing('Stat points not read') : s.sps ? now(spsText(s.sps), s.changed.sps) : null;
+  const nature = lacks('nature') ? missing('nature not read') : s.nature ? now(nameOf('nature', s.nature), s.changed.nature) : null;
+  const moves = s.moves.flatMap((m, i) => [i ? ' · ' : null, now(nameOf('move', m), s.changed.moves?.includes(m))]);
+  if (s.unsure.some((f) => f.startsWith('move'))) moves.push(moves.length ? ' · ' : null, missing('move not read'));
+  const join = (a, b) => [a, a && b ? ' · ' : null, b].flat().filter((x) => x != null);
+  return el('li', { className: `team-row${s.changed.species ? ' new' : ''}` }, sprite('team', s.species),
+    el('div', {},
+      el('div', { className: 'l1' }, el('strong', {}, now(nameOf('pokemon', s.species), s.changed.species)), el('span', {}, ...join(item, ability))),
+      sps || nature ? el('div', { className: 'l2' }, ...[sps].flat().filter((x) => x != null), nature ? el('span', {}, sps ? ' · ' : null, nature) : null) : null,
+      moves.length ? el('div', { className: 'l3' }, ...moves.filter((x) => x != null)) : null));
+}
 function showTeam(match) {
   const text = match?.yourTeam;
   const v = teamView(text, { ownSheet: ownSheetProfiles.has(match?.profile) });
@@ -435,7 +487,7 @@ function showTeam(match) {
   if (!hasTeam) return;
   const screen = v.source === 'team-screen';
   $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })}` : ''}`;
-  $('[data-team-copy]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say(''), () => say('Could not copy: the browser did not allow it.'));
+  $('[data-team-copy]').onclick = () => copy(text);
   $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
     const why = t(s.missing.length > 1 ? 'item and ability not read' : s.missing.length ? `${s.missing[0]} not read` : 'not read');
     if (s.fromPreview) {
@@ -539,10 +591,11 @@ let panel = 'steps';
 const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
 function showPanel() {
   // A capture still running has no review yet, and a correction is made in the step list.
-  const on = editing || (panel === 'sets' && live()) || (panel === 'team' && !hasTeam) ? 'steps' : panel;
+  const team = hasTeam || !!waiting;
+  const on = editing || (panel === 'sets' && live()) || (panel === 'team' && !team) ? 'steps' : panel;
   $('[data-panel="sets"]').hidden = live();
-  $('[data-panel="team"]').hidden = !hasTeam;
-  $('[data-panel-tabs]').hidden = live() && !hasTeam; // nothing to choose between
+  $('[data-panel="team"]').hidden = !team;
+  $('[data-panel-tabs]').hidden = live() && !team; // nothing to choose between
   $('[data-steps-panel]').hidden = on !== 'steps';
   $('[data-sets-panel]').hidden = on !== 'sets';
   $('[data-team-panel]').hidden = on !== 'team';
@@ -595,6 +648,7 @@ function renderLive() {
   if (on) q('live-conditions').append(q('field')); else q('event').before(q('field'));
   const box = q('message-box'), note = q('message-note'), actions = q('message-actions');
   if (!on) {
+    lookForTeam();
     fixing = asking = null;
     q('picture').hidden = true; q('field-view').hidden = false; note.hidden = true;
     box.classList.remove('warn');
@@ -606,6 +660,7 @@ function renderLive() {
   // Also before the first battle, when nothing else draws the tabs: no correction and no review while it runs.
   editing = false;
   q('edit').hidden = true;
+  lookForTeam();
   showPanel();
   const mine = feedingThis(), lost = log.source.shared && !log.stopping && (mine ? !share.sharing() : log.paused);
   if (lost) fixing = null;
@@ -623,6 +678,7 @@ function renderLive() {
   const last = replay?.steps[at].event;
   const over = newest && last?.type === 'end';
   if (!replay) q('turn').textContent = t('No battle yet');
+  else if (waiting && newest) q('turn').textContent = t('Waiting for game {n}', { n: (games.at(-1).match?.game ?? games.length) + 1 });
   else if (over) q('turn').textContent = `${t('Game {n}', { n: games[gameIndex].match?.game ?? gameIndex + 1 })} · ${t(last.draw ? 'draw' : last.winner === 'you' ? 'won' : last.winner === 'opp' ? 'lost' : 'over')}`;
 
   // The picture, or the field. An earlier turn has only the field: the video is not kept.
@@ -654,6 +710,7 @@ function renderLive() {
   else if (readAsNote && Date.now() < readAsNote.until) say(readAsNote.text(), { warn: !!readAsNote.warn });
   else if (!replay && mine && Date.now() - openedAt > QUIET_MS) say(t('Nothing read yet. In a battle already? Check the box.'), { warn: true, buttons: [[t('Check game area'), startFixing]] });
   else if (!replay && !log.picture) say(t('Waiting for a picture'));
+  else if (waiting && newest) say(t('Steps start by themselves when the leads are out.'));
   else if (!replay) say(t('Waiting for a battle. Queue up, and the steps start by themselves.'));
   else if (over) say(t('Waiting for the next game'));
   else say(newest && last.type === 'turn' ? t('Choosing moves') : messageOf(replay.steps[at]));

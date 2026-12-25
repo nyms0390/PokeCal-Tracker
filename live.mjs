@@ -68,7 +68,7 @@ child.stdout.pipe(new Transform({
   },
 })).pipe(ocr);
 
-let liveStart = null, lastSize = 0, ended = false, stopping = false, userStop = false, endsSeen = 0;
+let liveStart = null, lastSize = null, ended = false, stopping = false, userStop = false, endsSeen = 0;
 const printed = new Map(); // event key -> printed line
 const latency = {}; // type -> [seconds]
 const RECENT_EVENTS = 5;
@@ -110,10 +110,11 @@ function replace(from, to) {
 // The log is written beside turn-log.jsonl and moved over it, so whoever reads it meanwhile never sees half of one.
 async function parse() {
   const next = `${out}/turn-log.next.jsonl`;
-  const failed = await new Promise((res) => execFile(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`, ...(existsSync(teamsPath) ? ['--teams', teamsPath] : [])], { maxBuffer: Infinity }, res));
+  const failed = await new Promise((res) => execFile(process.execPath, [`${here}parse.mjs`, ocrPath, next, '--video', `live:${window}`, ...(existsSync(teamsPath) ? ['--teams', teamsPath] : []), '--team-out', `${out}/team.next.json`], { maxBuffer: Infinity }, res));
   if (failed || !existsSync(next)) return [];
   replace(next, logPath);
   replace(`${out}/turn-log.next.sentences.txt`, `${out}/turn-log.sentences.txt`);
+  replace(`${out}/team.next.json`, `${out}/team.json`);
   try { return readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
 }
 
@@ -123,7 +124,8 @@ const update = () => (updating ??= readNew().finally(() => { updating = null; })
 
 async function readNew() {
   if (!existsSync(ocrPath)) return;
-  const size = statSync(ocrPath).size;
+  // A team only the app saw comes in its own file while the reader has nothing new to write.
+  const size = `${statSync(ocrPath).size} ${existsSync(teamsPath) ? statSync(teamsPath).size : 0}`;
   if (size === lastSize) return;
   lastSize = size;
   const text = readFileSync(ocrPath, 'utf8');
@@ -185,7 +187,7 @@ child.on('close', (code, signal) => {
   clearInterval(timer);
   const done = async () => {
     await updating;
-    lastSize = -1;
+    lastSize = null;
     await update();
     writeStats();
     console.log(`\nturn log: ${logPath} (${printed.size} events); latency per type in ${out}/live-stats.json`);

@@ -95,7 +95,7 @@ test('every text of the pages has a Chinese one', () => {
     for (const m of body.matchAll(/<([^>/][^>]*)>([^<]*[a-z]{2}[^<]*)</gi)) if (!/ data-t[ >]/.test(`${m[1]}>`) && !SCRIPTED.test(m[1]) && m[2].trim()) missing.add(`${file}, not marked: ${m[2].trim()}`);
     for (const m of body.matchAll(/<[^>]* aria-label="([^"]+)"[^>]*>/g)) if (!m[0].includes('data-t-attr')) missing.add(`${file}, not marked: ${m[1]}`);
   }
-  for (const file of ['ui/screens.mjs', 'ui/replay-text.mjs']) for (const text of textsIn(read(file))) check(text, file);
+  for (const file of ['ui/screens.mjs', 'ui/replay-text.mjs', 'ui/team-view.mjs']) for (const text of textsIn(read(file))) check(text, file);
   for (const fields of Object.values(FIELDS)) for (const f of fields) check(f.label, 'FIELDS');
   for (const text of Object.values(STEP_NAME)) check(text, 'STEP_NAME');
   // The tables of words the pages keep beside their code: const NAME = { key: 'Word', … }.

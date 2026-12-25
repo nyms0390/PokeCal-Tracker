@@ -23,7 +23,7 @@ async function until(what, check, ms = 30000) {
 let server, base, sessionsDir, devices;
 before(async () => {
   sessionsDir = mkdtempSync(join(tmpdir(), 'pokecal-live-'));
-  devices = [{ device: 'Webcam' }, { device: 'OBS Virtual Camera' }, { device: 'no-picture' }, { device: 'killed' }, { device: 'silent' }, { screen: '0' }];
+  devices = [{ device: 'idle' }, { device: 'Webcam' }, { device: 'OBS Virtual Camera' }, { device: 'no-picture' }, { device: 'killed' }, { device: 'silent' }, { screen: '0' }];
   server = createApp({
     sessionsDir,
     captures: {
@@ -84,6 +84,23 @@ test('a live capture can be watched while it runs, and stopping it keeps the tur
   const done = await get(`/api/logs/${id}`);
   assert.equal((await post(`/api/logs/${id}/edit`, { rev: done.rev, op: 'delete', index: 1 })).status, 200);
   assert.equal((await post(`/api/logs/${id}/stop`)).status, 409);
+  await remove(id);
+});
+
+test('a team read while no battle runs is given with the capture, also one only the app saw', async () => {
+  const { id } = await (await post('/api/import/live', { source: 'device:idle', profile: 'ipad-zh' })).json();
+  const first = await until('the first look at what was read', async () => { const s = await get(`/api/logs/${id}`); return s.team && s; });
+  assert.deepEqual([first.team, first.events.filter((e) => e.type !== 'match'), first.readAs], [{ team: null, visit: null, before: null }, [], 'ipad-zh']);
+  // The app sees the team menu's 能力 tab in the shared picture; the reader has nothing new to say meanwhile.
+  const liveStart = JSON.parse(readFileSync(ocr, 'utf8').split('\n', 1)[0]).liveStart;
+  const mons = ['雷丘', '幽尾玄魚', '具甲武者', '轟擂金剛猩', '蚊香蛙皇', '勾魂眼'].map((species) => ({ species, ability: '', item: '', moves: ['守住', '', '', ''] }));
+  writeFileSync(join(sessionsDir, id, 'teams-seen.jsonl'), `${JSON.stringify({ at: liveStart + 5, teamScreen: { tab: 'ability', mons } })}\n`);
+  const { team, pokemon } = await until('the team', async () => { const s = await get(`/api/logs/${id}`); return s.team?.team && s; });
+  assert.deepEqual([team.visit, team.team.tabs, team.team.at], [{ t: 5, tabs: ['ability'], at: liveStart + 5 }, ['ability'], liveStart + 5]);
+  assert.deepEqual(team.team.sets.map((s) => s.species), ['Raichu', 'Basculegion', 'Golisopod', 'Rillaboom', 'Politoed', 'Sableye']);
+  assert.ok(pokemon.Raichu.spriteId, 'the page gets the pictures of the team');
+  assert.equal((await (await post(`/api/logs/${id}/stop`)).json()).team, undefined);
+  assert.equal((await get(`/api/logs/${id}`)).team, undefined, 'a capture that ended has games or nothing');
   await remove(id);
 });
 
