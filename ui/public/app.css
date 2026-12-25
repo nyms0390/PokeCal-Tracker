@@ -262,6 +262,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   .side-row { flex: none; max-width: none; }
   .mon { flex: none; width: 100%; max-width: none; }
   .side-row, .side-line { flex-direction: column; }
+  .side-line { align-items: stretch; flex-wrap: nowrap; } /* cards and bench as wide as the stage */
+  .bench { flex: none; }
   .side-block.opp .side-line { flex-direction: column-reverse; }
   .side-heads .quiet { display: none; }
   .side-block:not(.opp) .bench { justify-content: flex-start; }
@@ -338,9 +340,12 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .stop-icon { width: 12px; height: 12px; margin-right: 8px; fill: var(--danger); }
 .live .stage-body { gap: 10px; }
 .live .stage-head { min-height: 44px; }
-/* The video and the field take the same room, so nothing below them moves when one replaces the other. */
-.live-picture, .live .field-view { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
-.live .field-view { min-height: min-content; justify-content: space-between; }
+/* The video and the field take the same room where the field fits the picture's shape (about 1134px and wider), so nothing below them moves when one replaces the other; narrower, the field is higher. */
+.live-picture { width: 100%; min-height: 0; aspect-ratio: 16 / 9; }
+/* The field drawn for a capture is at least as high as the picture's shape, and higher where its cards and bench need
+   it (as a fixed shape it let them run over the message line below). 100cqw is the width of the stage's body. */
+.live .stage-body { container-type: inline-size; }
+.live .field-view { width: 100%; flex: none; min-height: calc(100cqw * 9 / 16); justify-content: space-between; }
 .live .field-view .divider { margin: 36px 0 18px; } /* the least room for a move's name */
 .live-picture { display: flex; align-items: center; justify-content: center; background: #e7ece9; border-radius: var(--radius-control); overflow: hidden; }
 .live-picture { container-type: size; }
@@ -357,7 +362,7 @@ button.area-corner::after { content: ""; width: 16px; height: 16px; background: 
 .message-actions button { min-height: 38px; }
 .live .stage-foot .stage-head { min-height: 24px; }
 .turn-head { font-size: var(--text-xs); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 8px; }
-@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live-picture, .live .field-view { min-height: 0; } .live .field-view { aspect-ratio: auto; } }
+@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } .live-picture, .live .field-view { min-height: 0; } }
 
 /* Their sets (Battle, beside the field). The stat point strip is PokéCal's build sheet. */
 .panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }

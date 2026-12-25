@@ -237,7 +237,7 @@ const rawOf = (step) => (step.event.type !== 'turn' && (games[gameIndex].match?.
 // A saved game's field keeps one height. Beside its steps (wider than 900px) that is the window's, set in app.css.
 // Stacked it is that of the game's tallest step (stat changes, items and abilities add lines to a card, the bench
 // fills, a long line above the field wraps): every step is drawn once, unseen, to find it; again when the game, the
-// window's width or the language changes. A live capture has its picture's shape instead.
+// window's width or the language changes. A live capture has its picture's shape at least, and more where its cards need it (app.css).
 let roomFor = { raw: false };
 function keepHeight() {
   const body = $('[data-stage] .stage-body');
