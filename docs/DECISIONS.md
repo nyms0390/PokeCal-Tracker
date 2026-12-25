@@ -358,3 +358,13 @@ The owner asked for a review of the app ("There is no major error but feels clun
 - **Kept**: the two pages, the field's diagonal, the scrolling step list (2026-12-23), the turn-log format, and the live page's own line under the field, which carries its buttons.
 - **Differs from the sketch**: the summary shows only the Pokémon that were seen (no empty places for those not brought, no "4 of 6 brought": the log does not hold what was brought); the loss in a step row is not red (the line above the field and the card carry it); the first tick group is still called Start.
 
+## Import page: one place to add a battle (2026-12-25)
+
+The owner found the app clunky with no single fault ("There is no major error but feels clunky"). The review named three things on Import: three source cards of equal weight with seven controls before anything is read, battles listed by file name, and no one main action. He approved sketch v21 ("Yeah both agree").
+
+- **One source box.** A video, a turn log and an OCR file are dropped on the same box or browsed for; a path and a YouTube link share one line. What a line or a file is, is decided by its look (`ui/import-model.mjs`), not by which card it was put in. From and To show only with a link.
+- **Reading is automatic until changed.** The three lists (game screen, view, language) are behind one line, "Reading: Automatic", with Change. Closing them is back to automatic.
+- **Start live is the page's one teal button at rest**, and asks what to read as a next step. When the only thing to choose is a window or screen of this computer, that step is the browser's own question.
+- **A battle is called by who played**, each side by its player's name or its two leads, and can be renamed. The import's title (a file's name, a video's title) stays in `session.json` and shows as the source line under the name.
+- **Differs from the sketch:** a side without a player's name shows its leads as names, not as sprites; the source line says the file or the capture and not also the device; a pill keeps "6 turns · won" and drops only the game number when there is one game; the result is not led with.
+

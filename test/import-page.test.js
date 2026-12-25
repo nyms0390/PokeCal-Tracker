@@ -1,0 +1,90 @@
+// The Import page: what a pasted line or a dropped file is taken as, what a battle in the list is called, and
+// the name a person gives one. Pure rules (ui/import-model.mjs, ui/sessions.mjs) and the server over HTTP.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../ui/server.mjs';
+import { parseLines, summarize } from '../ui/sessions.mjs';
+import { fileKind, sidesOf, sourceOf } from '../ui/import-model.mjs';
+
+const fixture = (name) => readFileSync(new URL(`../fixtures/${name}/turn-log.jsonl`, import.meta.url), 'utf8');
+
+test('one line takes a path or a YouTube link, and says which it is', () => {
+  assert.deepEqual(sourceOf('  https://www.youtube.com/watch?v=abc  '), { kind: 'link', value: 'https://www.youtube.com/watch?v=abc' });
+  assert.deepEqual(sourceOf('youtu.be/abc'), { kind: 'link', value: 'youtu.be/abc' });
+  assert.deepEqual(sourceOf('www.youtube.com/watch?v=abc'), { kind: 'link', value: 'www.youtube.com/watch?v=abc' });
+  assert.deepEqual(sourceOf('~/Videos/match.mp4'), { kind: 'path', value: '~/Videos/match.mp4' });
+  assert.deepEqual(sourceOf('C:\\Videos\\match.mp4'), { kind: 'path', value: 'C:\\Videos\\match.mp4' });
+  assert.deepEqual(sourceOf('/Users/me/youtube.com/match.mp4'), { kind: 'path', value: '/Users/me/youtube.com/match.mp4' });
+  assert.equal(sourceOf('   '), null);
+});
+
+test('a dropped file is a saved log by its ending, and a video otherwise', () => {
+  for (const name of ['turn-log.jsonl', 'OCR.JSONL', 'log.json', 'log.txt']) assert.equal(fileKind(name), 'log', name);
+  for (const name of ['match.mp4', 'match.mov', 'window2.ts', 'recording']) assert.equal(fileKind(name), 'video', name);
+});
+
+test('the list is told each game\'s players and the two Pokémon each side led with', () => {
+  const own = summarize(parseLines(fixture('live-1')));
+  assert.deepEqual(own.map((g) => [g.players, g.leads]), [[{ you: 'nyms', opp: null }, { you: ['Squawkabilly', 'Indeedee-F'], opp: ['Garchomp', 'Sneasler'] }]]);
+  const broadcast = summarize(parseLines(fixture('floette-window2')));
+  assert.deepEqual(broadcast[0].leads, { you: ['Floette', 'Sneasler'], opp: ['Whimsicott', 'Glimmora'] });
+  assert.equal(broadcast.length, 3);
+});
+
+test('a side goes by its player, and by its leads when no name was read', () => {
+  const games = [
+    { players: { you: null, opp: null }, leads: { you: [], opp: [] } },
+    { players: { you: null, opp: 'Liam' }, leads: { you: ['Floette', 'Sneasler'], opp: ['Whimsicott', 'Glimmora'] } },
+    { players: { you: 'Late', opp: 'Liam' }, leads: { you: ['Incineroar', 'Sneasler'], opp: ['Garchomp', 'Glimmora'] } },
+  ];
+  assert.deepEqual(sidesOf(games), { you: { player: 'Late', leads: ['Floette', 'Sneasler'] }, opp: { player: 'Liam', leads: ['Whimsicott', 'Glimmora'] } });
+  assert.equal(sidesOf([{ players: { you: null, opp: null }, leads: { you: [], opp: [] } }]), null);
+  assert.equal(sidesOf([]), null);
+  // one capture can hold a ladder session: several opponents are not called by one of them
+  const session = ['Ann', null, 'Bo', 'Ann'].map((opp) => ({ players: { you: 'nyms', opp }, leads: { you: ['Rotom', 'Sceptile'], opp: ['Garchomp', 'Sneasler'] } }));
+  assert.deepEqual(sidesOf(session), { you: { player: 'nyms', leads: ['Rotom', 'Sceptile'] }, opp: { player: null, players: 2, leads: ['Garchomp', 'Sneasler'] } });
+  // a log from before this change has neither
+  assert.equal(sidesOf([{ turns: 3 }]), null);
+});
+
+let server, base, sessionsDir;
+before(async () => {
+  sessionsDir = mkdtempSync(join(tmpdir(), 'pokecal-import-'));
+  server = createApp({ sessionsDir });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  await new Promise((res) => server.close(res));
+  rmSync(sessionsDir, { recursive: true, force: true });
+});
+const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('a battle can be given a name, which the list and the Battle page get, and lose it again', async () => {
+  const { id, title } = await (await fetch(`${base}/api/import/file?name=gdansk.jsonl`, { method: 'POST', body: fixture('floette-window2') })).json();
+  const named = await fetch(`${base}/api/logs/${id}/name`, json({ name: '  Gdańsk   final ' }));
+  assert.equal(named.status, 200);
+  assert.equal((await named.json()).name, 'Gdańsk final');
+  const [listed] = await (await fetch(`${base}/api/logs`)).json();
+  assert.deepEqual([listed.name, listed.title], ['Gdańsk final', title]);
+  assert.equal((await (await fetch(`${base}/api/logs/${id}`)).json()).name, 'Gdańsk final');
+
+  assert.equal((await fetch(`${base}/api/logs/${id}/name`, json({ name: 'x'.repeat(121) }))).status, 400);
+  assert.equal((await fetch(`${base}/api/logs/${id}/name`, json({ name: 7 }))).status, 400);
+  assert.equal((await fetch(`${base}/api/logs/nothing-here/name`, json({ name: 'a' }))).status, 404);
+  assert.equal((await (await fetch(`${base}/api/logs`)).json())[0].name, 'Gdańsk final');
+
+  const cleared = await (await fetch(`${base}/api/logs/${id}/name`, json({ name: ' ' }))).json();
+  assert.equal(cleared.name, undefined);
+  assert.equal(cleared.title, title);
+});
+
+test('the server serves every file the Import page\'s script loads', async () => {
+  const script = readFileSync(new URL('../ui/public/import.js', import.meta.url), 'utf8');
+  const loaded = [...script.matchAll(/^import .* from '\.\/([^']+)';$/gm)].map((m) => m[1]);
+  assert.ok(loaded.includes('import-model.mjs'));
+  for (const file of loaded) assert.equal((await fetch(`${base}/${file}`)).status, 200, file);
+});

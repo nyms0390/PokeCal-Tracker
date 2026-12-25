@@ -5,19 +5,16 @@
 export const MESSAGES = {
   // both pages
   'Skip to content': '跳到主要內容', Tracker: '對戰紀錄', 'Tracker pages': '對戰紀錄頁面', Language: '語言', Import: '匯入', Battle: '對戰',
-  'Import · PokéCal Tracker': '匯入 · PokéCal 對戰紀錄', 'Battle · PokéCal Tracker': '對戰 · PokéCal 對戰紀錄', '{title} · Battle · PokéCal Tracker': '{title} · 對戰 · PokéCal 對戰紀錄',
+  'Battle · PokéCal Tracker': '對戰 · PokéCal 對戰紀錄', '{title} · Battle · PokéCal Tracker': '{title} · 對戰 · PokéCal 對戰紀錄',
   Cancel: '取消', Delete: '刪除', 'Turn {n}': '第 {n} 回合', 'T{n}': 'T{n}', 'Stopping…': '正在停止…', 'Waiting for a picture': '正在等待畫面', 'No turn logs yet.': '還沒有回合紀錄。',
   'Is only the game in the box?': '框內是否只有遊戲畫面？', 'Reading {title}': '正在讀取{title}',
 
   // Import: the three sources
-  'Any source in, a turn log out.': '匯入任何來源，產生回合紀錄。',
-  'Video file': '影片檔', 'Drop a recording or broadcast': '把錄影或轉播影片拖到這裡', 'Or its path on this computer': '或輸入這台電腦上的路徑', 'Or a YouTube link': '或貼上 YouTube 連結',
-  From: '開始', To: '結束', end: '結尾', 'Read video': '讀取影片',
-  'Downloads only this part with yt-dlp, reads it like a file, then deletes the download.': '只用 yt-dlp 下載這一段，像檔案一樣讀取，讀完就刪除下載的影片。',
+  From: '開始', To: '結束', end: '結尾',
   'Live capture': '即時擷取', Source: '來源', 'Looking for devices…': '正在尋找裝置…', 'No capture device found': '找不到擷取裝置', 'Start live': '開始擷取', 'Choose what to share…': '選擇要分享的畫面…',
   'A window or screen on this computer': '這台電腦的視窗或螢幕', 'Shared window': '分享的視窗', 'Whole screen': '整個螢幕',
   'Your browser asks which window, tab or screen to share. The picture stays on this computer.': '瀏覽器會詢問要分享哪個視窗、分頁或螢幕。畫面只留在這台電腦上。',
-  'Turn log or OCR file': '回合紀錄或 OCR 檔', 'Drop a saved file': '把存好的檔案拖到這裡', 'Browse…': '選擇檔案…',
+  'Browse…': '選擇檔案…',
 
   // Import: how a picture is read
   'Game screen': '遊戲畫面', View: '視角', 'Game language': '遊戲語言', Automatic: '自動', 'Choose…': '請選擇…', Gameplay: '玩家畫面', Broadcast: '賽事轉播', English: '英文', 'its first screen': '最初的畫面',
@@ -30,7 +27,7 @@ export const MESSAGES = {
   'Bottom left corner of the game area. Arrow keys move it.': '遊戲範圍的左下角。可用方向鍵移動。', 'Bottom right corner of the game area. Arrow keys move it.': '遊戲範圍的右下角。可用方向鍵移動。',
 
   // Import: work in progress and the turn logs
-  'Turn logs': '回合紀錄', Stop: '停止', Live: '即時', 'no battle yet': '尚未開始對戰', 'Open replay': '開啟重播', Replay: '重播',
+  Stop: '停止', Live: '即時', 'no battle yet': '尚未開始對戰', 'Open replay': '開啟重播', Replay: '重播',
   '{n} game': '{n} 場', '{n} games': '{n} 場', '{n} turn': '{n} 回合', '{n} turns': '{n} 回合', 'G{n}': '第 {n} 場',
   'partial, ': '不完整，', draw: '平手', won: '勝', lost: '敗', forfeit: '棄權', ended: '已結束', 'no result': '無結果',
   'OCR file {name}': 'OCR 檔 {name}', 'Live capture, {name}': '即時擷取，{name}',
@@ -39,7 +36,6 @@ export const MESSAGES = {
   'Reading failed.': '讀取失敗。', 'Ended early: {why}': '提早結束：{why}', 'No battle found': '找不到對戰',
   '{file}: {why}': '{file}：{why}', 'Copying {file} to the tracker…': '正在把 {file} 複製到對戰紀錄…',
   '{file}: larger than the limit for a dropped file ({size} GB). Paste its path instead: a video read by path is not copied.': '{file}：超過拖放檔案的大小上限（{size} GB）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
-  'Give a path or a YouTube link, not both.': '請只填路徑或 YouTube 連結其中一個。', 'Type the path of a video file or a YouTube link first.': '請先輸入影片檔的路徑或 YouTube 連結。',
   'Sharing ended before the capture started.': '擷取開始前分享就結束了。',
   'Your computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security, Screen Recording, then try again.': '電腦不允許瀏覽器錄製螢幕。在 Mac 上，請到「系統設定」的「隱私權與安全性」，在「螢幕錄製」中允許，然後再試一次。',
 
@@ -127,6 +123,14 @@ export const MESSAGES = {
   'to {hp}': '剩 {hp}', 'no damage': '沒有傷害', '{hp} left': '剩 {hp}', '{change} ({left})': '{change}（{left}）',
   'used {move} on {target}': '對{target}使出{move}', 'used {move}': '使出{move}', 'came in for {name}': '上場，換下{name}', 'came in': '上場', 'Mega Evolved into {form}': '超級進化為{form}',
   'holds {what}': '攜帶{what}', 'has {what}': '的特性是{what}', '{who}’s {move} hit {target}': '{who}的{move}擊中{target}',
+
+  // Import: one place for every source, and battles named by who played
+  'Add a battle': '新增對戰', 'Add a battle · PokéCal Tracker': '新增對戰 · PokéCal 對戰紀錄', Battles: '對戰', 'No battles yet.': '還沒有對戰。',
+  'Drop a video, a turn log or an OCR file here, or paste a path or a YouTube link': '把影片、回合紀錄或 OCR 檔拖到這裡，或貼上路徑或 YouTube 連結', Read: '讀取',
+  'YouTube link: only this part is downloaded with yt-dlp, read, then deleted.': 'YouTube 連結：只用 yt-dlp 下載這一段，讀完就刪除。',
+  'Reading:': '讀取方式：', 'chosen by hand': '手動選擇', '(game screen, view and language)': '（遊戲畫面、視角和語言）', Change: '變更', 'Back to automatic': '改回自動',
+  'Reads a window, a screen or a capture device while you play. You pick which next.': '在你對戰時讀取視窗、螢幕或擷取裝置。下一步再選要讀哪一個。',
+  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
 // What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what
@@ -143,6 +147,7 @@ export const TOLD = {
   'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
   'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
   'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
+  'A name is text of at most {n:number} characters.': '名稱必須是文字，最多 {n} 個字元。',
   'This video is larger than the limit for a dropped file ({size}). Paste its path instead: a video read by path is not copied.': '這部影片超過拖放檔案的大小上限（{size}）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
   'This part of the video is larger than the limit for a dropped video ({size}). Choose a shorter From–To.': '這段影片超過拖放影片的大小上限（{size}）。請縮短開始到結束的範圍。',
   'The download stopped making progress for {n:number} s, so it was stopped. Try again.': '下載有 {n} 秒沒有進展，已經停止。請再試一次。', 'yt-dlp downloaded nothing.': 'yt-dlp 沒有下載到任何內容。', 'A live stream can be read once it has ended.': '直播要結束後才能讀取。', 'yt-dlp could not start: {why:any}': '無法啟動 yt-dlp：{why}', 'yt-dlp stopped with code {code}.': 'yt-dlp 已停止，代碼 {code}。',

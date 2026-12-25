@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Import · PokéCal Tracker</title>
+<title>Add a battle · PokéCal Tracker</title>
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
@@ -19,10 +19,7 @@
   </header>
   <main id="main">
     <div class="stack">
-      <div>
-        <h1 data-t>Import</h1>
-        <p class="intro" data-intro>Any source in, a turn log out.</p>
-      </div>
+      <h1 data-heading></h1>
       <section class="card" aria-labelledby="setup-title" data-setup hidden>
         <div class="setup">
           <div data-setup-picture></div>
@@ -36,48 +33,44 @@
           </form>
         </div>
       </section>
-      <div class="sources" data-sources>
-        <section class="card source" aria-labelledby="src-video">
-          <h2 id="src-video" data-t>Video file</h2>
-          <div class="drop" data-drop="video" data-t>Drop a recording or broadcast</div>
-          <form class="stack tight" data-video-form>
-            <div class="pair lead" data-video-profile></div>
-            <label class="field"><span data-t>Or its path on this computer</span>
-              <input type="text" name="path" placeholder="~/Videos/match.mp4" autocomplete="off" spellcheck="false">
-            </label>
-            <label class="field"><span data-t>Or a YouTube link</span>
-              <input type="text" name="youtube" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false">
-            </label>
-            <div class="pair">
+      <section class="card add" aria-labelledby="add-label" data-sources>
+        <form class="stack tight" data-source-form>
+          <div class="dropzone" data-drop>
+            <label class="hint" id="add-label" for="source-line" data-t>Drop a video, a turn log or an OCR file here, or paste a path or a YouTube link</label>
+            <div class="line">
+              <input type="text" id="source-line" name="source" placeholder="~/Videos/match.mp4  ·  https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false" data-source-line>
+              <input type="file" data-file-input class="visually-hidden" id="file-input">
+              <label class="button" for="file-input" data-t>Browse…</label>
+              <button type="submit" data-read disabled data-t>Read</button>
+            </div>
+            <div class="link-part" data-link-part hidden>
               <label class="field"><span data-t>From</span><input type="text" name="from" placeholder="0:00" autocomplete="off" inputmode="numeric"></label>
               <label class="field"><span data-t>To</span><input type="text" name="to" placeholder="end" data-t-attr="placeholder" autocomplete="off" inputmode="numeric"></label>
+              <p class="supporting" data-t>YouTube link: only this part is downloaded with yt-dlp, read, then deleted.</p>
             </div>
-            <p class="supporting" data-t>Downloads only this part with yt-dlp, reads it like a file, then deletes the download.</p>
-            <button type="submit" data-t>Read video</button>
-          </form>
-        </section>
-        <section class="card source" aria-labelledby="src-live">
-          <h2 id="src-live" data-t>Live capture</h2>
-          <form class="stack tight" data-live-form>
+          </div>
+          <div class="reading"><span data-reading></span><button type="button" class="link" data-reading-change aria-controls="reading-lists" aria-expanded="false"></button></div>
+          <div class="opts" id="reading-lists" data-video-profile hidden></div>
+        </form>
+        <div class="or">
+          <div class="stack tight" data-live-offer>
+            <button type="button" class="primary" data-live-open data-t>Start live</button>
+            <p class="supporting" data-t>Reads a window, a screen or a capture device while you play. You pick which next.</p>
+          </div>
+          <form class="stack tight" data-live-form hidden>
             <label class="field"><span data-t>Source</span>
               <select name="source" data-captures disabled><option value="" data-t>Looking for devices…</option></select>
             </label>
             <div class="pair lead" data-live-profile></div>
-            <button type="submit" data-live-start disabled>Start live</button>
             <p class="supporting" data-share-hint hidden data-t>Your browser asks which window, tab or screen to share. The picture stays on this computer.</p>
+            <div class="live-actions"><button type="submit" class="primary" data-live-start disabled>Start live</button><button type="button" class="link" data-live-cancel data-t>Cancel</button></div>
           </form>
-        </section>
-        <section class="card source" aria-labelledby="src-file">
-          <h2 id="src-file" data-t>Turn log or OCR file</h2>
-          <div class="drop" data-drop="file" data-t>Drop a saved file</div>
-          <input type="file" data-file-input accept=".jsonl,.json,.txt" class="visually-hidden" id="file-input">
-          <label class="button" for="file-input" data-t>Browse…</label>
-        </section>
-      </div>
+        </div>
+      </section>
       <p class="status-line" role="status" data-status hidden></p>
       <div class="stack" data-jobs></div>
-      <section class="card" aria-labelledby="logs-title" data-logs-card>
-        <div class="logs-head"><h2 id="logs-title" data-t>Turn logs</h2><span class="meta" data-count></span></div>
+      <section class="battles" aria-labelledby="logs-title" data-logs-card>
+        <div class="logs-head"><h2 id="logs-title" data-t>Battles</h2><span class="meta" data-count></span></div>
         <div data-logs></div>
       </section>
     </div>
