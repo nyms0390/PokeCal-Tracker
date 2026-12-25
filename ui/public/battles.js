@@ -30,10 +30,10 @@ export function battleName(s) {
 }
 
 const POLL_MS = 2000; // while a capture runs, its games grow
-// Draws the list in `host` and keeps it: `empty` is shown in its place while there is nothing; onRemoved gets the id of a
-// battle that was deleted. refresh() asks the server again, redraw() draws what is known in the page's language now.
-export function battleList(host, { empty, onRemoved = () => {} }) {
-  let logs = [], timer, stopped = false;
+// Draws the list in `host` and keeps it: `empty` is shown in its place while there is nothing and `some` only while
+// there is something; onRemoved gets the id of a battle that was deleted. refresh() asks the server again, redraw() draws what is known in the page's language now.
+export function battleList(host, { empty, some, onRemoved = () => {} }) {
+  let logs = [], timer;
   // The battle whose name is being typed: { id, value }. Its row shows the form in place of the name, also when the
   // list is drawn again (a capture grew, another row was deleted, the language changed); what was typed stays.
   let renaming = null;
@@ -91,20 +91,19 @@ export function battleList(host, { empty, onRemoved = () => {} }) {
     const was = host.querySelector('.name-form input'), held = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
     if (renaming && !logs.some((s) => s.id === renaming.id)) renaming = null;
     empty.hidden = logs.length > 0;
+    some.hidden = !logs.length;
     host.replaceChildren(...logs.map(row));
     const now = host.querySelector('.name-form input');
     if (held && now) { now.focus(); now.setSelectionRange(...held); }
-    return logs.length;
   }
 
+  // Asked again every few seconds while a capture runs, also after a request that failed.
   async function refresh() {
     clearTimeout(timer);
-    try { logs = battlesOf(await api('/api/logs')); } catch (e) { say(e); return logs.length; }
-    if (stopped) return logs.length;
+    try { logs = battlesOf(await api('/api/logs')); } catch (e) { say(e); }
     redraw();
     if (logs.some((s) => s.state === 'live')) timer = setTimeout(refresh, POLL_MS);
-    return logs.length;
   }
 
-  return { refresh, redraw, count: () => logs.length, stop: () => { stopped = true; clearTimeout(timer); } };
+  return { refresh, redraw };
 }

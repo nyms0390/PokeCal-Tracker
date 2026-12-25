@@ -248,9 +248,10 @@ function keepHeight() {
   for (const step of replay.steps) { drawField(step, false); most = Math.max(most, body.offsetHeight); }
   body.style.minHeight = `${most}px`;
   drawField(replay.steps[at], false);
+  drawArrow(replay.steps[at].focus); // the cards may stand elsewhere now
 }
 let resized = null;
-window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
+window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at].focus); clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
 
 function render() {
   const step = replay.steps[at];
@@ -359,7 +360,6 @@ document.addEventListener('keydown', (e) => {
   // On a button or link, Space keeps its own meaning (press it).
   else if (e.key === ' ' && !e.target.closest('button, a')) { e.preventDefault(); actions.play(); }
 });
-window.addEventListener('resize', () => { if (replay) drawArrow(replay.steps[at].focus); });
 
 // Corrections. The server applies one (ui/log-edit.mjs) and answers with the whole log again.
 // Names to suggest while typing a Pokémon: the English ones are asked for once, the Chinese ones the page has.
@@ -795,17 +795,18 @@ async function start() {
         const open = logs.find((s) => s.state === 'live') ?? logs.find((s) => s.state === 'done' && s.id === lastViewed());
         if (open) { location.replace(`./replay.html?id=${encodeURIComponent(open.id)}`); return; }
       }
-      battles = battleList($('[data-logs]'), { empty: $('[data-none]'), onRemoved: (gone) => { if (gone === lastViewed()) try { localStorage.removeItem(LAST_VIEWED); } catch { /* nothing kept */ } } });
+      battles = battleList($('[data-logs]'), { empty: $('[data-none]'), some: $('[data-add]'), onRemoved: (gone) => { if (gone === lastViewed()) try { localStorage.removeItem(LAST_VIEWED); } catch { /* nothing kept */ } } });
       $('[data-picker]').hidden = false;
-      $('[data-add]').hidden = !(await battles.refresh());
+      await battles.refresh();
       return;
     }
     [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
     if (live()) { const first = log; log = undefined; useLive(first); return; }
-    try { localStorage.setItem(LAST_VIEWED, id); } catch { /* storage is off: Battle then asks which one */ }
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);
     if (nothingToReplay()) return;
+    // Remembered only once there is something to show: the tab comes back to it.
+    try { localStorage.setItem(LAST_VIEWED, id); } catch { /* storage is off: Battle then shows the list */ }
     showGame(Math.max(0, Math.min(games.length - 1, Number(params.get('game') ?? 1) - 1)));
   } catch (e) { say(e); }
 }
