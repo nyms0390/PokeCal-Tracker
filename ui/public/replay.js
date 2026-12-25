@@ -234,9 +234,10 @@ function drawField(step, moving) {
 }
 const rawOf = (step) => (step.event.type !== 'turn' && (games[gameIndex].match?.language !== getLocale() || step.event.src === 'inferred') ? told(step.event.raw ?? '') : '');
 
-// A saved game's field keeps one height: that of its tallest step (stat changes, items and abilities add lines to a
-// card, the bench fills, a long line above the field wraps). Every step is drawn once, unseen, to find it; again when
-// the game, the window's width or the language changes. A live capture has its picture's shape instead.
+// A saved game's field keeps one height. Beside its steps (wider than 900px) that is the window's, set in app.css.
+// Stacked it is that of the game's tallest step (stat changes, items and abilities add lines to a card, the bench
+// fills, a long line above the field wraps): every step is drawn once, unseen, to find it; again when the game, the
+// window's width or the language changes. A live capture has its picture's shape instead.
 let roomFor = { raw: false };
 function keepHeight() {
   const body = $('[data-stage] .stage-body');
@@ -257,6 +258,8 @@ function keepHeight() {
 function fitTurnLabels() {
   for (const b of document.querySelectorAll('[data-turns] .turn-tick')) { b.classList.remove('tight'); const label = b.lastElementChild; b.classList.toggle('tight', label.scrollWidth > label.clientWidth); }
 }
+// In a window too low for a step the field scrolls in its own box, and the arrow has to follow the cards.
+$('[data-stage] .stage-body').addEventListener('scroll', () => { if (replay) drawArrow(replay.steps[at].focus); });
 let resized = null;
 window.addEventListener('resize', () => { if (replay) { drawArrow(replay.steps[at].focus); fitTurnLabels(); } clearTimeout(resized); resized = setTimeout(() => { if (replay && !$('[data-replay]').hidden) keepHeight(); }, 150); });
 
