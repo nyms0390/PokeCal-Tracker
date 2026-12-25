@@ -6,6 +6,7 @@
 {"t":120.01,"src":"ocr","raw":"對手的大狃拉和對手的烈咬陸鯊的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Sneasler","stages":{"atk":-1}}
 {"t":120.01,"src":"ocr","raw":"對手的大狃拉和對手的烈咬陸鯊的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Garchomp","stages":{"atk":-1}}
 {"type":"reveal","t":122.26,"src":"ocr","conf":"sure","raw":"愛管侍的 / 精神製造者","side":"you","species":"Indeedee-F","ability":"Psychic Surge"}
+{"t":122.76,"src":"ocr","raw":"腳下傳來了奇妙的感覺！","type":"field","conf":"sure","what":"terrain","value":"psychic","on":true,"by":{"side":"you","species":"Indeedee-F","ability":"Psychic Surge"}}
 {"t":127.01,"src":"ocr","raw":"對手的大狃拉用白色香草復原了能力！","type":"reveal","conf":"sure","side":"opp","species":"Sneasler","item":"White Herb"}
 {"t":127.01,"src":"ocr","raw":"對手的大狃拉用白色香草復原了能力！","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Sneasler","stages":{"atk":1}}
 {"type":"turn","n":1,"t":133.01,"src":"ocr","conf":"likely","raw":" | you.left: 怒舞哥 189 7189 | you.left: 怒鸚哥 189 7189 | you.left: 怒赠哥 189 7189 | you.left: 怒贈哥 189 7189 | you.right: 愛管待 177m77 | you.right: 愛管待 1777177 | you.right: 愛管待 177777 | opp.left: 烈胶陸鮤 100%.","field":{"terrain":"psychic"},"active":{"you":{"left":{"species":"Squawkabilly","hp":{"cur":189,"max":189}},"right":{"species":"Indeedee-F","hp":{"cur":177,"max":177}}},"opp":{"left":{"species":"Garchomp","hp":{"pct":100}},"right":{"species":"Sneasler","hp":{"pct":100}}}}}
@@ -56,6 +57,7 @@
 {"t":423.26,"src":"ocr","raw":"棄世猴使出了守住！","type":"move","conf":"sure","side":"you","slot":"left","species":"Annihilape","move":"Protect","targets":[]}
 {"t":428.51,"src":"ocr","raw":"對手的烈咬陸鯊使出了地震！","type":"move","conf":"sure","side":"opp","slot":"right","species":"Garchomp","move":"Earthquake","targets":["you.left"]}
 {"type":"hp","t":433.01,"src":"ocr","conf":"sure","raw":"棄世猴使用了 / 吃剩的東西！","side":"you","slot":"left","species":"Annihilape","from":137,"to":150,"unit":"hp","cause":"item","item":"Leftovers"}
+{"t":436.76,"src":"ocr","raw":"腳下的奇妙感覺消失了！","type":"field","conf":"sure","what":"terrain","value":"psychic","on":false}
 {"type":"turn","n":6,"t":440.01,"src":"ocr","conf":"likely","raw":" | you.left: 棄世猴 150 /209 | opp.right: 烈咬陸鯊 100%","field":{},"active":{"you":{"left":{"species":"Annihilape","hp":{"cur":150,"max":209}}},"opp":{"right":{"species":"Garchomp","hp":{"pct":100}}}}}
 {"t":445.51,"src":"ocr","raw":"對手的烈咬陸鯊使出了地震！","type":"move","conf":"sure","side":"opp","slot":"right","species":"Garchomp","move":"Earthquake","targets":["you.left"]}
 {"type":"hp","t":445.52,"src":"inferred","conf":"unsure","raw":"no result line after Earthquake","side":"you","slot":"left","species":"Annihilape","from":150,"to":null,"unit":"hp","cause":"move"}

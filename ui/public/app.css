@@ -133,6 +133,35 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-head h2 { margin-right: 4px; }
 .side-label { font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .side-label.quiet { font-weight: 500; }
+/* What is on. The whole field's conditions have a row on top of the field, there at every step, so nothing under it
+   moves when one starts; a side's stand beside its label, on the field's outer edge, clear of the moves' arrows. */
+.conditions { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; min-height: 32px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.conditions:empty { display: none; }
+.conditions-title { font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.conditions-none { font-size: var(--text-sm); color: var(--muted); }
+.condition { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 700; padding: 2px 8px 2px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: nowrap; }
+.condition small { font-size: var(--text-xs); font-weight: 600; opacity: 0.85; }
+.condition svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.condition.sun { background: #fdf0cf; color: #7a5200; border-color: #efd592; }
+.condition.rain { background: #e1ecfb; color: #1f4f8f; border-color: #bcd3f2; }
+.condition.sand { background: #f3ebdc; color: #6b5220; border-color: #dfd0ae; }
+.condition.snow { background: #e6f3f7; color: #1f5a6e; border-color: #bfdde7; }
+.condition.grassy { background: #e3f3ea; color: #026b3f; border-color: #b9dfca; }
+.condition.electric { background: #fbf4cc; color: #6b5800; border-color: #e9dc8e; }
+.condition.psychic { background: #fbe6ef; color: #8f2456; border-color: #f0c3d6; }
+.condition.misty { background: #f6e8f4; color: #7c3a72; border-color: #e5c8e0; }
+.condition.trickRoom { background: #f0e6f5; color: #6a3a7e; border-color: #dcc6e6; }
+.condition.gravity { background: #eceef0; color: #3d4a52; border-color: #d3d9dd; }
+.condition.fresh { box-shadow: 0 0 0 3px var(--accent-ring); }
+/* The sides' conditions are named in the row only where the field, and so each side's label, is not shown. */
+.conditions .of-side { display: none; }
+[data-stage]:has([data-field-view][hidden]) .conditions .of-side { display: inline-flex; }
+.conditions-title.of-side { margin-left: 10px; }
+.side-conditions, .condition-list { display: inline-flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+.side-block.opp .side-conditions { justify-content: flex-end; }
+.condition-list:empty { display: none; }
+.side-heads { align-items: center; min-height: 26px; }
+.live-conditions { display: block; flex: 1 0 100%; }
 /* The active pair takes the room beside the bench, up to 340px a card, so a card holds its badges on fewer lines. */
 .side-row { display: flex; gap: 12px; flex: 1000 1 512px; max-width: 692px; min-width: 0; }
 .side-row.opp { justify-content: flex-end; }
@@ -189,12 +218,12 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .field-view { display: flex; flex-direction: column; gap: 12px; }
 /* A saved battle beside its steps fills the window, up to a limit, and no more: one height for every step and every
    game. The limit is what the tallest step of the saved test battles was measured to need, in English and Chinese, in a
-   window that wide: 800px from 1133px wide (the bench fits beside the cards), 920px from 940 to 1132px (the bench has a
-   line of its own), 1000px from 901 to 939px (the cards are narrow and their badges wrap). The steps scroll in their
+   window that wide: 824px from 1133px wide (the bench fits beside the cards), 972px from 940 to 1132px (the bench has a
+   line of its own), 1028px from 901 to 939px (the cards are narrow and their badges wrap). The steps scroll in their
    column; a field that needs more than the view has scrolls in its own. Stacked (narrow) the field keeps the height of
    the game's tallest step instead (replay.js keepHeight). The room left over goes between the sides. */
 @media (min-width: 901px) {
-  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 800px); min-height: 640px; box-sizing: border-box; }
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 824px); min-height: 640px; box-sizing: border-box; }
   .app:has([data-replay]:not([hidden]):not(.live)) main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   [data-replay]:not(.live) { flex: 1; min-height: 0; }
   [data-replay]:not(.live) .replay-main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
@@ -202,10 +231,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   [data-replay]:not(.live) .stage-body { min-height: 0; overflow-y: auto; }
 }
 @media (min-width: 940px) and (max-width: 1132px) {
-  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 920px); }
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 972px); }
 }
 @media (min-width: 901px) and (max-width: 939px) {
-  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 1000px); }
+  .app:has([data-replay]:not([hidden]):not(.live)) { height: min(100dvh, 1028px); }
 }
 [data-replay]:not(.live) .field-view { flex: 1; justify-content: space-between; }
 .event-raw { min-height: 1lh; }

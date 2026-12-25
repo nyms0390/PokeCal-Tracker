@@ -42,9 +42,30 @@ export function stepText({ event: e, state }) {
     case 'reveal': return t('{who}: {what} revealed', { who: who(e), what: e.item != null ? nameOf('item', e.item) : nameOf('ability', e.ability) });
     case 'stat': return `${who(e)} ${listOf(Object.entries(e.stages ?? {}).map(([k, v]) => `${t(STAT_LABEL[k] ?? k)} ${v > 0 ? '+' : ''}${v}`))}`;
     case 'end': return t(e.draw ? 'Draw' : e.winner === 'you' ? 'You won' : e.winner === 'opp' ? 'You lost' : e.forfeit ? 'A side forfeited' : 'Game over');
+    case 'field': return fieldWords(e);
     default: return e.type;
   }
 }
+
+// A condition of the field or of a side by name: the weather, the terrain, the move that set up anything else.
+const WEATHER = { rain: 'Rain', sun: 'Harsh sunlight', sand: 'Sandstorm', snow: 'Snow' };
+const TERRAIN = { grassy: 'Grassy Terrain', electric: 'Electric Terrain', psychic: 'Psychic Terrain', misty: 'Misty Terrain' };
+export function conditionName({ what, value }) {
+  if (what === 'weather') return t(WEATHER[value] ?? value);
+  if (what === 'terrain') return t(TERRAIN[value] ?? value);
+  if (what === 'trickRoom') return t('Trick Room');
+  if (what === 'gravity') return nameOf('move', 'Gravity');
+  if (what === 'tailwind') return nameOf('move', 'Tailwind');
+  return nameOf('move', value);
+}
+// The turns a condition still has, counting the one shown: "3 turns left", "3+ turns left" when it may last longer
+// (who set it may hold the item that lengthens it). Nothing when the log does not say since when it is on.
+export function turnsLeft({ left, more }) {
+  if (left == null) return '';
+  return t(more ? (left === 1 ? '{n}+ turn left' : '{n}+ turns left') : left === 1 ? '{n} turn left' : '{n} turns left', { n: left });
+}
+// A `field` line in words: what started or ended. Whose side it is on is told by the row's mark.
+const fieldWords = (e) => t(e.on ? '{what} started' : '{what} ended', { what: conditionName(e) });
 
 // The HP line of a Pokémon on the field or on the bench. A change that was not read keeps the last value and says so.
 export const hpLabel = (m) => (m.hpUnread ? t('{hp} → not read', { hp: hpText(m.hp) }) : m.hp == null ? t('HP not read') : m.hp.pct == null && m.hp.max == null ? `${m.hp.cur} HP` : hpText(m.hp));
@@ -87,6 +108,7 @@ function rowOf({ event: e, state }) {
     case 'faint': return row('result', mon(e.species), t('fainted'));
     case 'reveal': return row('result', mon(e.species), e.item != null ? t('holds {what}', { what: nameOf('item', e.item) }) : t('has {what}', { what: nameOf('ability', e.ability) }));
     case 'stat': return row('result', mon(e.species), listOf(Object.entries(e.stages ?? {}).map(([k, v]) => `${t(STAT_LABEL_SHORT[k] ?? k)} ${v > 0 ? '+' : ''}${v}`)));
+    case 'field': return row('result', null, fieldWords(e));
     default: return row('result', e.species ? mon(e.species) : null, e.type);
   }
 }

@@ -413,3 +413,15 @@ The owner, after trying the app with a video: "Can you collapse the previous tur
 - **A click on a heading opens or folds that turn** and does not move the step shown (it used to jump to the turn; the turn bar under the field still does). Coming to another turn, by stepping, playing or a live capture reading on, opens it and folds the one left. Turns opened by hand stay open until folded by hand or left.
 - **Not offered to him as a choice he took**: keeping the turns after the one shown open in a saved game (the card's third option).
 - **Not run**: Safari, a live capture. Checked in Chromium on the saved live match, English and Chinese, wide and narrow.
+
+## Weather and field shown for both sides (2026-12-26)
+
+The owner, after trying the app with a video: "I also didn't find the weather/field for both side, that should be clearer." The page showed them as small grey labels beside the turn, and only from the next choose screen on: in his video the sun and their Light Screen of turn 2 showed in turn 3, and the last rain never. Sketches of the real page (`ui-design/sketch/v25-field-*` in the project folder); he picked **"Field row, effects by each side"**.
+
+- **A Field row on top of the field, each side's effects beside its label.** The row is there at every step, so the page keeps its height; "Your side" moved under your cards so the arrows stay clear. The fixed heights of a saved battle grew by the row (824, 972 and 1028 px).
+- **The turn log has a new line, `field`**, at the message that starts or ends a condition, with who set it. His pick of an option was his OK for this change of the format (the card said so). `turn` lines are as before, plus `gravity`. Gravity is now kept.
+- **Turns left are counted from that line**, "5+" while the setter may hold the lengthening item, and no count once a condition is still on after its turns ran out. A message that says a condition starts always writes a line, also when the log has it on already, so a missed end does not leave an old count. Player view has no weather banner on its choose screen; the iPad's banner count still wins where it is read.
+- **`compare.mjs` leaves `field` lines out** when the truth has none: the truths were checked by hand before the line existed.
+- **Not changed**: the review, which already follows weather and terrain within a turn from the moves and abilities and does not read `field` lines. In his video the second "開始下雨了！" was read with a stray first character and dropped; that is a reading fault, not fixed here. A `field` line can be corrected, added and deleted in Edit like any step (a changed one loses who set it, so its count goes by five turns with "+"); the conditions on a choose screen still cannot.
+- **Not run**: a live capture, Safari. Checked in Chromium on his video's readings and the saved test battles, English and Chinese, at every width step.
+
