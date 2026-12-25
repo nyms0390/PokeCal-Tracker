@@ -36,7 +36,7 @@
             <span class="minis" data-seen="you"></span><span data-versus data-t>against</span><span class="minis" data-seen="opp"></span>
           </div>
           <div class="stage-body">
-            <div class="stage-head"><span class="pill danger" data-live hidden>LIVE</span><h2 data-turn></h2><span class="pill warning" data-behind hidden></span><span data-field class="stage-head"></span>
+            <div class="stage-head"><span class="pill danger" data-live hidden>LIVE</span><h2 data-turn></h2><span class="pill warning" data-behind hidden></span>
               <span class="event" data-event><strong data-event-what></strong><span class="event-result" data-event-result></span></span>
               <span class="live-tools" data-live-tools hidden>
                 <span class="segmented" role="group" aria-label="View" data-t-attr="aria-label" data-view hidden><button type="button" data-view-as="video" data-t>Video</button><button type="button" data-view-as="field" data-t>Field</button></span>
@@ -48,19 +48,20 @@
             <p class="event-raw" data-event-raw hidden></p>
             <div class="live-picture" data-picture hidden></div>
             <div class="field-view" data-field-view>
+              <div class="conditions" data-field role="group" aria-label="Field" data-t-attr="aria-label"></div>
               <div class="side-block opp">
-                <div class="side-heads"><span class="side-label quiet" data-bench-label="opp" data-t>Bench</span><span class="side-label" data-side-label="opp">Their side</span></div>
+                <div class="side-heads"><span class="side-label quiet" data-bench-label="opp" data-t>Bench</span><span class="side-conditions"><span class="condition-list" data-conditions="opp"></span><span class="side-label" data-side-label="opp">Their side</span></span></div>
                 <div class="side-line"><div class="bench" data-bench="opp"></div><div class="side-row opp" data-side="opp"></div></div>
               </div>
               <div class="divider"></div>
               <div class="side-block">
-                <div class="side-heads"><span class="side-label" data-side-label="you">Your side</span><span class="side-label quiet" data-bench-label="you" data-t>Bench</span></div>
                 <div class="side-line"><div class="side-row" data-side="you"></div><div class="bench" data-bench="you"></div></div>
+                <div class="side-heads"><span class="side-conditions"><span class="side-label" data-side-label="you">Your side</span><span class="condition-list" data-conditions="you"></span></span><span class="side-label quiet" data-bench-label="you" data-t>Bench</span></div>
               </div>
             </div>
             <div class="stage-foot" data-live-foot hidden>
               <div class="message" data-message-box><span data-message aria-live="polite"></span><span class="supporting" data-message-note hidden></span><span class="message-actions" data-message-actions></span></div>
-              <span class="stage-head" data-live-conditions></span>
+              <span class="live-conditions" data-live-conditions></span>
             </div>
           </div>
           <svg class="arrow" aria-hidden="true" data-arrow><marker id="arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z"></path></marker></svg>

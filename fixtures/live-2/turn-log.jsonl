@@ -29,6 +29,7 @@
 {"t":842.77,"src":"ocr","raw":"對手的雷丘和對手的賽富豪的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","stages":{"atk":-1}}
 {"type":"turn","n":1,"t":846.02,"src":"ocr","conf":"likely","raw":" | you.left: 姆克鷹 1927192 | you.right: 烏賊王 1917191 | opp.left: 賽富京 100%* | opp.left: 賽富京 100% | opp.right: 雷丘 100% | opp.right: 雷丘 100%*","field":{},"active":{"you":{"left":{"species":"Staraptor","hp":{"cur":192,"max":192}},"right":{"species":"Malamar","hp":{"cur":191,"max":191}}},"opp":{"left":{"species":"Gholdengo","hp":{"pct":100}},"right":{"species":"Raichu","hp":{"pct":100}}}}}
 {"t":885.52,"src":"ocr","raw":"Sannoke派出了轟擂金剛猩！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Gholdengo","in":"Rillaboom"}
+{"t":890.52,"src":"ocr","raw":"腳下青草如茵！","type":"field","conf":"sure","what":"terrain","value":"grassy","on":true,"by":{"side":"opp","species":"Rillaboom","ability":"Grassy Surge"}}
 {"t":892.02,"src":"ocr","raw":"對手的雷丘的雷丘進化石Y和Sannoke的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Raichu","item":"Raichunite Y"}
 {"t":901.52,"src":"ocr","raw":"對手的雷丘超級進化成了超級雷丘！","type":"mega","conf":"sure","side":"opp","slot":"right","species":"Raichu","form":"Raichu-Mega-Y"}
 {"t":903.27,"src":"ocr","raw":"烏賊王的烏賊王進化石和nyms的全一環產生了反應！","type":"reveal","conf":"sure","side":"you","species":"Malamar","item":"Malamarite"}
@@ -39,6 +40,7 @@
 {"t":926.27,"src":"ocr","raw":"對手的雷丘倒下了","type":"hp","conf":"likely","side":"opp","slot":"right","species":"Raichu-Mega-Y","from":100,"to":0,"unit":"pct","cause":"move"}
 {"t":926.27,"src":"ocr","raw":"對手的雷丘倒下了","type":"faint","conf":"likely","side":"opp","slot":"right","species":"Raichu-Mega-Y"}
 {"t":930.27,"src":"ocr","raw":"烏賊王使出了戲法空間！","type":"move","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega","move":"Trick Room","targets":[]}
+{"t":935.02,"src":"ocr","raw":"烏賊王扭曲了時空！","type":"field","conf":"sure","what":"trickRoom","on":true,"by":{"side":"you","species":"Malamar-Mega","move":"Trick Room"}}
 {"t":950.27,"src":"ocr","raw":"Sannoke派出了風速狗！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Arcanine-Hisui"}
 {"t":953.77,"src":"ocr","raw":"上吧！八爪武師！","type":"switch","conf":"likely","side":"you","slot":"left","out":null,"in":"Grapploct"}
 {"type":"turn","n":2,"t":958.52,"src":"ocr","conf":"likely","raw":" | you.left: 八川武師 179 7179 | you.right: 烏賊王 1917191 | opp.left: 壽擂金剛猩 100% | opp.left: 壽擂金刷猩 100% | opp.right: 風速狗 100%","field":{"terrain":"grassy","trickRoom":true,"trickRoomTurns":4},"active":{"you":{"left":{"species":"Grapploct","hp":{"cur":179,"max":179}},"right":{"species":"Malamar","hp":{"cur":191,"max":191},"mega":true}},"opp":{"left":{"species":"Rillaboom","hp":{"pct":100}},"right":{"species":"Arcanine-Hisui","hp":{"pct":100}}}}}

@@ -11,6 +11,11 @@
 //                                                             turn number that repeats in one game stays two turns
 //   state.active[side][slot] = { species, hp, hpUnread, status, fainted, mega, stages, item, ability } or null
 //   state.bench[side]        = [{ species, fainted, hp, hpUnread }]   Pokémon seen on that side that are not on the field
+//   state.conditions        = { field: [c…], you: [c…], opp: [c…] }   what is on: the whole field's (weather, terrain, Trick Room,
+//                             Gravity) and each side's (screens, Tailwind). c = { what, value, left, more, fresh }: `left` the
+//                             turns it still has counting this one (null when the log does not say since when), `more`
+//                             when it may last longer (who set it may hold the item that lengthens it), `fresh` at the step
+//                             it started
 //   focus = { actor: 'opp.right' | null, targets: ['you.left', …], move, effect, crit }   what to highlight
 // The model holds no wording: ui/replay-text.mjs turns a step into words.
 //
@@ -34,6 +39,22 @@ export function splitGames(events) {
 
 const REF = /^(you|opp)\.(left|right)$/;
 
+// How many turns a condition lasts counting the turn it starts in, and the held item that makes it 8.
+const LASTS = { weather: 5, terrain: 5, trickRoom: 5, gravity: 5, screen: 5, tailwind: 4 };
+const LONG = 8;
+const LENGTHENS = { rain: 'Damp Rock', sun: 'Heat Rock', sand: 'Smooth Rock', snow: 'Icy Rock', terrain: 'Terrain Extender', screen: 'Light Clay' };
+// The items a team paste names, by species: "Nickname (Species) (M) @ Item".
+function heldIn(paste) {
+  const held = new Map();
+  for (const line of String(paste ?? '').split('\n')) {
+    const m = line.match(/^(.+?)\s*@\s*(.+?)\s*$/);
+    if (!m) continue;
+    const head = m[1].replace(/\s*\((?:M|F)\)\s*$/, ''), inner = head.match(/\(([^()]+)\)\s*$/);
+    held.set(baseOf((inner ? inner[1] : head).trim()), m[2]);
+  }
+  return held;
+}
+
 // One record per Pokémon per side, keyed by base species, for the whole game. The field is two slots that
 // point at records and the bench is every record that has been on the field and is not in a slot now, so a
 // Pokémon cannot be shown twice and what is known about it (HP, unread flag, status, item, ability, Mega
@@ -45,6 +66,75 @@ export function buildReplay(events, match = null) {
   const roster = { you: new Map(), opp: new Map() }; // base species -> record
   const slots = { you: { left: null, right: null }, opp: { left: null, right: null } }; // -> base species
   let turn = 0, field = {};
+  // Since when each condition is on and who set it, from the log's `field` lines: 'weather', 'tailwind.you',
+  // 'screen.opp.Reflect' -> { turn, by, value, at, loose }. A condition a choose screen names without such a line has
+  // none. `loose`: it started after the turn's last move and no move set it (an ability of a Pokémon sent in for a
+  // fainted one), so its first turn may be the next one and the count is a least.
+  let since = {};
+  let lastMoveAt = -1; // the step of the last move
+  // What a person corrected by hand stands over the following choose screens, which hold what the reader kept:
+  // key -> the hand-made line, until the reader's next line about the same condition, or until it has run out.
+  const byHand = {};
+  const sheet = { you: heldIn(match?.yourTeam), opp: heldIn(match?.oppSheet) };
+  const keyOf = (e) => [e.what, ...(e.what === 'tailwind' || e.what === 'screen' ? [e.side] : []), ...(e.what === 'screen' ? [e.value] : [])].join('.');
+  // The turns a condition still has, counting this one, from its start: { left, more }. Left is null once it has
+  // outlasted what it can be counted for: the log does not say why it is still on (the lengthening item, or an end and
+  // a new start that were not read), so nothing is made up.
+  const remaining = (what, value, s) => {
+    const passed = Math.max(1, turn) - s.turn, item = LENGTHENS[value] ?? LENGTHENS[what];
+    // What the setter holds: shown in battle or on a team sheet. One that Mega Evolved holds its stone.
+    const r = s.by ? roster[s.by.side]?.get(baseOf(s.by.species)) : null;
+    const holds = s.by ? r?.item ?? sheet[s.by.side]?.get(baseOf(s.by.species)) ?? (r?.mega ? 'Mega Stone' : null) : null;
+    const left = (item && holds === item ? LONG : LASTS[what]) - passed;
+    return left > 0 ? { left, more: !!s.loose || (!!item && !holds) } : { left: null, more: false };
+  };
+  const condition = (what, value, side, at) => {
+    const key = keyOf({ what, value, side }), s = since[key], out = { what, value: value ?? null, left: null, more: false, fresh: at === key };
+    // What the game's own counter said on the choose screen stands, until the condition is set anew.
+    if (what === 'weather' && field.weatherTurns != null) return { ...out, left: field.weatherTurns };
+    if (what === 'trickRoom' && field.trickRoomTurns != null) return { ...out, left: field.trickRoomTurns };
+    return s ? { ...out, ...remaining(what, value, s) } : out;
+  };
+  const conditions = (at) => ({
+    field: [field.weather ? condition('weather', field.weather, null, at) : null, field.terrain ? condition('terrain', field.terrain, null, at) : null,
+      field.trickRoom ? condition('trickRoom', null, null, at) : null, field.gravity ? condition('gravity', null, null, at) : null].filter(Boolean),
+    ...Object.fromEntries(SIDES.map((side) => [side, [...(field.screens?.[side] ?? []).map((x) => condition('screen', x, side, at)), field.tailwind?.[side] ? condition('tailwind', null, side, at) : null].filter(Boolean)])),
+  });
+  // Sets one condition on or off in the field. False for a line that names none the model knows.
+  const put = (e, on) => {
+    field = clone(field);
+    if (e.what === 'weather' && e.value) { delete field.weatherTurns; if (on) field.weather = e.value; else delete field.weather; }
+    else if (e.what === 'terrain' && e.value) { if (on) field.terrain = e.value; else delete field.terrain; }
+    else if (e.what === 'trickRoom' || e.what === 'gravity') { if (e.what === 'trickRoom') delete field.trickRoomTurns; if (on) field[e.what] = true; else delete field[e.what]; }
+    else if (e.what === 'tailwind' && SIDES.includes(e.side)) { field.tailwind = { ...field.tailwind, [e.side]: on }; if (!on) delete field.tailwind[e.side]; }
+    else if (e.what === 'screen' && SIDES.includes(e.side) && e.value) {
+      const set = new Set(field.screens?.[e.side] ?? []);
+      if (on) set.add(e.value); else set.delete(e.value);
+      field.screens = { ...field.screens, [e.side]: [...set] };
+    } else return false;
+    return true;
+  };
+  // A `field` line: one condition starts or ends, during a turn.
+  const applyField = (e, at) => {
+    const key = keyOf(e), on = !!e.on;
+    if (!put(e, on)) return null;
+    if (on && !e.late) since[key] = { turn: Math.max(1, turn), set: turn, by: e.by ?? null, value: e.value ?? null, at, loose: false }; else delete since[key];
+    if (e.src === 'manual') byHand[key] = e; else delete byHand[key];
+    return on ? key : null;
+  };
+  // A choose screen says what is on. What a person set by hand stands over it; what it no longer names, or names as
+  // another, has no start any more.
+  const afterTurnLine = (turnBefore) => {
+    // Only weather and terrain are set by abilities.
+    for (const [key, s] of Object.entries(since)) if (turnBefore > 0 && s.set === turnBefore && /^(weather|terrain)$/.test(key) && !s.by?.move && lastMoveAt < s.at) s.loose = true;
+    for (const [key, e] of Object.entries(byHand)) {
+      if (e.on && !(since[key] && remaining(e.what, e.value, since[key]).left)) { delete byHand[key]; delete since[key]; continue; }
+      put(e, !!e.on);
+    }
+    const on = new Set([field.weather && 'weather', field.terrain && 'terrain', field.trickRoom && 'trickRoom', field.gravity && 'gravity',
+      ...SIDES.flatMap((side) => [field.tailwind?.[side] && `tailwind.${side}`, ...(field.screens?.[side] ?? []).map((x) => `screen.${side}.${x}`)])].filter(Boolean));
+    since = Object.fromEntries(Object.entries(since).filter(([key, s]) => on.has(key) && (key !== 'weather' || s.value === field.weather) && (key !== 'terrain' || s.value === field.terrain)));
+  };
   const steps = [];
   const turns = [{ index: 0, n: 0 }]; // one entry per `turn` event, plus the stretch before the first one
   let lastMove = null; // the move whose damage the following hp events belong to
@@ -118,9 +208,10 @@ export function buildReplay(events, match = null) {
     }
   };
   const view = (r) => { const { seen, ...mon } = r; return clone(mon); };
-  const snapshot = () => ({
+  const snapshot = (startedHere) => ({
     turn,
     field: clone(field),
+    conditions: conditions(startedHere),
     active: Object.fromEntries(SIDES.map((side) => [side, Object.fromEntries(SLOTS.map((slot) => [slot, at(side, slot) ? view(at(side, slot)) : null]))])),
     bench: Object.fromEntries(SIDES.map((side) => [side, [...roster[side].entries()]
       .filter(([key, r]) => r.seen && !SLOTS.some((x) => slots[side][x] === key))
@@ -134,19 +225,23 @@ export function buildReplay(events, match = null) {
 
   for (const e of events) {
     let focus = { actor: null, targets: [], move: null, effect: null, crit: false };
+    let started = null; // the condition this step started
     const slot = ['move', 'hp', 'faint', 'mega', 'stat'].includes(e.type) ? slotOf(e) : null;
     const mon = slot ? at(e.side, slot) : null;
     const ref = slot ? `${e.side}.${slot}` : null;
 
     if (e.type === 'turn') {
+      const turnBefore = turn;
       turn = e.n;
       field = e.field ?? {};
+      afterTurnLine(turnBefore);
       turns.push({ index: turns.length, n: e.n });
       applyTurn(e);
       lastMove = null;
     } else if (e.type === 'move') {
       const targets = (Array.isArray(e.targets) ? e.targets : []).filter((t) => typeof t === 'string' && REF.test(t));
       lastMove = { actor: ref, move: e.move, targets };
+      lastMoveAt = steps.length;
       focus = { ...focus, actor: ref, targets, move: e.move };
     } else if (e.type === 'hp') {
       if (mon) {
@@ -192,10 +287,14 @@ export function buildReplay(events, match = null) {
     } else if (e.type === 'stat') {
       if (mon) for (const [k, v] of Object.entries(e.stages ?? {})) mon.stages[k] = Math.max(-6, Math.min(6, (mon.stages[k] ?? 0) + v));
       focus = { ...focus, targets: ref ? [ref] : [] };
+    } else if (e.type === 'field') {
+      started = applyField(e, steps.length);
+      const s = e.by && SIDES.includes(e.by.side) ? slotHolding(e.by.side, e.by.species) : null;
+      if (s) focus = { ...focus, actor: `${e.by.side}.${s}` };
     } else if (e.type === 'end') {
       result = { winner: e.winner ?? null, forfeit: !!e.forfeit, draw: !!e.draw };
     }
-    const state = snapshot();
+    const state = snapshot(started);
     steps.push({ index: steps.length, turn, turnIndex: turns.length - 1, event: e, focus, state });
   }
   // The stretch before the first choose screen only counts as a turn when something happened in it.

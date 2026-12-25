@@ -6,6 +6,7 @@ import { el, clock } from './shared.js';
 import { FIELDS, STEP_TYPES, STEP_NAME, SIDES, SLOTS, REFS, STATS, STATUSES } from './log-edit.mjs';
 
 const OPTION_LABEL = { you: 'Yours', opp: 'Theirs', left: 'Left', right: 'Right', pct: '%', hp: 'Points', super: 'Super effective', resisted: 'Resisted', immune: 'No effect',
+  trickRoom: 'Trick Room', gravity: 'Gravity', tailwind: 'Tailwind', screen: 'Screen', rain: 'Rain', sun: 'Harsh sunlight', sand: 'Sandstorm', snow: 'Snow', grassy: 'Grassy Terrain', electric: 'Electric Terrain', psychic: 'Psychic Terrain', misty: 'Misty Terrain', Reflect: 'Reflect', 'Light Screen': 'Light Screen', 'Aurora Veil': 'Aurora Veil',
   move: 'Move', weather: 'Weather', terrain: 'Terrain', item: 'Item', ability: 'Ability', status: 'Status', hazard: 'Hazard', recoil: 'Recoil', heal: 'Healing', confusion: 'Confusion', 'leech-seed': 'Leech Seed', bound: 'Binding', curse: 'Curse' };
 const STAT_LABEL = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
 const STATUS_LABEL = { slp: 'Asleep', brn: 'Burned', par: 'Paralysed', frz: 'Frozen', psn: 'Poisoned', tox: 'Badly poisoned' };
@@ -137,6 +138,7 @@ function blank(type, event, state) {
   const base = { type };
   for (const k of ['side', 'slot', 'species']) if (typeof event[k] === 'string' && FIELDS[type].some((f) => f.key === k)) base[k] = event[k];
   if (type === 'hp') Object.assign(base, { unit: event.unit ?? 'pct', cause: 'move' });
+  if (type === 'field') { delete base.side; Object.assign(base, { what: 'weather', on: true }); }
   // A new choose screen starts as the next turn with the field as it stands after this step.
   if (type === 'turn') Object.assign(base, { n: (state.turn ?? 0) + 1, active: lineupOf(state) });
   return base;
