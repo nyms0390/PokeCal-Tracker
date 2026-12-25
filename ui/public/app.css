@@ -133,7 +133,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .stage-head h2 { margin-right: 4px; }
 .side-label { font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .side-label.quiet { font-weight: 500; }
-.side-row { display: flex; gap: 12px; flex: none; }
+/* The active pair takes the room beside the bench, up to 340px a card, so a card holds its badges on fewer lines. */
+.side-row { display: flex; gap: 12px; flex: 1000 1 512px; max-width: 692px; min-width: 0; }
+.side-row.opp { justify-content: flex-end; }
 .side-block { display: flex; flex-direction: column; gap: 8px; }
 .side-heads { display: flex; justify-content: space-between; gap: 12px; }
 /* Their side's label stays at the right edge while their bench, and its label, is still empty. */
@@ -153,7 +155,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .bench-mon.fainted .sprite { filter: grayscale(1); }
 /* The room above and below is for the move's arrow and name. */
 .divider { height: 1px; background: var(--line); margin: 34px 0 18px; }
-.mon { width: 250px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; }
+.mon { flex: 1 1 250px; min-width: 0; max-width: 340px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; }
 /* The cards of a side are equally high; the bar keeps to the bottom, so a second line of tags on one does not move it. */
 .mon-top { margin-bottom: auto; }
 .mon.empty { border-style: dashed; color: var(--muted); font-size: var(--text-sm); min-height: 118px; align-items: center; justify-content: center; }
@@ -249,7 +251,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   .steps:not(:has(.editor)) { max-height: 320px; }
   .battle-row { grid-template-columns: 1fr; gap: 8px; }
   .battle-row .actions { justify-content: flex-start; }
-  .mon { width: 100%; }
+  .side-row { flex: none; max-width: none; }
+  .mon { flex: none; width: 100%; max-width: none; }
   .side-row, .side-line { flex-direction: column; }
   .side-block.opp .side-line { flex-direction: column-reverse; }
   .side-heads .quiet { display: none; }
