@@ -1,14 +1,14 @@
 name: Muse review mail
 
-# Mails Muse from the owner's Gmail when a pull request is opened, reopened or gets new commits; the mail starts Muse's
-# review. Needs the repository secret GMAIL_APP_PASSWORD: a Google app password for nyms0390@gmail.com
+# Mails Muse from the owner's Gmail when a pull request is merged; the mail starts Muse's review of what was
+# merged. Needs the repository secret GMAIL_APP_PASSWORD: a Google app password for nyms0390@gmail.com
 # (https://myaccount.google.com/apppasswords), not the account's own password.
 #
 # pull_request_target runs this file as it is on main, so a pull request's own version of it is not used.
 # A branch that sets another trigger can still read the secret. Never check out or run anything from the pull request here.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [closed]
 
 # Nothing is checked out and the GitHub token is not used.
 permissions: {}
@@ -16,9 +16,14 @@ permissions: {}
 jobs:
   mail:
     name: Mail Muse
+    # GitHub has no event for a merge alone: closing without merging sends the same one, with `merged` false.
     # Only the owner's branches: pull requests from forks and Dependabot should not send mail from the owner's account.
-    # With this trigger, runs for forks get the secret too, so this line is what stops them.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    # With this trigger, runs for forks get the secret too, so this condition is what stops them.
+    # Dependabot is told by who opened the pull request, since the actor here is whoever merged it.
+    if: >-
+      github.event.pull_request.merged
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -46,17 +51,17 @@ jobs:
           mail["To"] = os.environ["MAIL_TO"]
           mail["Subject"] = f"Review {repo} PR #{pr['number']}: {pr['title']}"
           mail.set_content(
-              f"Please review this pull request.\n\n"
+              f"This pull request was merged. Please review what it changed.\n\n"
               f"Repository: {repo}\n"
               f"Pull request: {pr['html_url']}\n"
               f"Title: {pr['title']}\n"
-              f"Event: {event['action']}\n"
-              f"Draft: {'yes' if pr['draft'] else 'no'}\n"
               f"Branch: {pr['head']['ref']} into {pr['base']['ref']}\n"
-              f"Commit: {pr['head']['sha']}\n"
+              f"Merged at: {pr['merged_at']}\n"
+              f"Merge commit: {pr['merge_commit_sha']}\n"
+              f"Last commit on the branch: {pr['head']['sha']}\n"
           )
 
           with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, context=ssl.create_default_context()) as smtp:
               smtp.login(mail["From"], password)
               smtp.send_message(mail)
-          print(f"Mailed {mail['To']} about PR #{pr['number']} ({event['action']}, {pr['head']['sha'][:7]}).")
+          print(f"Mailed {mail['To']} about PR #{pr['number']} (merged as {pr['merge_commit_sha'][:7]}).")
