@@ -252,15 +252,16 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
     // unless another reads clearly more: it may be a little off, with half its HP outside their places.
     if (best?.hp >= 4) break;
   }
-  // Inside the others the game is looked for only while none of them reads: most looks read nothing (the middle of a
-  // turn), and each box costs a reading.
-  if (!best) {
+  // Inside the others the game is looked for until one box reads every HP: a box around the game can have three of
+  // the game's numbers in its own HP places (a broadcast's, at some sizes). The looks this adds reading to are the ones
+  // after the game was read, which come every few seconds.
+  if (!(best?.hp >= 4)) {
     for (const c of within) {
       for (const P of profiles.filter((p) => p.aspect === c.ratio).sort((a, b) => (b.name === first) - (a.name === first))) {
         const r = await battleReads(rec, P, frame, c.box);
         if (r.sure && (!best || r.points > best.points + 1 || r.hp > best.hp)) best = { box: c.box, profile: P.name, points: r.points, hp: r.hp };
       }
-      if (best) break;
+      if (best?.hp >= 4) break;
     }
   }
   if (best) delete best.hp;
