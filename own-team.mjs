@@ -158,11 +158,12 @@ function setOf(lex, a, s) {
   return { species, ability: a.ability, item: a.item, moves: a.moves, nature, sp, unsure };
 }
 
-// Another team of the menu came on screen between two reads of one tab: most cards were read in both, and they differ.
-const swiped = (a, b) => {
-  const of = (x) => (a.tab === 'ability' ? clean(x?.species) : num(x?.stats?.hp?.value));
-  return a.mons.filter((m, i) => of(m) && of(b.mons[i])).length >= 4 && otherTeam(a, b);
-};
+// Another team of the menu came on screen between two reads of one tab: at least three cards were read in both, and at
+// most one of them is the same.
+const ENOUGH = 3;
+const cardOf = (tab, x) => (tab === 'ability' ? clean(x?.species) : num(x?.stats?.hp?.value));
+const told = (r) => r.mons.filter((m) => cardOf(r.tab, m)).length;
+const swiped = (a, b) => a.mons.filter((m, i) => cardOf(a.tab, m) && cardOf(a.tab, b.mons[i])).length >= ENOUGH && otherTeam(a, b);
 
 // The visits to the team menu, in time: { t0, t, reads }. Looking through several teams, each is a visit of its own.
 function visitsOf(reads) {
@@ -172,7 +173,8 @@ function visitsOf(reads) {
   // taken from a 狀態 showing that disagrees with another, and nothing carries over from one visit to the next.
   const visits = [];
   for (const r of [...reads].sort((a, b) => (a.t ?? 0) - (b.t ?? 0))) {
-    const last = visits.at(-1), before = last?.reads.findLast((x) => x.tab === r.tab);
+    // Compared with the last read of the tab that had enough cards to tell: a half-read one says nothing either way.
+    const last = visits.at(-1), before = last?.reads.findLast((x) => x.tab === r.tab && told(x) >= ENOUGH);
     if (last && r.t != null && last.t != null && r.t - last.t <= MENU_VISIT && !(before && swiped(before, r))) { last.reads.push(r); last.t = r.t; }
     else visits.push({ t0: r.t ?? null, t: r.t ?? null, reads: [r] });
   }

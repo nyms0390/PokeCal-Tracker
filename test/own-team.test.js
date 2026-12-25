@@ -622,3 +622,15 @@ test('the parser also gives the team as read so far, before any game uses it', (
     assert.deepEqual([next.team.t, next.team.tabs, next.team.sets[0].species, next.before], [after, ['ability'], 'Charizard', played.before]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a half-read tab between two teams does not make them one, and a misread card does not make one team two', () => {
+  const half = structuredClone(ABILITY);
+  for (const i of [3, 4, 5]) half.mons[i].species = '';
+  const teams = teamsFromReads(lex, [{ ...LADDER_ABILITY, t: 0 }, { ...half, t: 2 }, { ...ABILITY, t: 3 }]);
+  assert.deepEqual(teams.map((x) => x.sets[0].species), ['Raichu', 'Charizard']);
+  // Two cards read differently, and no more that both reads name: too few to call it another team.
+  const other = structuredClone(half);
+  for (const i of [0, 1]) other.mons[i].species = LADDER_ABILITY.mons[i].species;
+  other.mons[2].species = '';
+  assert.equal(teamsFromReads(lex, [{ ...half, t: 0 }, { ...other, t: 2 }]).length, 1);
+});

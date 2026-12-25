@@ -1,7 +1,7 @@
 // Stands in for a reader that goes wrong (test/live-capture.test.js):
 //   --how no-picture   cannot open its source and says why
 //   --how killed       writes part of a saved match, then dies without a word, as when the system runs out of memory
-//   --how idle         reads a picture that shows no battle, a line every 100 ms, until it is stopped
+//   --how idle         reads a few samples of a picture that shows no battle, then nothing new until it is stopped
 //   --how silent       has a picture but reads no text until it is stopped; it notes the screen it was started as
 //                      (--profile) in started-as.txt beside its --content-png, one line a start
 import { readFileSync, appendFileSync } from 'node:fs';
@@ -16,6 +16,6 @@ if (how === 'no-picture') {
   process.exit(1);
 }
 process.stdout.write(`${rows.slice(0, how === 'killed' ? 400 : 1).join('\n')}\n`, () => {
-  if (how === 'idle') { let i = 0; setInterval(() => { i += 1; console.log(JSON.stringify({ choose: false, frame: `s${i}`, i, t: i / 10, regions: {} })); }, 100); } else if (how === 'killed') setTimeout(() => process.kill(process.pid, 'SIGKILL'), 200);
+  if (how === 'idle') { for (let i = 1; i <= 5; i++) console.log(JSON.stringify({ choose: false, frame: `s${i}`, i, t: i / 10, regions: {} })); setInterval(() => {}, 1000); } else if (how === 'killed') setTimeout(() => process.kill(process.pid, 'SIGKILL'), 200);
   else setInterval(() => {}, 1000);
 });

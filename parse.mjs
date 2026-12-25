@@ -578,9 +578,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const plates = Object.entries(first?.[side] ?? {});
       const slots = sent.map((sp) => (sp && plates.find(([, a]) => a.species === sp.name)?.[0]) ?? null);
       sent.forEach((sp, i) => {
-        // A name the plates do not have is taken from the slot left over, unless it was read exactly (it left at once).
+        // A name that was not read is taken from the plate of the slot left over. One that was read stands, also when the
+        // plates do not have it: it left at once, or the first choose screen read was not turn 1's.
         const slot = slots[i] ?? order.find((x) => !slots.includes(x) && (x === order[i] || slots[1 - i])) ?? order[i];
-        const there = !slots[i] && sp?.dist !== 0 ? first?.[side]?.[slot] : null;
+        const there = !sp ? first?.[side]?.[slot] : null;
         const name = there?.species ?? sp?.name;
         if (name) emit({ ...base, type: 'lead', conf: there ? 'likely' : conf(sp), side, slot, species: name });
       });
@@ -1980,7 +1981,8 @@ function splitGames(frames) {
     if (i === games.length - 1) for (const { t: c } of shown) if (c > last && c - last < IDLE) last = c;
     const to = Math.min(g.end ? g.end.last + 1 : last + 3, games[i + 1]?.from ?? Infinity);
     const fs = frames.filter((f) => f.t >= g.from && f.t < to);
-    // Live, the newest game counts from its leads line on: its first choose screen is still to come.
+    // A capture's newest game counts from its leads line on: its first choose screen is still to come, or the capture
+    // was stopped before it came.
     if (fs.some((f) => f.choose) || (live && i === games.length - 1 && fs.length)) out.push({ frames: fs, partial: false });
   });
   return out;
