@@ -53,7 +53,8 @@ test('the gates read nothing on blank frames and never count a choose screen', (
   }
 });
 
-test('a message on screen is read until its reads agree, then left alone', () => {
+// Eight samples in two seconds. A text that stays is looked at again every 2 s, which this run does not reach.
+test('a message on a broadcast is read on every sample until three reads agree, then not on the next ones', () => {
   const P = loadProfile(`${profiles}broadcast-en.json`);
   const s = new Sampler(P);
   const blank = { data: new Uint8Array(P.refW * P.refH * 3).fill(20), width: P.refW, height: P.refH };
