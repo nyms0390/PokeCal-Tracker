@@ -37,7 +37,7 @@ HOST=0.0.0.0 PORT=8080 POKECAL_HOSTS=tracker.example POKECAL_PASSWORD='at least 
 - Every request needs the password (the browser asks once; any user name). Nothing slows guessing down, so use a long one. The app speaks plain HTTP: the host's proxy has to add HTTPS, which the password and sharing a window both need.
 - Left off there, because they would act on the server's own disk and devices: reading a video by its path (drop the file instead) and capturing a device or the screen (share a window from the browser instead).
 - There is one list of battles and one live capture at a time, for whoever has the password. It is not built for several people.
-- `Dockerfile` builds the app with ffmpeg, yt-dlp, the OCR model and the icons inside; battles go to the `/data` volume. Not built or run on a host yet: the build was written and its steps run by hand on Linux, without Docker. YouTube links from a server's address are untried.
+- `Dockerfile` builds the app with ffmpeg, yt-dlp, the OCR model and the icons inside; battles go to the `/data` volume. Built and started once (2.33 GB), not run on a host yet. YouTube links from a server's address are untried.
 
 ## Portable reader (Windows, Linux, macOS)
 
