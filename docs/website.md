@@ -36,7 +36,7 @@ Battles are kept in the browser (IndexedDB), on that device. Nothing is uploaded
 
 ## Publishing (Cloudflare, the repository stays private)
 
-The repository is connected in Cloudflare as a Worker named `pokecal-tracker` (Workers & Pages, the Worker's Settings, Build). `wrangler.jsonc` says the Worker is the files of `site/` and no script. In the Worker's build settings: build command `npm run build:site`, deploy command `npx wrangler deploy` (the default). Node comes from `.node-version`. A push to the production branch publishes; other branches are built as previews. `site/_headers` is applied to the files. The largest files (model 21 MB, ONNX runtime 15 MB) are under the 25 MiB a file Cloudflare allows.
+The repository is connected in Cloudflare as a Worker named `pokecal-tracker` (Workers & Pages, the Worker's Settings, Build). `wrangler.jsonc` says the Worker is the files of `site/` and no script. It also names the build (`npm run build:site`), which `npx wrangler deploy`, Cloudflare's default deploy command, runs first: nothing has to be set in the Worker's build settings. Node comes from `.node-version`. A push to the production branch publishes; other branches are built as previews. `site/_headers` is applied to the files. The largest files (model 21 MB, ONNX runtime 15 MB) are under the 25 MiB a file Cloudflare allows.
 
 Connected as a Pages project instead, the same build command with output directory `site` does it, and `wrangler.jsonc` is not used.
 

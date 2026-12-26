@@ -181,6 +181,7 @@ test('Cloudflare is told to publish the folder the build writes', () => {
   const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
   const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['build:site'];
   assert.equal(script, 'node web/build.mjs', 'which writes site/ when no folder is named');
+  assert.equal(config.build.command, 'npm run build:site', 'the folder is built before it is published');
   assert.equal(join(root, config.assets.directory), join(root, 'site'));
   assert.equal(config.main, undefined, 'files only: no script runs on Cloudflare');
 });
