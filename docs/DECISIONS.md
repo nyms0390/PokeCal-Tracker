@@ -462,3 +462,7 @@ The owner, asked how the tracker gets to other people: "The site is supposed to 
 - **The website's Import page is sketch A, "same layout as the app"** (his pick; `ui-design/sketch/v27-web-import-A.png` in the project folder): the drop zone for a saved file, Start live beside it, one line that says what needs the desktop app and one that says where battles are kept. The build matches the sketch.
 - **Pokémon icons are fetched by the visitor's browser** from the public source `npm run icons` uses; the site hosts none.
 - **Not run**: a real shared window, a real laptop, Safari, Firefox, the site on Cloudflare. In the sandbox the browser reads about half as fast as the app.
+
+## The website is published as a Cloudflare Worker's static files (2026-12-26)
+
+The owner connected the repository in Cloudflare; it was set up as a Worker (`pokecal-tracker`, Workers Builds), not as a Pages project, and its first build failed: a Worker is deployed with `wrangler deploy`, which had nothing to go by. `wrangler.jsonc` now says the Worker is the files of `site/` and no script. The decision stands as he made it (Cloudflare, the repository stays private); only the kind of project differs, and the limits that mattered (25 MiB a file, a `_headers` file) are the same. The file also names the build command, so nothing has to be set in Cloudflare. Checked with `wrangler deploy --dry-run` (171 files read); the build log in Cloudflare was not readable from the session, so that this was the failure's cause is a deduction.
