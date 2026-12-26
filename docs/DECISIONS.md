@@ -474,3 +474,7 @@ The owner: "Seem that I used up the Githubs actions credit. The new workflow tri
 - **`.github/workflows/desktop.yml` has no pull-request trigger any more.** Both builds start from Actions, "Desktop app", "Run workflow", on the branch picked there.
 - **`ci.yml` is unchanged**: `npm test` on Linux and Windows for every pull request, which includes `test/desktop.test.js`.
 - **What this gives up**: a change that breaks the built app (not its tests) is seen only when someone starts the build, or builds it on a Mac or Windows machine with `npm run dist` and `node check.mjs` in `desktop/`.
+
+## The website says it is a beta, best in Chrome (2026-12-26)
+
+Before sharing the site with friends the owner agreed to a short "beta, best in Chrome" note ("That will be fine."), and of two sketches (`ui-design/sketch/v28-web-beta-*` in the project folder) picked **A: one quiet line on Import**, under the line that says where battles are kept. The website only. A link to report a problem is left out: asked where it should lead, he said "Hmm. Maybe later. I'll share with friends first."
