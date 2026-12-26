@@ -3,7 +3,8 @@ name: Desktop app
 # Builds the desktop app (desktop/) for macOS (Apple Silicon) and Windows, starts the built app and tries it
 # (desktop/check.mjs), and keeps the installers for three days. Runs for a pull request that touches the app or the
 # packages it carries, and by hand. No secrets: nothing is signed with a certificate.
-# A macOS minute counts ten times on a private repository's free minutes, so this does not run for every pull request.
+# A macOS minute counts ten times on a private repository's free minutes (four macOS builds used up what was left of
+# December 2026's), so the macOS build runs only when started by hand; a pull request builds Windows.
 on:
   pull_request:
     paths:
@@ -23,6 +24,7 @@ concurrency:
 jobs:
   build:
     name: Build and try (${{ matrix.target }})
+    if: matrix.os != 'macos-latest' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
