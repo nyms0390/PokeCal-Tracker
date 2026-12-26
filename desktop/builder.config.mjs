@@ -12,7 +12,6 @@ export default {
   files: ['**/*'],
   directories: { output: '../../dist' },
   extraResources: [{ from: '../resources', to: '.' }],
-  electronLanguages: ['en', 'en-US', 'zh-TW', 'zh_TW'],
   artifactName: 'PokeCal-Tracker-${version}-${os}-${arch}.${ext}',
   mac: {
     target: [{ target: 'dmg', arch: 'arm64' }],

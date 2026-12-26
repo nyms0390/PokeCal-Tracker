@@ -75,6 +75,7 @@ jobs:
         if: failure() && runner.os == 'macOS'
         run: |
           APP="$(ls -d dist/mac-arm64/*.app)"; BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          ls "$APP/Contents/Resources" | head -60 || true
           codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
           codesign --verify --deep --verbose=2 "$APP" 2>&1 | tail -5 || true
           ELECTRON_RUN_AS_NODE=1 "$BIN" -e "console.log('as node', process.version)" || echo "as node: ended with $?"
