@@ -12,7 +12,7 @@ node web/build.mjs out-dir --no-model   # another folder, without the 21 MB mode
 
 | On the website | Desktop app only |
 | --- | --- |
-| A saved turn log or OCR file (drop or Browse) | A video file, a path on the computer |
+| A battle saved as a file with Save on the Battle page, here or in the desktop app ("Open the file", or drop it on the card) | A video file, a path on the computer |
 | The Battle page: steps, corrections, split and join, Their sets, pasted teams | A YouTube link |
 | Live reading of a window, a tab or a screen the visitor shares | OBS Virtual Camera, capture cards |
 

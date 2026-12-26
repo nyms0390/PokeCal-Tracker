@@ -185,3 +185,20 @@ test('Cloudflare is told to publish the folder the build writes', () => {
   assert.equal(join(root, config.assets.directory), join(root, 'site'));
   assert.equal(config.main, undefined, 'files only: no script runs on Cloudflare');
 });
+
+test('a battle is saved as a file that opens again as the same battle, corrections included, under the name it was given', async () => {
+  const made = await both('POST', '/api/import/file?name=to-save.jsonl', fixture('live-2'));
+  const id = made.json.id, { json: log } = await asWeb('GET', `/api/logs/${id}`);
+  const at = log.events.findIndex((e) => e.type === 'move');
+  await both('POST', `/api/logs/${id}/edit`, Buffer.from(JSON.stringify({ rev: log.rev, op: 'update', index: at, fields: { move: 'Protect' } })));
+  await both('POST', `/api/logs/${id}/name`, Buffer.from('{"name":"Semi: A/B?"}'));
+  const saved = await both('GET', `/api/logs/${id}/file`);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.name, 'Semi- A-B-.jsonl', 'a name a computer can keep');
+  const again = await both('POST', `/api/import/file?name=${encodeURIComponent(saved.json.name)}`, Buffer.from(saved.json.text));
+  assert.equal(again.status, 201);
+  const reopened = (await asWeb('GET', `/api/logs/${again.json.id}`)).json, kept = (await asWeb('GET', `/api/logs/${id}`)).json;
+  assert.deepEqual(reopened.events, kept.events);
+  assert.equal(reopened.events[at].move, 'Protect');
+  assert.equal((await both('GET', '/api/logs/nothing-here/file')).status, 404);
+});

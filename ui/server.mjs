@@ -330,6 +330,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     for (const s of team?.team?.sets ?? []) if (s.species) names.add(s.species);
     return { ...now, ...(team ? { team } : {}), ...extra, rev: has ? sessions.rev(id) : null, events, pokemon: await pokemonInfo(names) };
   }
+  // A name any computer can keep a file under, from what a person called the battle.
+  const fileName = (called) => `${[...String(called ?? '').replace(/\.jsonl$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim()].slice(0, 80).join('') || 'battle'}.jsonl`;
   const finished = (id) => {
     if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
     if (status(id).state !== 'done') throw new HttpError(409, 'This turn log is not finished yet.');
@@ -444,6 +446,15 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       return { feed };
     }
     if (req.method === 'POST' && p === '/api/locate') return { json: await find(url, req) };
+    // A battle as a file to keep or pass on: its turn log as it stands, corrections included. Import opens it again.
+    const kept = p.match(/^\/api\/logs\/([^/]+)\/file$/);
+    if (kept && req.method === 'GET') {
+      const id = decodeId(kept[1]);
+      finished(id);
+      const m = status(id);
+      if (!sessions.hasLog(id)) throw new HttpError(404, 'No such turn log.');
+      return { json: { name: fileName(m.name ?? m.title), text: sessions.logText(id) } };
+    }
     const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team|form)$/);
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
     if (sets && sets[2] === 'form' && req.method === 'POST') { let asked; try { asked = JSON.parse((await bytes(req, 1024)).toString('utf8')); } catch { throw new HttpError(400, 'That is not a form this Pokémon can be.'); } return { json: await saveForm(decodeId(sets[1]), asked ?? {}) }; }

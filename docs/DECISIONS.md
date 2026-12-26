@@ -478,3 +478,12 @@ The owner: "Seem that I used up the Githubs actions credit. The new workflow tri
 ## The website says it is a beta, best in Chrome (2026-12-26)
 
 Before sharing the site with friends the owner agreed to a short "beta, best in Chrome" note ("That will be fine."), and of two sketches (`ui-design/sketch/v28-web-beta-*` in the project folder) picked **A: one quiet line on Import**, under the line that says where battles are kept. The website only. A link to report a problem is left out: asked where it should lead, he said "Hmm. Maybe later. I'll share with friends first."
+
+## A battle can be saved as a file; the website's Import leads with Start live (2026-12-26)
+
+The owner, on the website's drop zone for "a saved turn log or an OCR file": "Might need to indicate how a valid turn log or OCR files looks like or just hide it. Those could only be created by our site." Then: "That reminds me, should we have a export button?" and, on the row of a battle in the list (date, Open, Delete), "Add a save button (icon?) here might fit?". Sketches: `ui-design/sketch/v29-web-import-*` and `v30-save-*` in the project folder.
+
+- **Save (a download arrow), in a battle's row between Open and Delete**, on the website and in the app (the Battle page is shared). It downloads the battle's turn log as it stands, corrections included, as `<name>.jsonl` (the name the battle was given, else its title: the file or capture it came from); `GET /api/logs/<id>/file` answers `{ name, text }`. Opening that file on Import gives the same battle. A battle that failed, has no game, or is still being read has no Save. The turn-log format is unchanged.
+- **The website's Import** has no drop zone any more: Start live with its explanation leads, and one quiet line at the card's foot says "Have a battle saved from this site or the desktop app? Open the file or drop it here." (sketch B). A file dropped anywhere on the card is opened. The app's own Import page is unchanged.
+- He picked **B: one quiet line** on a card. On the row he then asked "Maybe all save, delete, open could be an icon?" (sketches `v31-row-icons-*`): and, before picking, "Can we click on the bar to open it? Is that better?". Built so: **the whole row opens the battle** (its name is the link; the Open button is gone), Save is a download arrow and Delete a bin, each with its word as a tooltip. A capture that is running keeps its Follow button.
+- **Not in the file**: the pasted team, the forms picked on Their sets and the battle's name beyond the file's name; the original reading before corrections.

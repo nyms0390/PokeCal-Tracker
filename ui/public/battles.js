@@ -68,21 +68,49 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     refresh();
   }
 
+  // Save and Delete are drawn, with their word as the tooltip and the battle's name in the label a screen reader says.
+  const icon = (d) => `<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICONS = {
+    save: icon('<path d="M8 2.5v7.5M4.8 7.2 8 10.4l3.2-3.2M3 13h10"/>'),
+    remove: icon('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/>'),
+  };
+
+  async function save(s) {
+    try {
+      const { name, text } = await api(`/api/logs/${encodeURIComponent(s.id)}/file`);
+      const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/x-ndjson' })), download: name });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      say('');
+    } catch (e) { say(e); }
+  }
+
   function row(s) {
     const failed = s.state === 'failed', live = s.state === 'live';
     const called = s.name ?? battleName(s).map((x) => x.textContent).join(' ');
     const rename = el('button', { type: 'button', className: 'link', textContent: t('Rename') });
     rename.setAttribute('aria-label', t('Rename {title}', { title: called }));
     rename.addEventListener('click', () => { renaming = { id: s.id, value: s.name ?? '' }; redraw(); host.querySelector('.name-form input')?.focus(); });
-    const name = renaming?.id === s.id ? nameForm(s) : el('div', { className: 'name' }, ...battleName(s), rename);
+    // A battle that can be opened is opened by its whole row: its name is the link, stretched over the row (app.css),
+    // so the keyboard, a middle click and a screen reader get a plain link. Rename, Save and Delete lie above it.
+    const opens = !live && !failed && Boolean(s.games?.length);
+    const title = opens ? [el('a', { className: 'open', href: `./replay.html?id=${encodeURIComponent(s.id)}` }, ...battleName(s))] : battleName(s);
+    const name = renaming?.id === s.id ? nameForm(s) : el('div', { className: 'name' }, ...title, rename);
     // A capture that is running is stopped on its own page, not deleted from under it.
     let remover = null;
     if (!live) {
-      remover = el('button', { type: 'button', className: 'quiet', textContent: t('Delete') });
+      remover = el('button', { type: 'button', className: 'quiet icon', innerHTML: ICONS.remove, title: t('Delete') });
       remover.setAttribute('aria-label', t('Delete {title}', { title: called }));
       remover.addEventListener('click', () => remove(s, called));
     }
     const pills = s.games?.length ? gamePills(s.games) : [];
+    // A battle that can be opened can be saved as a file, to keep or to pass on; Import opens it again.
+    let saver = null;
+    if (opens) {
+      saver = el('button', { type: 'button', className: 'quiet plain icon', innerHTML: ICONS.save, title: t('Save as a file') });
+      saver.setAttribute('aria-label', t('Save {title} as a file', { title: called }));
+      saver.addEventListener('click', () => save(s));
+    }
     const line = el('div', { className: 'battle-row' },
       el('div', {}, name, el('div', { className: 'from', textContent: sourceText(s) })),
       failed ? el('span', { className: 'status-line', textContent: told(s.message ?? 'Reading failed.') })
@@ -90,7 +118,8 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
           : pills.length ? el('span', { className: 'games' }, ...pills, s.message ? el('span', { className: 'status-line', textContent: t('Ended early: {why}', { why: told(s.message) }) }) : null)
             : el('span', { className: 'muted', textContent: told(s.message ?? s.hint ?? 'No battle found') }),
       el('span', { className: 'when', textContent: s.created ? when(s.created) : '' }),
-      el('span', { className: 'actions' }, live ? replayLink(s, t('Follow'), 'button primary') : failed || !pills.length ? null : replayLink(s, t('Open')), remover));
+      el('span', { className: 'actions' }, live ? replayLink(s, t('Follow'), 'button primary') : null, saver, remover));
+    line.classList.toggle('opens', opens && renaming?.id !== s.id);
     line.dataset.id = s.id;
     return line;
   }

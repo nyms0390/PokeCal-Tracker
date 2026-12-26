@@ -32,7 +32,7 @@ export const MESSAGES = {
   'partial, ': '不完整，', draw: '平手', won: '勝', lost: '敗', forfeit: '棄權', ended: '已結束', 'no result': '無結果',
   'OCR file {name}': 'OCR 檔 {name}', 'Live capture, {name}': '即時擷取，{name}',
   'Copying the video': '正在複製影片', 'Reading the OCR file': '正在讀取 OCR 檔', Downloading: '正在下載', 'Downloading {title}': '正在下載{title}',
-  '{done} of {all} read': '已讀取 {done}，共 {all}', '{done} read': '已讀取 {done}', 'Delete {title}': '刪除{title}', 'Delete "{title}" and its turn log?': '要刪除「{title}」和它的回合紀錄嗎？',
+  '{done} of {all} read': '已讀取 {done}，共 {all}', '{done} read': '已讀取 {done}', 'Save as a file': '存成檔案', 'Save {title} as a file': '把 {title} 存成檔案', 'Delete {title}': '刪除{title}', 'Delete "{title}" and its turn log?': '要刪除「{title}」和它的回合紀錄嗎？',
   'Reading failed.': '讀取失敗。', 'Ended early: {why}': '提早結束：{why}', 'No battle found': '找不到對戰',
   '{file}: {why}': '{file}：{why}', 'Copying {file} to the tracker…': '正在把 {file} 複製到對戰紀錄…',
   '{file}: larger than the limit for a dropped file ({size} GB). Paste its path instead: a video read by path is not copied.': '{file}：超過拖放檔案的大小上限（{size} GB）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
@@ -144,7 +144,7 @@ export const MESSAGES = {
   'Reading:': '讀取方式：', 'chosen by hand': '手動選擇', '(game screen, view and language)': '（遊戲畫面、視角和語言）', Change: '變更', 'Back to automatic': '改回自動',
   'Reads a window, a screen or a capture device while you play. You pick which next.': '在你對戰時讀取視窗、螢幕或擷取裝置。下一步再選要讀哪一個。',
   // The website (web/import-page.mjs), which reads no videos and has no capture devices.
-  'Drop a saved turn log or an OCR file here': '把存好的回合紀錄或 OCR 檔拖到這裡',
+  'Have a battle saved from this site or the desktop app?': '有從本站或桌面版應用程式存下的對戰嗎？', 'Open the file': '開啟檔案', 'or drop it here.': '或直接拖到這裡。',
   'Reads a window, a tab or a screen you share while you play. You pick which next.': '在你對戰時讀取你分享的視窗、分頁或螢幕。下一步再選要讀哪一個。',
   'Video files, YouTube links and OBS need the desktop app.': '影片檔、YouTube 連結和 OBS 需要使用桌面版應用程式。',
   'Battles are kept in this browser, on this device. Nothing is uploaded.': '對戰只存在這個瀏覽器、這台裝置上，不會上傳到任何地方。',
