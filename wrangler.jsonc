@@ -1,0 +1,12 @@
+// Cloudflare (Workers Builds): the website is this Worker's static files and nothing else, so there is no script.
+// `wrangler deploy` (Cloudflare's default deploy command) runs the build below first, so no build command has to be
+// set in Cloudflare.
+// site/_headers is honoured for these files (docs/website.md).
+{
+  "name": "pokecal-tracker",
+  "compatibility_date": "2026-12-26",
+  "build": { "command": "npm run build:site" },
+  "assets": { "directory": "./site" },
+  // Cloudflare builds a branch that is not the production one with `wrangler preview`, which asks for this block.
+  "previews": {}
+}

@@ -440,6 +440,41 @@ The owner, after sharing a window that played a player-view video: "I checked wi
 - **Pre-merge review** (fresh reviewer): six findings. Fixed: the box following a displaced menu; a garbled ability backing a picture it was snapped to (the ability on a nickname card is now read with no help from the picture) and a misread species name taken for a nickname; tests that did not need the place being remembered; the search repeated on every sample. Left: a sheet 4 to 6 px off sideways stays where the box says when it fits nearly as well there; on the eight stills that reads every line (one differs on one still, with or without this change).
 - **Not run**: a live share on his Mac with this change (the kept pictures were read again as files, and the first as a capture), a live broadcast, and the scores against the truth files (`floette-g2`, `floette-g3`, the iPad recording: the videos are only on his Mac). Not found out: why this video's menu stands lower than on the two captures the places were measured on.
 
+## A website and a desktop app, built side by side (2026-12-26)
+
+The owner, on putting the tracker online: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price." "And also security. That might be complicated." Then: "Maybe both? free version for web and app version for youtube & obs?" and "Why not build both in different thread?"
+
+- **Two ways to hand the tracker out**: a free website that needs no server, and an app for what a page cannot do (YouTube links, OBS and capture cards, any video file). This entry is the app; the website is built in its own branch.
+- **The app is today's tracker in a window**, with ffmpeg, ffprobe, yt-dlp, the OCR model and the Pokémon icons inside, for macOS on Apple Silicon and Windows on x64. The pages, the server, the readers, the parser and the review are not changed and not copied: `desktop/` wraps them, and both the website and the app work from the same files. [docs/desktop.md](desktop.md) has the layout.
+- **Not decided by him**, and nothing built depends on it: whether the app is free too, paying for signing certificates, how the app is made public while the repository is private, an app icon.
+- **To settle before anyone else gets the app** (docs/desktop.md): the carried macOS ffmpeg build calls itself not redistributable, and the app would hand out the game's own Pokémon icons.
+- **Built without a sketch first**: the app has no new page. Where a browser shows its own window picker and its own "leave this page?" question, the app shows a plain system menu of window names and a system question box. A picker with pictures of the windows would be a design of its own.
+
+
+## A free website and a desktop app, each with its part (2026-12-26)
+
+The owner, asked how the tracker gets to other people: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price.", "And also security. That might be complicated.", then "Maybe both? free version for web and app version for youtube & obs?"
+
+- **The website has no server.** The visitor's browser reads: saved turn logs and OCR files, the Battle page with Their sets, live reading of a shared window. Battles are kept in that browser. So there is no server to pay for and nothing of a visitor's to keep safe.
+- **Video files, YouTube links and OBS are the desktop app's** (its own pull request).
+- **The website is the app's own code built for the browser** (`web/`, `docs/website.md`), not a second copy: pages, parser, review and reader are the same files. The parser, the turn-log format, `ocr.jsonl` and `review.mjs` are unchanged.
+- **Published on Cloudflare Pages, the repository stays private** (his pick on a card; GitHub Pages needs a public repository on the free plan). Not published yet: he connects the repository in Cloudflare.
+- **The website's Import page is sketch A, "same layout as the app"** (his pick; `ui-design/sketch/v27-web-import-A.png` in the project folder): the drop zone for a saved file, Start live beside it, one line that says what needs the desktop app and one that says where battles are kept. The build matches the sketch.
+- **Pokémon icons are fetched by the visitor's browser** from the public source `npm run icons` uses; the site hosts none.
+- **Not run**: a real shared window, a real laptop, Safari, Firefox, the site on Cloudflare. In the sandbox the browser reads about half as fast as the app.
+
+## The website is published as a Cloudflare Worker's static files (2026-12-26)
+
+The owner connected the repository in Cloudflare; it was set up as a Worker (`pokecal-tracker`, Workers Builds), not as a Pages project, and its first build failed: a Worker is deployed with `wrangler deploy`, which had nothing to go by. `wrangler.jsonc` now says the Worker is the files of `site/` and no script. The decision stands as he made it (Cloudflare, the repository stays private); only the kind of project differs, and the limits that mattered (25 MiB a file, a `_headers` file) are the same. The file also names the build command, so nothing has to be set in Cloudflare. Checked with `wrangler deploy --dry-run` (171 files read); the build log in Cloudflare was not readable from the session, so that this was the failure's cause is a deduction.
+
+## The desktop app is built on GitHub only when started by hand (2026-12-26)
+
+The owner: "Seem that I used up the Githubs actions credit. The new workflow triggered too often?" It had: the app's build ran for every push to its pull request, a macOS minute counts ten times against a private repository's free minutes and a Windows minute twice, and four macOS builds were run while a crash was searched. Offered that the Windows build become manual like the macOS one, with the normal tests left as they are, he said: "Yeah do it."
+
+- **`.github/workflows/desktop.yml` has no pull-request trigger any more.** Both builds start from Actions, "Desktop app", "Run workflow", on the branch picked there.
+- **`ci.yml` is unchanged**: `npm test` on Linux and Windows for every pull request, which includes `test/desktop.test.js`.
+- **What this gives up**: a change that breaks the built app (not its tests) is seen only when someone starts the build, or builds it on a Mac or Windows machine with `npm run dist` and `node check.mjs` in `desktop/`.
+
 ## A game shown smaller inside a video is found by reading, and a box set by hand holds to lines (2026-12-26)
 
 The owner, on why the team menu stood off its place in his runs of the entry above: "That's because the live screen detection is not correct, so i have to adjust it manually, and that will drip." "The screen is sometimes complicated, it might be a sub screen within youtube." "Maybe there could be some auxiliary binding to some potential straight lines for manual adjustment."

@@ -233,7 +233,7 @@ export function theirSets({ host, sprite, go }) {
       out.push(el('div', { className: 'set-part' },
         el('h4', {}, span('', tn(c.counted, '{some} of {n} reading narrowed it', '{some} of {n} readings narrowed it', { some: c.readings.filter((r) => !r.aside).length })), c.readings.length ? span('', t('sets that fit')) : null),
         ...c.readings.map((r) => {
-          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `${t('G{n}', { n: r.gameName })} ` : ''}${t('T{n}', { n: r.turn })}`),
+          const b = el('button', { type: 'button', className: 'reading' }, span('reading-turn', `${data.games ? `${t('G{n}', { n: r.gameName }, 'reading')} ` : ''}${t('T{n}', { n: r.turn })}`),
             el('span', { className: 'reading-text' }, told(r.text), el('small', {}, t(r.kind), r.disputed ? span('pill warning', t('disagrees with another reading')) : r.unsure ? span('pill warning', t(r.aside ? 'HP unsure, not counted' : 'HP reading unsure')) : r.aside ? span('pill warning', t('not counted')) : null)),
             el('span', { className: 'reading-fits' }, String(r.fits), el('small', { textContent: t('of {total}', r) })));
           if (!r.game || r.game === about.game) b.dataset.step = r.step;

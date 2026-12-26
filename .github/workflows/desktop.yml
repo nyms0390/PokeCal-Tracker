@@ -1,0 +1,105 @@
+name: Desktop app
+
+# Builds the desktop app (desktop/) for macOS (Apple Silicon) and Windows, starts the built app and tries it
+# (desktop/check.mjs), and keeps the installers for three days. No secrets: nothing is signed with a certificate.
+# Runs only when started by hand (Actions, "Desktop app", "Run workflow"), on the branch picked there: a macOS minute
+# counts ten times and a Windows minute twice on a private repository's free minutes, and December 2026's were used
+# up by builds that ran for every push to a pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and try (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: windows-latest, target: win32-x64 }
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - name: Keep line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install the build tools
+        run: npm ci
+
+      # electron-builder leaves a build it takes for a pull request's unsigned unless told. The Mac app is signed "ad hoc" (no
+      # certificate, no secret), without which Apple Silicon ends it at once.
+      - name: Build the app
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+        run: |
+          test "$(node -p 'process.platform + "-" + process.arch')" = "${{ matrix.target }}"
+          npm run dist
+
+      - name: What was built
+        run: |
+          ls -l dist
+          du -sh dist/* build/resources/* build/app
+
+      - name: Try the built app
+        run: node check.mjs --out dist/check.json
+
+      # What the app itself says when the check could not start it.
+      - name: Why it did not start (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          APP="$(ls -d dist/mac-arm64/*.app)"; BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          ls "$APP/Contents/Resources" | head -60 || true
+          codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
+          codesign --verify --deep --verbose=2 "$APP" 2>&1 | tail -5 || true
+          ELECTRON_RUN_AS_NODE=1 "$BIN" -e "console.log('as node', process.version)" || echo "as node: ended with $?"
+          (ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 "$BIN" --user-data-dir="$RUNNER_TEMP/try" > "$RUNNER_TEMP/try.log" 2>&1 & echo $! > "$RUNNER_TEMP/try.pid")
+          sleep 20; kill "$(cat "$RUNNER_TEMP/try.pid")" 2>/dev/null || echo "the app had ended by itself"
+          tail -40 "$RUNNER_TEMP/try.log" || true
+          cat "$RUNNER_TEMP/try/logs/tracker.log" 2>/dev/null | tail -20 || true
+          python3 - <<'PY'
+          import glob, json, os
+          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')))[-1:]:
+              body = json.loads(open(f, encoding='utf8').read().split('\n', 1)[1])
+              images = body.get('usedImages', [])
+              print(f, body.get('exception'), body.get('asi'), body.get('vmRegionInfo'))
+              for t in body.get('threads', []):
+                  if not t.get('triggered'): continue
+                  for fr in t.get('frames', [])[:60]:
+                      print('  ', images[fr['imageIndex']].get('name'), fr.get('symbol'), fr.get('imageOffset'))
+          PY
+
+      # The free plan keeps little: a full store must not turn a passing build red.
+      - name: Keep the installer
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pokecal-tracker-${{ matrix.target }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+            desktop/dist/check.json
+          retention-days: 3
+          if-no-files-found: warn
