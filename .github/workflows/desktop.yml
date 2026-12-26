@@ -79,11 +79,21 @@ jobs:
           codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
           codesign --verify --deep --verbose=2 "$APP" 2>&1 | tail -5 || true
           ELECTRON_RUN_AS_NODE=1 "$BIN" -e "console.log('as node', process.version)" || echo "as node: ended with $?"
-          (ELECTRON_ENABLE_LOGGING=1 "$BIN" --user-data-dir="$RUNNER_TEMP/try" > "$RUNNER_TEMP/try.log" 2>&1 & echo $! > "$RUNNER_TEMP/try.pid")
+          (ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 "$BIN" --user-data-dir="$RUNNER_TEMP/try" > "$RUNNER_TEMP/try.log" 2>&1 & echo $! > "$RUNNER_TEMP/try.pid")
           sleep 20; kill "$(cat "$RUNNER_TEMP/try.pid")" 2>/dev/null || echo "the app had ended by itself"
           tail -40 "$RUNNER_TEMP/try.log" || true
           cat "$RUNNER_TEMP/try/logs/tracker.log" 2>/dev/null | tail -20 || true
-          for f in ~/Library/Logs/DiagnosticReports/*; do [ -f "$f" ] && { echo "== $f"; head -c 6000 "$f"; }; done || true
+          python3 - <<'PY'
+          import glob, json, os
+          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')))[-1:]:
+              body = json.loads(open(f, encoding='utf8').read().split('\n', 1)[1])
+              images = body.get('usedImages', [])
+              print(f, body.get('exception'), body.get('asi'), body.get('vmRegionInfo'))
+              for t in body.get('threads', []):
+                  if not t.get('triggered'): continue
+                  for fr in t.get('frames', [])[:60]:
+                      print('  ', images[fr['imageIndex']].get('name'), fr.get('symbol'), fr.get('imageOffset'))
+          PY
 
       # The free plan keeps little: a full store must not turn a passing build red.
       - name: Keep the installer
