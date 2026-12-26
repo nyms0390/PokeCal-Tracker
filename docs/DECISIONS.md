@@ -462,3 +462,11 @@ The owner, asked how the tracker gets to other people: "The site is supposed to 
 - **The website's Import page is sketch A, "same layout as the app"** (his pick; `ui-design/sketch/v27-web-import-A.png` in the project folder): the drop zone for a saved file, Start live beside it, one line that says what needs the desktop app and one that says where battles are kept. The build matches the sketch.
 - **Pokémon icons are fetched by the visitor's browser** from the public source `npm run icons` uses; the site hosts none.
 - **Not run**: a real shared window, a real laptop, Safari, Firefox, the site on Cloudflare. In the sandbox the browser reads about half as fast as the app.
+
+## The desktop app is built on GitHub only when started by hand (2026-12-26)
+
+The owner: "Seem that I used up the Githubs actions credit. The new workflow triggered too often?" It had: the app's build ran for every push to its pull request, a macOS minute counts ten times against a private repository's free minutes and a Windows minute twice, and four macOS builds were run while a crash was searched. Offered that the Windows build become manual like the macOS one, with the normal tests left as they are, he said: "Yeah do it."
+
+- **`.github/workflows/desktop.yml` has no pull-request trigger any more.** Both builds start from Actions, "Desktop app", "Run workflow", on the branch picked there.
+- **`ci.yml` is unchanged**: `npm test` on Linux and Windows for every pull request, which includes `test/desktop.test.js`.
+- **What this gives up**: a change that breaks the built app (not its tests) is seen only when someone starts the build, or builds it on a Mac or Windows machine with `npm run dist` and `node check.mjs` in `desktop/`.
