@@ -70,6 +70,20 @@ jobs:
       - name: Try the built app
         run: node check.mjs --out dist/check.json
 
+      # What the app itself says when the check could not start it.
+      - name: Why it did not start (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          APP="$(ls -d dist/mac-arm64/*.app)"; BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
+          codesign --verify --deep --verbose=2 "$APP" 2>&1 | tail -5 || true
+          ELECTRON_RUN_AS_NODE=1 "$BIN" -e "console.log('as node', process.version)" || echo "as node: ended with $?"
+          (ELECTRON_ENABLE_LOGGING=1 "$BIN" --user-data-dir="$RUNNER_TEMP/try" > "$RUNNER_TEMP/try.log" 2>&1 & echo $! > "$RUNNER_TEMP/try.pid")
+          sleep 20; kill "$(cat "$RUNNER_TEMP/try.pid")" 2>/dev/null || echo "the app had ended by itself"
+          tail -40 "$RUNNER_TEMP/try.log" || true
+          cat "$RUNNER_TEMP/try/logs/tracker.log" 2>/dev/null | tail -20 || true
+          for f in ~/Library/Logs/DiagnosticReports/*; do [ -f "$f" ] && { echo "== $f"; head -c 6000 "$f"; }; done || true
+
       # The free plan keeps little: a full store must not turn a passing build red.
       - name: Keep the installer
         if: always()
