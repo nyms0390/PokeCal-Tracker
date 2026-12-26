@@ -1,6 +1,6 @@
 # Desktop app
 
-Status (2026-12-26): **the Windows build passes its check on GitHub and the Linux build here; the macOS build does not start.** It ends with a breakpoint trap a tenth of a second after launch on GitHub's macOS machine, before the window, with a valid ad hoc signature and while the same program runs as Node. Not the cause: the missing signature of a pull-request build, Electron's language files. The cause is not found: the repository's free build minutes ran out before the crash report's stack could be printed (the workflow's "Why it did not start" step does that on the next macOS run). Nobody has opened a build by hand yet. Nothing is published, signed with a certificate or decided about price.
+Status (2026-12-26): **the macOS build starts and passes its check on the owner's Mac (macOS 27.2, Apple Silicon), also from the `.dmg`; the Windows build passes on GitHub and the Linux build where it is developed.** The macOS build used to end with SIGTRAP a tenth of a second after launch: the é of "PokéCal" was one character in `CFBundleName` and two in the helper programs' file names, and Electron compares the two byte for byte before it starts a helper. `desktop/builder.config.mjs` now writes the name as the files have it. The fixed macOS build has not run on GitHub's machine. Nobody has used a build by hand yet. Nothing is published, signed with a certificate or decided about price.
 
 ## What it is
 
@@ -56,7 +56,7 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 
 ## Not tried
 
-- The Windows app opened by a person; the installers themselves (the check starts the unpacked app). Anything in the macOS app past its start.
+- The Windows app opened by a person; the Windows installer itself (the check starts the unpacked app).
 - A YouTube download from the built app (the check sees yt-dlp start and find ffmpeg and its JavaScript runtime).
 - A capture device, and sharing a window on macOS and Windows. On Linux under a virtual screen the list comes up every time and closing it is taken as a closed picker; a pick gave the page its picture in 4 of 6 tries, the others failing inside the virtual screen's capture.
 - The question before closing a window that feeds a live capture.

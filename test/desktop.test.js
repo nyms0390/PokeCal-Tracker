@@ -12,6 +12,7 @@ import { serverEnv, ytDlpCommand } from '../desktop/paths.mjs';
 import { TARGETS } from '../desktop/binaries.mjs';
 import { appPackage, DESKTOP, inApp } from '../desktop/stage.mjs';
 import { ENGLISH, say } from '../desktop/texts.mjs';
+import builder from '../desktop/builder.config.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SERVE = join(root, 'desktop', 'serve.mjs');
@@ -148,6 +149,10 @@ test('the app\'s package names the tracker\'s own packages, and starts at the de
   assert.equal(app.name, pkg.name); // the lock file is the tracker's
   assert.equal(app.main, 'desktop/main.mjs');
   assert.equal(app.type, 'module');
+});
+
+test('the Mac app\'s name is spelled as its helper programs\' files are, or Electron does not start them', () => {
+  assert.equal(builder.mac.extendInfo.CFBundleName, builder.productName.normalize('NFD'));
 });
 
 test('every carried program is pinned to one build by its checksum, under the name the app looks for', () => {

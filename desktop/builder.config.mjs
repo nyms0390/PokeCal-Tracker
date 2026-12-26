@@ -19,6 +19,10 @@ export default {
     identity: '-',
     hardenedRuntime: false,
     extendInfo: {
+      // Electron starts a helper program only when its path on disk is, byte for byte, the one it builds from this name.
+      // electron-builder writes the helpers' file names with the é as two characters (NFD, which codesign asks for) and
+      // this name with one: the app then ended with SIGTRAP as it started its first helper.
+      CFBundleName: 'PokéCal Tracker'.normalize('NFD'),
       NSCameraUsageDescription: 'PokéCal Tracker reads the game from a capture device you pick (OBS Virtual Camera, a capture card).',
     },
   },
