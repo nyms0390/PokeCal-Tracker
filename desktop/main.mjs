@@ -27,7 +27,7 @@ const CLOSED_PICKER = `(() => { const md = navigator.mediaDevices; if (!md?.getD
 app.setName(NAME);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
-let win = null, server = null, origin = null, quitting = false, logPath = null;
+let win = null, server = null, origin = null, quitting = false, stopped = false, logPath = null;
 
 // The language the page is in, asked when a page has loaded and when a window is picked; app.getLocale() before that.
 let pageLang = null;
@@ -125,11 +125,15 @@ function openWindow() {
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());
+// Quitting (the menu, Cmd-Q, the Dock) goes through the window first, so a page that feeds a live capture is asked
+// about as it is when the window is closed; with the window gone the server ends its work, then the app ends.
 app.on('before-quit', (e) => {
+  if (stopped) return;
+  e.preventDefault();
+  if (win) { win.close(); return; }
   if (quitting) return;
   quitting = true;
-  e.preventDefault();
-  stopServer().finally(() => app.exit(0));
+  stopServer().finally(() => { stopped = true; app.exit(0); });
 });
 
 // Not awaited at the top of the file: Electron holds "ready" back until this file has run to its end.
@@ -141,10 +145,13 @@ app.whenReady().then(async () => {
     app.exit(1);
     return;
   }
-  // Only the tracker's own pages may record the screen; nothing else is granted to anything.
-  const granted = (permission, url) => ours(url) && ['display-capture', 'media'].includes(permission);
+  // Nothing is granted to anything but the tracker's own pages.
+  // What the tracker's own pages use: recording the screen (a shared window) and copying a team to the clipboard.
+  const granted = (permission, url) => ours(url) && ['display-capture', 'media', 'clipboard-sanitized-write'].includes(permission);
   session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => granted(permission, requestingOrigin));
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => callback(granted(permission, details.requestingUrl ?? wc.getURL())));
   session.defaultSession.setDisplayMediaRequestHandler(pickSource, { useSystemPicker: true });
+  // Electron's own menu has links to its site. macOS needs a menu for copy, paste and quit to have their keys.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
   openWindow();
 });

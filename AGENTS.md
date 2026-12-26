@@ -58,7 +58,7 @@ PokéCal comes in as a git dependency pinned to one commit. The engine is import
 - Don't copy, decompile or imitate the proprietary "Pokemon Champions Battle Logger" app. Its license forbids it. Don't look at its code, assets or UI for ideas.
 - Every text on a page is in English and Traditional Chinese: write the English through `t()` (or `data-t` in the HTML) and add its Chinese to `ui/locales/zh-tw.mjs`; a sentence the server writes goes under `TOLD` there. `test/language.test.js` names what is missing.
 - Record the owner's decisions in `docs/DECISIONS.md`, newest last, with the date.
-- The desktop app carries the tracker's files by folder and by name (`desktop/stage.mjs`). A script the app runs that moves to a new folder has to be added there; `test/desktop.test.js` says which.
+- The desktop app carries the tracker's files by folder and by name (`desktop/stage.mjs`). A file the app runs that moves to a new folder has to be added there; `test/desktop.test.js` follows the imports and the readers started by name from the top of the repository, and says which is left out. A script started by path from somewhere else is not found by it.
 - CI (`.github/workflows/ci.yml`) runs `npm test` on Linux and Windows for every PR; keep it passing. Pin every `uses:` to a full commit SHA with a trailing `# vX.Y.Z` comment, never a tag or branch.
 - `.github/workflows/muse-review-mail.yml` mails Muse from the owner's Gmail when a PR is merged, which starts Muse's review; opening, pushing to or closing a PR without merging sends nothing. It needs the repository secret `GMAIL_APP_PASSWORD`.
 

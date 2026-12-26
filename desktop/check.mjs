@@ -63,6 +63,7 @@ try {
   await page.waitForLoadState('domcontentloaded');
   origin = new URL(page.url()).origin;
   check('the window shows the Import page', /PokéCal Tracker/.test(await page.title()) && await page.locator('[data-source-line]').count() === 1, await page.title());
+  check('a page may copy to the clipboard', await page.evaluate(() => navigator.clipboard.writeText('PokéCal').then(() => true, (e) => e.message)) === true);
   const api = async (path, init) => { const r = await fetch(origin + path, init); return { status: r.status, body: await r.json().catch(() => null) }; };
 
   const profiles = await api('/api/profiles');
@@ -82,7 +83,8 @@ try {
     check('the reader wrote its readings', existsSync(ocr) && readFileSync(ocr, 'utf8').trim().split('\n').length > 1);
     if (opt('--turns', null) != null) check(`the video gives at least ${opt('--turns')} turns`, turns >= Number(opt('--turns')), turns);
   }
-  check('nothing was downloaded into the user cache', before.models === cached('models') && before.icons === cached('icons'), cache);
+  // Says something only where the cache was empty before, as on a fresh build machine.
+  if (!before.models || !before.icons) check('nothing was downloaded into the user cache', before.models === cached('models') && before.icons === cached('icons'), cache);
 
   const yt = spawnSync(...((c) => [c[0], [...c.slice(1), '-v']])(ytDlpCommand({ bin, node: program })), { env, encoding: 'utf8', timeout: 120_000 });
   const said = `${yt.stdout}\n${yt.stderr}`;

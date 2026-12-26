@@ -1,6 +1,6 @@
 # Desktop app
 
-Status: **builds and passes its own check on Linux (2026-12-26)**; the macOS and Windows builds are made and tried by `.github/workflows/desktop.yml`, and nobody has opened one by hand yet. Nothing is published, signed with a certificate or decided about price.
+Status: **builds and passes its own check on Linux and, on GitHub, on Windows and macOS (2026-12-26)**; nobody has opened a macOS or Windows build by hand yet. Nothing is published, signed with a certificate or decided about price.
 
 ## What it is
 
@@ -32,7 +32,7 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 
 ## Size (Linux build, 2026-12-26)
 
-563 MB unpacked: Electron 250 MB, ffmpeg + ffprobe + yt-dlp 192 MB, ONNX Runtime 47 MB, the model 21 MB, PokéCal's catalogs 20 MB, the icons 16 MB. The installers' sizes are printed by the workflow's "What was built" step.
+563 MB unpacked: Electron 250 MB, ffmpeg + ffprobe + yt-dlp 192 MB, ONNX Runtime 47 MB, the model 21 MB, PokéCal's catalogs 20 MB, the icons 16 MB. The installers (2026-12-26): macOS `.dmg` 257 MB, Windows installer 237 MB.
 
 ## What is carried, and its terms
 
@@ -47,6 +47,12 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 - Signing. Unsigned, macOS says the app "cannot be opened" until it is allowed in System Settings (or `xattr -cr`), and Windows SmartScreen warns. An Apple Developer account and a Windows certificate cost money every year.
 - How the app is made public while the repository is private.
 - An app icon; the build has Electron's.
+
+## Known, not fixed
+
+- **Windows: a console window may come up for each ffmpeg, ffprobe and yt-dlp run.** The app has no terminal, and the tracker starts those programs without asking Windows to hide their window. Not seen (the check cannot see windows); the fix is `windowsHide: true` where the tracker starts them, which changes files this branch leaves alone.
+- A failed read can say "The terminal running the app shows its last output"; in the app that is `logs/tracker.log`.
+- A server that has not ended 65 s after it was asked is ended alone; on Windows a reader it started could stay.
 
 ## Not tried
 

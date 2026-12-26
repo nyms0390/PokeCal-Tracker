@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PORT, serverEnv, ytDlpCommand } from '../desktop/paths.mjs';
+import { serverEnv, ytDlpCommand } from '../desktop/paths.mjs';
 import { TARGETS } from '../desktop/binaries.mjs';
 import { appPackage, DESKTOP, inApp } from '../desktop/stage.mjs';
 import { ENGLISH, say } from '../desktop/texts.mjs';
@@ -172,5 +172,4 @@ test('what the app says outside the pages is in English and Traditional Chinese'
   assert.equal(say('en', 'Whole screen {n}', { n: 2 }), 'Whole screen 2');
   assert.equal(say('zh-TW', 'Whole screen {n}', { n: 2 }), '整個螢幕 2');
   assert.equal(say(undefined, 'Cancel'), 'Cancel');
-  assert.equal(typeof PORT, 'number');
 });

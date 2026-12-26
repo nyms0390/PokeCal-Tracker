@@ -53,7 +53,11 @@ jobs:
       - name: Install the build tools
         run: npm ci
 
+      # electron-builder leaves a pull request's build unsigned unless told. The Mac app is signed "ad hoc" (no
+      # certificate, no secret), without which Apple Silicon ends it at once.
       - name: Build the app
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
         run: |
           test "$(node -p 'process.platform + "-" + process.arch')" = "${{ matrix.target }}"
           npm run dist
