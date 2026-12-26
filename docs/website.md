@@ -34,9 +34,11 @@ Battles are kept in the browser (IndexedDB), on that device. Nothing is uploaded
 - **Speed.** WebAssembly reads a line about three times slower than the app (40 ms against 14 ms in the sandbox). So the game finder, which the app asks every 5 s during a capture, is answered once a minute here once the capture's screen was read (`web/looks.mjs`), and works on one thread. A window that is moved or resized during a capture is followed that much later.
 - **Nothing to look at when something goes wrong**: there is no terminal. The last 300 lines the reader and the parser wrote, with how many threads the browser gave the reading and how long a line takes, are at `/api/web/said`; in the browser's console: `await (await fetch('/api/web/said')).json()`.
 
-## Publishing (Cloudflare Pages, the repository stays private)
+## Publishing (Cloudflare, the repository stays private)
 
-In Cloudflare: Workers & Pages, Create, Pages, Connect to Git, pick this repository. Build command `npm run build:site`, output directory `site`. Node comes from `.node-version`. Each push to the chosen branch publishes; the largest files (model 21 MB, ONNX runtime 15 MB) are under the 25 MiB a file Pages allows.
+The repository is connected in Cloudflare as a Worker named `pokecal-tracker` (Workers & Pages, the Worker's Settings, Build). `wrangler.jsonc` says the Worker is the files of `site/` and no script. It also names the build (`npm run build:site`), which `npx wrangler deploy`, Cloudflare's default deploy command, runs first: nothing has to be set in the Worker's build settings. Node comes from `.node-version`. A push to the production branch publishes; other branches are built as previews. `site/_headers` is applied to the files. The largest files (model 21 MB, ONNX runtime 15 MB) are under the 25 MiB a file Cloudflare allows.
+
+Connected as a Pages project instead, the same build command with output directory `site` does it, and `wrangler.jsonc` is not used.
 
 ## Checked, and not
 
