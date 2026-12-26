@@ -1,0 +1,81 @@
+name: Desktop app
+
+# Builds the desktop app (desktop/) for macOS (Apple Silicon) and Windows, starts the built app and tries it
+# (desktop/check.mjs), and keeps the installers for three days. Runs for a pull request that touches the app or the
+# packages it carries, and by hand. No secrets: nothing is signed with a certificate.
+# A macOS minute counts ten times on a private repository's free minutes, so this does not run for every pull request.
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and try (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: windows-latest, target: win32-x64 }
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - name: Keep line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install the build tools
+        run: npm ci
+
+      - name: Build the app
+        run: |
+          test "$(node -p 'process.platform + "-" + process.arch')" = "${{ matrix.target }}"
+          npm run dist
+
+      - name: What was built
+        run: |
+          ls -l dist
+          du -sh dist/* build/resources/* build/app
+
+      - name: Try the built app
+        run: node check.mjs --out dist/check.json
+
+      # The free plan keeps little: a full store must not turn a passing build red.
+      - name: Keep the installer
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pokecal-tracker-${{ matrix.target }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+            desktop/dist/check.json
+          retention-days: 3
+          if-no-files-found: warn

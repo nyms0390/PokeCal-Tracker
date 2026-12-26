@@ -11,3 +11,7 @@ node_modules/
 # Downloaded OCR models
 models/
 *.onnx
+
+# The desktop app's build (desktop/stage.mjs, electron-builder)
+desktop/build/
+desktop/dist/

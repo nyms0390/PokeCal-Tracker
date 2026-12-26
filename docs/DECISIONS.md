@@ -439,3 +439,14 @@ The owner, after sharing a window that played a player-view video: "I checked wi
 - **A picture with the menu's or a sheet's colours that is neither** is searched in vain (about 0.1 s at 720p), so the reader waits three samples before it looks again.
 - **Pre-merge review** (fresh reviewer): six findings. Fixed: the box following a displaced menu; a garbled ability backing a picture it was snapped to (the ability on a nickname card is now read with no help from the picture) and a misread species name taken for a nickname; tests that did not need the place being remembered; the search repeated on every sample. Left: a sheet 4 to 6 px off sideways stays where the box says when it fits nearly as well there; on the eight stills that reads every line (one differs on one still, with or without this change).
 - **Not run**: a live share on his Mac with this change (the kept pictures were read again as files, and the first as a capture), a live broadcast, and the scores against the truth files (`floette-g2`, `floette-g3`, the iPad recording: the videos are only on his Mac). Not found out: why this video's menu stands lower than on the two captures the places were measured on.
+
+## A website and a desktop app, built side by side (2026-12-26)
+
+The owner, on putting the tracker online: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price." "And also security. That might be complicated." Then: "Maybe both? free version for web and app version for youtube & obs?" and "Why not build both in different thread?"
+
+- **Two ways to hand the tracker out**: a free website that needs no server, and an app for what a page cannot do (YouTube links, OBS and capture cards, any video file). This entry is the app; the website is built in its own branch.
+- **The app is today's tracker in a window**, with ffmpeg, ffprobe, yt-dlp, the OCR model and the Pokémon icons inside, for macOS on Apple Silicon and Windows on x64. The pages, the server, the readers, the parser and the review are not changed and not copied: `desktop/` wraps them, and both the website and the app work from the same files. [docs/desktop.md](desktop.md) has the layout.
+- **Not decided by him**, and nothing built depends on it: whether the app is free too, paying for signing certificates, how the app is made public while the repository is private, an app icon.
+- **To settle before anyone else gets the app** (docs/desktop.md): the carried macOS ffmpeg build calls itself not redistributable, and the app would hand out the game's own Pokémon icons.
+- **Built without a sketch first**: the app has no new page. Where a browser shows its own window picker and its own "leave this page?" question, the app shows a plain system menu of window names and a system question box. A picker with pictures of the windows would be a design of its own.
+
