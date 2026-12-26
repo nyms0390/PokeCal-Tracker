@@ -466,3 +466,11 @@ The owner, asked how the tracker gets to other people: "The site is supposed to 
 ## The website is published as a Cloudflare Worker's static files (2026-12-26)
 
 The owner connected the repository in Cloudflare; it was set up as a Worker (`pokecal-tracker`, Workers Builds), not as a Pages project, and its first build failed: a Worker is deployed with `wrangler deploy`, which had nothing to go by. `wrangler.jsonc` now says the Worker is the files of `site/` and no script. The decision stands as he made it (Cloudflare, the repository stays private); only the kind of project differs, and the limits that mattered (25 MiB a file, a `_headers` file) are the same. The file also names the build command, so nothing has to be set in Cloudflare. Checked with `wrangler deploy --dry-run` (171 files read); the build log in Cloudflare was not readable from the session, so that this was the failure's cause is a deduction.
+
+## The desktop app is built on GitHub only when started by hand (2026-12-26)
+
+The owner: "Seem that I used up the Githubs actions credit. The new workflow triggered too often?" It had: the app's build ran for every push to its pull request, a macOS minute counts ten times against a private repository's free minutes and a Windows minute twice, and four macOS builds were run while a crash was searched. Offered that the Windows build become manual like the macOS one, with the normal tests left as they are, he said: "Yeah do it."
+
+- **`.github/workflows/desktop.yml` has no pull-request trigger any more.** Both builds start from Actions, "Desktop app", "Run workflow", on the branch picked there.
+- **`ci.yml` is unchanged**: `npm test` on Linux and Windows for every pull request, which includes `test/desktop.test.js`.
+- **What this gives up**: a change that breaks the built app (not its tests) is seen only when someone starts the build, or builds it on a Mac or Windows machine with `npm run dist` and `node check.mjs` in `desktop/`.

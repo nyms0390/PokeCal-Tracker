@@ -27,7 +27,7 @@ Two pages, on this machine only: **Import** takes a video, a live capture (share
 
 ## Desktop app
 
-`desktop/` wraps the same two pages into an app for macOS (Apple Silicon) and Windows that needs no Node, ffmpeg or yt-dlp installed: they, the OCR model and the Pokémon icons are inside. `cd desktop && npm ci && npm run dist` builds it for the system it runs on, `node check.mjs` starts the built app and tries it, and `.github/workflows/desktop.yml` does both on macOS and Windows. Nothing is published or signed yet. [docs/desktop.md](docs/desktop.md) has the layout, the sizes and what is still open.
+`desktop/` wraps the same two pages into an app for macOS (Apple Silicon) and Windows that needs no Node, ffmpeg or yt-dlp installed: they, the OCR model and the Pokémon icons are inside. `cd desktop && npm ci && npm run dist` builds it for the system it runs on, `node check.mjs` starts the built app and tries it, and `.github/workflows/desktop.yml` does both on macOS and Windows when it is started by hand (it uses many build minutes, so it does not run for pull requests). Nothing is published or signed yet. [docs/desktop.md](docs/desktop.md) has the layout, the sizes and what is still open.
 
 ## Website (no server)
 

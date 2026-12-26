@@ -1,30 +1,23 @@
 name: Desktop app
 
 # Builds the desktop app (desktop/) for macOS (Apple Silicon) and Windows, starts the built app and tries it
-# (desktop/check.mjs), and keeps the installers for three days. Runs for a pull request that touches the app or the
-# packages it carries, and by hand. No secrets: nothing is signed with a certificate.
-# A macOS minute counts ten times on a private repository's free minutes (four macOS builds used up what was left of
-# December 2026's), so the macOS build runs only when started by hand; a pull request builds Windows.
+# (desktop/check.mjs), and keeps the installers for three days. No secrets: nothing is signed with a certificate.
+# Runs only when started by hand (Actions, "Desktop app", "Run workflow"), on the branch picked there: a macOS minute
+# counts ten times and a Windows minute twice on a private repository's free minutes, and December 2026's were used
+# up by builds that ran for every push to a pull request.
 on:
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  group: desktop-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build and try (${{ matrix.target }})
-    if: matrix.os != 'macos-latest' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -55,7 +48,7 @@ jobs:
       - name: Install the build tools
         run: npm ci
 
-      # electron-builder leaves a pull request's build unsigned unless told. The Mac app is signed "ad hoc" (no
+      # electron-builder leaves a build it takes for a pull request's unsigned unless told. The Mac app is signed "ad hoc" (no
       # certificate, no secret), without which Apple Silicon ends it at once.
       - name: Build the app
         env:
