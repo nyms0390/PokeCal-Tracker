@@ -6,7 +6,7 @@
 // line does (parse.mjs for a saved OCR file, run-track.mjs for a video, live.mjs for a live capture).
 // No dependencies beyond Node's built-in modules.
 import { createServer as httpServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
@@ -30,6 +30,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
 const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]']; // this machine's own names
+const MIN_PASSWORD = 12; // characters: nothing slows guessing down, so a short one is refused
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -115,7 +117,22 @@ const body = async (req) => (await bytes(req, MAX_BODY)).toString('utf8');
 // captures: where live captures come from, as { list, args } (ui/captures.mjs).
 // ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
 // locator: what finds the game in a shared picture, as { locate, close } (ui/locator.mjs).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures, locator = createLocator() } = {}) {
+// publicHosts, password: the app on a server. It then also answers under those host names, asks every request for the
+// password (HTTP Basic, any user name), and leaves off what would act on the server's own disk and devices: reading a
+// video by its path, and capturing a device or the screen. Without them it answers this machine only.
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures, locator = createLocator(), publicHosts = [], password = null } = {}) {
+  const hosted = publicHosts.length > 0 || password != null;
+  const names = new Set([...LOCAL_HOSTS, ...publicHosts.map((h) => h.toLowerCase())]);
+  // Compared as hashes, so the time it takes says nothing of the password, its length included.
+  const digest = (text) => createHash('sha256').update(text).digest();
+  const wanted = password == null ? null : digest(password);
+  function allowed(req) {
+    if (!wanted) return true;
+    const given = /^Basic ([A-Za-z0-9+/]+=*)$/.exec(req.headers.authorization ?? '');
+    if (!given) return false;
+    const pair = Buffer.from(given[1], 'base64').toString('utf8'), at = pair.indexOf(':');
+    return at >= 0 && timingSafeEqual(digest(pair.slice(at + 1)), wanted);
+  }
   const sessions = createSessions(sessionsDir);
   const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs });
 
@@ -183,6 +200,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   }
 
   function importVideo(path, profileName) {
+    if (hosted) throw new HttpError(403, 'This tracker runs on a server, so it cannot read a file by its path. Drop the video on the page instead.');
     const profile = askedProfile(profileName);
     const file = resolve(String(path ?? '').replace(/^~(?=$|[\\/])/, homedir()));
     if (!path || !existsSync(file) || !statSync(file).isFile()) throw new HttpError(400, `No file at ${file}.`);
@@ -220,6 +238,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   }
 
   async function captureList() {
+    if (hosted) return []; // the server's own cameras and screen are nobody's game
     try { return captureChoices(await captures.list()); } catch (e) {
       throw new HttpError(400, e.code === 'ENOENT' ? 'ffmpeg is not installed, or not on the PATH. The README says how to install it.' : `The capture devices could not be listed: ${e.message}`);
     }
@@ -478,16 +497,30 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     throw new HttpError(404, 'Not found.');
   }
 
+  // Whether `key` is the key of the running capture `raw` names.
+  function keyOpens(raw, key) {
+    let feed; try { feed = jobs.feed(decodeId(raw)); } catch { return false; }
+    return typeof key === 'string' && typeof feed?.key === 'string' && key.length === feed.key.length && timingSafeEqual(Buffer.from(key), Buffer.from(feed.key));
+  }
+
   const server = httpServer(async (req, res) => {
     const send = (status, type, data) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(data); };
     try {
       // Local use only: refuse requests that reach this port under another host name (DNS rebinding) and
       // writes that another site's page tries to make.
-      const host = String(req.headers.host ?? '').replace(/:\d+$/, '');
-      if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) throw new HttpError(403, 'This app only answers on this machine.');
+      const host = String(req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
+      if (!names.has(host)) throw new HttpError(403, 'This app only answers on this machine.');
+      const url = new URL(req.url, 'http://127.0.0.1');
+      // The reader has no password: it opens a shared window's pictures from this machine with their key (takes the
+      // place of the password for that stream alone; a wrong key is asked for the password like anything else).
+      const stream = req.method === 'GET' && url.pathname.match(/^\/api\/logs\/([^/]+)\/frames$/);
+      if (!allowed(req) && !(stream && LOCAL_HOSTS.includes(host) && keyOpens(stream[1], url.searchParams.get('key')))) {
+        res.setHeader('www-authenticate', 'Basic realm="PokeCal Tracker", charset="UTF-8"');
+        throw new HttpError(401, 'The password is needed.');
+      }
       const origin = req.headers.origin;
       if (req.method !== 'GET' && origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new HttpError(403, 'Cross-site request refused.');
-      const out = await route(req, new URL(req.url, 'http://127.0.0.1'));
+      const out = await route(req, url);
       if (out.feed) out.feed.attach(res);
       else if (out.file) send(200, MIME[extname(out.file)] ?? 'application/octet-stream', readFileSync(out.file));
       else send(out.status ?? 200, 'application/json; charset=utf-8', JSON.stringify(out.json));
@@ -508,13 +541,29 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const sessionsDir = resolve(opt('--sessions', join(root, 'sessions')));
   const maxGb = Number(opt('--max-upload-gb', MAX_UPLOAD / 1024 ** 3));
   if (!(maxGb > 0)) { console.error('--max-upload-gb needs a number above 0.'); process.exit(1); }
-  const server = createApp({ sessionsDir, maxUploadBytes: maxGb * 1024 ** 3 });
-  server.listen(Number(opt('--port', 4173)), '127.0.0.1', () => {
-    const url = `http://127.0.0.1:${server.address().port}/`;
+  // On a server: --host (or HOST) is the address to listen on, --public-host (or POKECAL_HOSTS) the names it is
+  // reached under, comma-separated, and POKECAL_PASSWORD the password (environment only: a command line can be read
+  // by other users of the machine). HOST and PORT count only with a public name.
+  const publicHosts = String(opt('--public-host', process.env.POKECAL_HOSTS ?? '')).split(',').map((h) => h.trim()).filter(Boolean);
+  // HOST and PORT are a hosting platform's; on a person's own machine a shell may set them to something else.
+  const fromHost = (name) => (publicHosts.length ? process.env[name] : '') || null;
+  const listenOn = opt('--host', fromHost('HOST') ?? '127.0.0.1');
+  const password = process.env.POKECAL_PASSWORD || null;
+  const refuse = (why) => { console.error(why); process.exit(1); };
+  // The reader opens a shared window's pictures at 127.0.0.1, so the app has to listen there too.
+  if (!['127.0.0.1', '0.0.0.0'].includes(listenOn)) refuse('--host takes 127.0.0.1 (this machine only) or 0.0.0.0 (every address of this machine).');
+  if (password != null && password.length < MIN_PASSWORD) refuse(`POKECAL_PASSWORD needs at least ${MIN_PASSWORD} characters.`);
+  if (listenOn !== '127.0.0.1' || publicHosts.length) {
+    if (password == null) refuse(`To answer other machines the app needs a password: set POKECAL_PASSWORD (at least ${MIN_PASSWORD} characters).`);
+    if (!publicHosts.length) refuse('To answer other machines the app needs the name it is reached under: --public-host tracker.example (or POKECAL_HOSTS).');
+  }
+  const server = createApp({ sessionsDir, maxUploadBytes: maxGb * 1024 ** 3, publicHosts, password });
+  server.listen(Number(opt('--port', fromHost('PORT') ?? 4173)), listenOn, () => {
+    const url = publicHosts.length ? `https://${publicHosts[0]}/` : `http://127.0.0.1:${server.address().port}/`;
     // Reading jobs run in their own process group, so Ctrl-C has to stop them by hand.
     for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { server.stopJobs().then(() => process.exit(0)); });
-    console.log(`PokéCal Tracker: ${url}\nTurn logs are kept in ${sessionsDir}\nCtrl-C stops it.`);
-    if (!args.includes('--no-open')) {
+    console.log(`PokéCal Tracker: ${url}${publicHosts.length ? ` (listening on ${listenOn}, port ${server.address().port}; a password is asked for)` : ''}\nTurn logs are kept in ${sessionsDir}\nCtrl-C stops it.`);
+    if (!args.includes('--no-open') && !publicHosts.length) {
       const [cmd, a] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
       spawn(cmd, a, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
     }

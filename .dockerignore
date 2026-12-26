@@ -1,0 +1,11 @@
+.git
+node_modules
+sessions
+out*
+frames
+*.mov
+*.mp4
+*.ts
+*.webm
+models
+*.onnx

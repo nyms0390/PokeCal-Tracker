@@ -25,6 +25,20 @@ npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 
 Two pages, on this machine only: **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
 
+### On a server
+
+`npm start` answers this machine only. To reach the app from another device it runs behind a password, under a name it is told:
+
+```sh
+HOST=0.0.0.0 PORT=8080 POKECAL_HOSTS=tracker.example POKECAL_PASSWORD='at least 12 characters' node ui/server.mjs --no-open --sessions /data/sessions
+```
+
+- `--host` is `127.0.0.1` or `0.0.0.0` (`HOST` and `PORT` are read too, but only once a public name is given); `--public-host` (or `POKECAL_HOSTS`, comma-separated) names the addresses it is reached under; `POKECAL_PASSWORD` is the password, from the environment only. It does not start on `0.0.0.0` without a name and a password of 12 characters or more.
+- Every request needs the password (the browser asks once; any user name). Nothing slows guessing down, so use a long one. The app speaks plain HTTP: the host's proxy has to add HTTPS, which the password and sharing a window both need.
+- Left off there, because they would act on the server's own disk and devices: reading a video by its path (drop the file instead) and capturing a device or the screen (share a window from the browser instead).
+- There is one list of battles and one live capture at a time, for whoever has the password. It is not built for several people.
+- `Dockerfile` builds the app with ffmpeg, yt-dlp, the OCR model and the icons inside; battles go to the `/data` volume. Not built or run on a host yet: the build was written and its steps run by hand on Linux, without Docker. YouTube links from a server's address are untried.
+
 ## Portable reader (Windows, Linux, macOS)
 
 Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.

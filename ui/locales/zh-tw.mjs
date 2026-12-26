@@ -158,6 +158,7 @@ export const TOLD = {
   'This is neither a turn log nor an OCR file: its lines have no "type" and no "regions".': '這不是回合紀錄，也不是 OCR 檔：內容沒有「type」也沒有「regions」。',
   'This file has no "match" or "turn" lines, so there is nothing to replay.': '這個檔案沒有「match」或「turn」的內容，沒有可重播的對戰。',
   'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
+  'This tracker runs on a server, so it cannot read a file by its path. Drop the video on the page instead.': '這個對戰紀錄在伺服器上執行，無法依路徑讀取檔案。請改把影片拖放到頁面上。', 'The password is needed.': '需要密碼。',
   'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
   'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
   'A name is text of at most {n:number} characters.': '名稱必須是文字，最多 {n} 個字元。',
