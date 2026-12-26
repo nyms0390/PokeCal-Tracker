@@ -337,3 +337,54 @@ test('a video in a page is the guess also when the picture itself has a game\'s 
   assert.equal(read.found?.profile, 'player-zh');
   assert.ok(off(read.found.box, under) < 0.005, `${read.found.box}`);
 });
+
+// ---------- the game inside a video ----------
+// 2026-12-26: a streamer's video shows the game smaller, with a layout around it. The lines give the video's own
+// rectangle, and the game's inside it, which by its lines could as well be a panel: reading tells.
+// A page with a video at `video`, a layout's colour in it and the game at `box`.
+function streamerPage(box, P = null) {
+  const f = picture(1600, 1000, 245), video = [40, 60, 1440, 810];
+  paint(f, video, [30, 40, 90]);
+  game(f, box, P);
+  return { f, video };
+}
+test('a game shown smaller inside a video is found by reading; unread, the guess stays the video', async () => {
+  for (const name of ['player-zh', 'broadcast-en']) {
+    for (const box of [[40, 60, 1152, 648], [300, 190, 1120, 630], [328, 222, 1152, 648]]) {
+      const { f, video } = streamerPage(box, profile(name));
+      const { found, guess } = await locate({ rec, profiles, frame: f, also: [video], first: 'ipad-zh' });
+      assert.equal(found?.profile, name, `${name} at ${box}`);
+      assert.ok(off(found.box, box) < 0.005, `${name}: ${found.box} for ${box}`);
+      assert.ok(off(guess.box, video) < 0.005, `the guess ${guess.box}`);
+    }
+  }
+  const { f, video } = streamerPage([300, 190, 1120, 630]);
+  const { found, guess } = await locate({ rec, profiles, frame: f });
+  assert.equal(found, null);
+  assert.ok(off(guess.box, video) < 0.005);
+});
+
+test('your own team menu inside a video tells the game\'s box there, and is the Switch\'s when lines end it above and below', async () => {
+  const box = [300, 190, 1120, 630], { f } = streamerPage(box), k = box[2] / 1280;
+  paint(f, box, [236, 232, 214]);
+  const menu = ([x, y, w, h], colour) => paint(f, [box[0] + x * k, box[1] + y * k, w * k, h * k], colour);
+  menu([403, 134, 247, 29], [184, 233, 15]); menu([650, 134, 225, 29], [150, 161, 225]);
+  for (const y of TEAM_SCREEN.rows) for (const x of TEAM_SCREEN.cols) menu([x, y, 497, 126], [131, 119, 188]);
+  // The iPad's box around the same menu is offered too: its screen would go on above and below the menu.
+  const P = profile('ipad-zh'), s = box[2] / P.teamScreen[2], tall = [box[0], Math.round(box[1] - P.teamScreen[1] * s), box[2], Math.round(P.refH * s)];
+  for (const also of [[], [tall]]) {
+    const { found } = await locate({ rec, profiles, frame: f, also, first: 'ipad-zh' });
+    assert.deepEqual([found?.profile, found?.menu], ['player-zh', true]);
+    assert.ok(off(found.box, box) < 0.005, `${found.box} for ${box}`);
+  }
+});
+
+test('a look gives the sides of the likeliest rectangles, for a box set by hand to be held to', async () => {
+  const box = [300, 190, 1120, 630], { f, video } = streamerPage(box);
+  const { lines } = await locate({ rec, profiles, frame: f });
+  const has = (list, v) => list.some((l) => Math.abs(l - v) < 0.003);
+  for (const [x, y, w, h] of [video, box]) {
+    assert.ok(has(lines.x, x / f.width) && has(lines.x, (x + w) / f.width), `upright lines ${lines.x}`);
+    assert.ok(has(lines.y, y / f.height) && has(lines.y, (y + h) / f.height), `level lines ${lines.y}`);
+  }
+});

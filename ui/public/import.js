@@ -237,7 +237,7 @@ async function chooseWindow() {
     box = null;
     fitted = setupScreen.ratio();
     corrected = share.chooseGameArea(setupScreen.value(), fitted);
-    box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); });
+    box = areaEditor($('[data-setup-picture]'), share.view(), share.gameArea(), (area) => { corrected = true; share.setGameArea(area); }, share.lines);
     translatePage();
     showFound();
     showSetup(true);
