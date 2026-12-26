@@ -55,6 +55,7 @@ export function createSessions(sessionsDir) {
     file,
     exists: (id) => existsSync(file(id, 'session.json')),
     hasLog: (id) => existsSync(file(id, 'turn-log.jsonl')),
+    logText: (id) => readFileSync(file(id, 'turn-log.jsonl'), 'utf8'),
     // Whether the turn log holds a turn yet.
     hasTurns: (id) => { try { return readFileSync(file(id, 'turn-log.jsonl'), 'utf8').includes('"type":"turn"'); } catch { return false; } },
     meta: (id) => JSON.parse(readFileSync(file(id, 'session.json'), 'utf8')),
