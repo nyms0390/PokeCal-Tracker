@@ -27,7 +27,7 @@ export const feeding = () => sendingTo;
 export const lostFor = () => (sendingTo && !stream ? Date.now() - lostAt : 0);
 export const source = () => (video ? { width: video.videoWidth, height: video.videoHeight, video } : null);
 export const gameArea = () => area;
-// The long straight lines the last look found in the shared picture, { x, y } in fractions of it: the box a person
+// The sides of the likeliest rectangles the last look found in the shared picture, { x, y } in fractions of it: the box a person
 // drags is held to them (areaEditor in game-area.js).
 export const lines = () => straight;
 // `aspect`: the area is a guess for a game of this shape, made again when the window changes size. Without it the

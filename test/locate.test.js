@@ -379,7 +379,7 @@ test('your own team menu inside a video tells the game\'s box there, and is the 
   }
 });
 
-test('a look gives the picture\'s long straight lines, for a box set by hand to be held to', async () => {
+test('a look gives the sides of the likeliest rectangles, for a box set by hand to be held to', async () => {
   const box = [300, 190, 1120, 630], { f, video } = streamerPage(box);
   const { lines } = await locate({ rec, profiles, frame: f });
   const has = (list, v) => list.some((l) => Math.abs(l - v) < 0.003);

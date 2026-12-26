@@ -21,6 +21,7 @@ const SMALLEST = 0.4; // of the picture's width: a game smaller than this is not
 const SHAPE = 0.01; // how close a picture's shape must be to a game's to be the game itself
 const PAGE = 0.6; // of the picture's width: a rectangle with a line on every side and this wide is a video in a page
 const CUT = 0.1; // a picture this near to a game's shape may be the game with a thin bar on one side
+const INNER = 3; // rectangles inside others that are read: on the made-up layouts the game was among the first three but on a busy background, and each costs a reading on every look that reads nothing
 const NEAR = 0.03; // a picture this close to a game's shape is tried, and guessed, as the game itself: the reader reads it so
 
 // The picture `width` wide, as brightness (the largest of red, green, blue).
@@ -41,9 +42,14 @@ function shrink(frame, width) {
 // -> [{ box, ratio, sides: [left, top, right, bottom], lines, edges }], sides as the part of each that changes, -1 for
 // the picture's own edge; `lines` and `edges` count them.
 export const candidates = (frame, ratios, { width = LOOK_WIDTH, inner = false } = {}) => rectangles(frame, ratios, straight(frame, width), inner);
-// The long straight lines of a picture, upright (`x`) and level (`y`), in fractions of its width and height: what a
-// person's own box is held to while they drag it (ui/public/game-area.js).
-const linesOf = ({ X, Y, W, H }) => ({ x: X.slice(1, -1).map((v) => +(v / W).toFixed(5)), y: Y.slice(1, -1).map((v) => +(v / H).toFixed(5)) });
+// The sides of the likeliest rectangles, upright (`x`) and level (`y`), in fractions of the picture's width and height:
+// what a person's own box is held to while they drag it (ui/public/game-area.js), and what a box kept from an earlier
+// share has to lie on. Every long line of the picture would be hundreds on a real one (a stage's stripes, a page's
+// rows); these are the few that some game-shaped rectangle ends on.
+function sidesOf(list, { width, height }) {
+  const some = (values) => [...new Set(values.map((v) => +v.toFixed(4)))].filter((v) => v > 0 && v < 1).sort((a, b) => a - b);
+  return { x: some(list.flatMap(({ box: [x, , w] }) => [x / width, (x + w) / width])), y: some(list.flatMap(({ box: [, y, , h] }) => [y / height, (y + h) / height])) };
+}
 function straight(frame, width) {
   const { L, W, H, kx, ky } = shrink(frame, width);
   const dv = (x, y) => Math.abs(L[y * W + x] - L[y * W + x - 1]) >= STEP, dh = (x, y) => Math.abs(L[y * W + x] - L[(y - 1) * W + x]) >= STEP;
@@ -208,12 +214,11 @@ async function battleReads(rec, P, frame, box) {
 // The game in `frame`: which box and which of `profiles` read. `also`: boxes to try besides the ones found (the box in
 // use, one set by hand), `first`: the name of the profile to prefer among equals.
 // -> { found: { box, profile, points, menu?, sheet? } | null, guess: { box, ratio } | null, lines: { x, y } }
-// `lines`: the picture's long straight lines, in fractions of its width and height.
+// `lines`: the sides of the likeliest rectangles, in fractions of the picture's width and height (sidesOf).
 // `found` is what could be read; `guess` is the likeliest rectangle by its lines alone, for when nothing can.
 export async function locate({ rec, profiles, frame, also = [], first = null, limit = 6 }) {
   const ratios = [...new Set(profiles.map((p) => p.aspect))];
   const grid = straight(frame, LOOK_WIDTH), lined = rectangles(frame, ratios, grid, true);
-  const lines = linesOf(grid);
   const found = byLikelihood(lined.filter((c) => !c.inner));
   const whole = wholePicture(frame, ratios), fits = ratios.flatMap((ratio) => largest(frame, ratio).map((box) => ({ box, ratio })));
   // A picture of a game's shape is the game until something reads elsewhere: its lines are then the game's own panels.
@@ -230,7 +235,8 @@ export async function locate({ rec, profiles, frame, also = [], first = null, li
   for (const c of [...(whole ? [whole] : []), ...found.slice(0, limit), ...fits]) if (!tries.some((t) => same(t, c))) tries.push(c);
   // Then the rectangles inside those: the game shown smaller inside a video, with a streamer's layout around it. Only
   // what reads there can tell it from a panel, so they are never the guess, and are read only when nothing read above.
-  const within = lined.filter((c) => c.inner && !tries.some((t) => same(t, c))).slice(0, limit);
+  const within = lined.filter((c) => c.inner && !tries.some((t) => same(t, c))).slice(0, INNER);
+  const lines = sidesOf([...found.slice(0, limit), ...within], frame);
   // The likeliest by its lines stays unless another reads clearly more, or more of the HP: a border just inside the game's edge reads
   // as well as the game, give or take a name.
   let best = null;
