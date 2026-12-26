@@ -79,7 +79,8 @@ const bounded = ({ stats }) => Object.values(stats).some(([low, high]) => low > 
 
 function card(v, shown, stepOf) {
   const counted = v.checks.filter((c) => !c.assumed);
-  const readings = counted.map((c) => {
+  // What rules an ability out is in the written review; a card shows spreads and items.
+  const readings = counted.filter((c) => c.kind !== 'ability').map((c) => {
     const known = c.fits.filter((f) => f.ok !== null);
     return { ...stepOf(c), turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), disputed: c.state === 'disputed', aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
   }).filter((r) => r.fits < r.total || r.disputed);
