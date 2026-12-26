@@ -7,6 +7,7 @@ export const TEXTS = {
   live: 'Reads a window, a tab or a screen you share while you play. You pick which next.',
   app: 'Video files, YouTube links and OBS need the desktop app.',
   kept: 'Battles are kept in this browser, on this device. Nothing is uploaded.',
+  beta: 'Beta. Works best in Chrome on a computer. Safari and Firefox are untested.',
 };
 // A path, a link and how a video is read: the desktop app's part.
 const NOT_HERE = ['[data-source-line]', '[data-read]', '[data-link-part]', '.reading', '[data-video-profile]'];
@@ -21,5 +22,6 @@ export function webImportPage(document) {
   hint.setAttribute('for', 'file-input');
   document.querySelector('[data-live-offer] .supporting').textContent = TEXTS.live;
   form.append(note(TEXTS.app));
-  document.querySelector('[data-sources]').after(note(TEXTS.kept));
+  // The beta note stands last (the owner's pick of a sketch, 2026-12-26; a link to report a problem comes later).
+  document.querySelector('[data-sources]').after(note(TEXTS.kept), note(TEXTS.beta));
 }

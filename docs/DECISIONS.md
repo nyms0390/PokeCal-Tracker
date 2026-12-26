@@ -475,6 +475,10 @@ The owner: "Seem that I used up the Githubs actions credit. The new workflow tri
 - **`ci.yml` is unchanged**: `npm test` on Linux and Windows for every pull request, which includes `test/desktop.test.js`.
 - **What this gives up**: a change that breaks the built app (not its tests) is seen only when someone starts the build, or builds it on a Mac or Windows machine with `npm run dist` and `node check.mjs` in `desktop/`.
 
+## The website says it is a beta, best in Chrome (2026-12-26)
+
+Before sharing the site with friends the owner agreed to a short "beta, best in Chrome" note ("That will be fine."), and of two sketches (`ui-design/sketch/v28-web-beta-*` in the project folder) picked **A: one quiet line on Import**, under the line that says where battles are kept. The website only. A link to report a problem is left out: asked where it should lead, he said "Hmm. Maybe later. I'll share with friends first."
+
 ## A game shown smaller inside a video is found by reading, and a box set by hand holds to lines (2026-12-26)
 
 The owner, on why the team menu stood off its place in his runs of the entry above: "That's because the live screen detection is not correct, so i have to adjust it manually, and that will drip." "The screen is sometimes complicated, it might be a sub screen within youtube." "Maybe there could be some auxiliary binding to some potential straight lines for manual adjustment."
