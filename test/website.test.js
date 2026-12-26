@@ -25,7 +25,10 @@ let startApp, web, local, base;
 
 // Both are asked as the pages ask: a method, a path, a body. -> { status, json }
 const asWeb = async (method, url, body = null) => { const r = await web.handle({ method, url, body }); return { status: r.status, json: JSON.parse(r.body) }; };
-const asLocal = async (method, url, body = null) => { const r = await fetch(base + url, { method, body }); return { status: r.status, json: await r.json() }; };
+// Each question to the app goes on a connection of its own: the website's app answers in this same process, and while
+// it works out a review nothing else runs, so a connection kept open from the question before is closed by the app's
+// server (idle for 5 s) just as the next question is written to it ("fetch failed", seen on Windows where it is slower).
+const asLocal = async (method, url, body = null) => { const r = await fetch(base + url, { method, body, headers: { connection: 'close' } }); return { status: r.status, json: await r.json() }; };
 // When it was made is the one thing that differs.
 const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : v))); assert.deepEqual(strip(a), strip(b), what); };
 async function both(method, url, body) {
