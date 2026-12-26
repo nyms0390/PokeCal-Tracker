@@ -25,6 +25,10 @@ npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 
 Two pages, on this machine only: **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
 
+## Desktop app
+
+`desktop/` wraps the same two pages into an app for macOS (Apple Silicon) and Windows that needs no Node, ffmpeg or yt-dlp installed: they, the OCR model and the Pokémon icons are inside. `cd desktop && npm ci && npm run dist` builds it for the system it runs on, `node check.mjs` starts the built app and tries it, and `.github/workflows/desktop.yml` does both on macOS and Windows. Nothing is published or signed yet. [docs/desktop.md](docs/desktop.md) has the layout, the sizes and what is still open.
+
 ## Portable reader (Windows, Linux, macOS)
 
 Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.
