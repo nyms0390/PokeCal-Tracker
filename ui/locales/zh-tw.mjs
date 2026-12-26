@@ -110,7 +110,7 @@ export const MESSAGES = {
   'sets that fit': '符合的配置', 'of {total}': '共 {total}', Damage: '傷害', Item: '道具', 'HP unsure, not counted': 'HP 不確定，未計入', 'HP reading unsure': 'HP 讀取不確定',
 
   // Battle: a broadcast's two players
-  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
+  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{side}: {name}': '{side}：{name}', 'reading|G{n}': 'G{n}',
   'Pasted set': '貼上的配置', 'All {n} set fit': '{n} 組都符合', 'All {n} sets fit': '{n} 組都符合', '% = chance, by ladder usage': '% = 機率，依天梯使用率計算', 'games {first}–{last} together': '第 {first} 至 {last} 場一起計算',
   'No Pokémon was read in this game.': '這一場沒有讀到寶可夢。', 'disagrees with another reading': '與另一筆讀取矛盾', 'not counted': '未計入',
 
