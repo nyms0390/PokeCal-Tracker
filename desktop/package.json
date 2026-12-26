@@ -1,0 +1,18 @@
+{
+  "name": "poke-cal-tracker-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PokéCal Tracker as a desktop app for macOS and Windows: the tracker's own pages in a window, with ffmpeg, yt-dlp, the OCR model and the Pokémon icons inside.",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "node stage.mjs && electron-builder --projectDir build/app --config ../../builder.config.mjs --publish never",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}
