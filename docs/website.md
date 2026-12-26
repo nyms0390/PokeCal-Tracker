@@ -31,7 +31,8 @@ Battles are kept in the browser (IndexedDB), on that device. Nothing is uploaded
 
 - **Leaving the Battle page in the middle of a capture** ends the reading with the page (the page asks first, as in the app). What was read until the last save, a few seconds before, is kept; the last parse may be missing from the battle.
 - **A capture belongs to the tab that started it.** Another tab shows that battle as a saved one.
-- **Nothing to look at when something goes wrong**: there is no terminal. The last 300 lines the reader and the parser wrote are at `/api/web/said`; in the browser's console: `await (await fetch('/api/web/said')).json()`.
+- **Speed.** WebAssembly reads a line about three times slower than the app (40 ms against 14 ms in the sandbox). So the game finder, which the app asks every 5 s during a capture, is answered once a minute here once the capture's screen was read (`web/looks.mjs`), and works on one thread. A window that is moved or resized during a capture is followed that much later.
+- **Nothing to look at when something goes wrong**: there is no terminal. The last 300 lines the reader and the parser wrote, with how many threads the browser gave the reading and how long a line takes, are at `/api/web/said`; in the browser's console: `await (await fetch('/api/web/said')).json()`.
 
 ## Publishing (Cloudflare Pages, the repository stays private)
 
@@ -43,4 +44,4 @@ In Cloudflare: Workers & Pages, Create, Pages, Connect to Git, pick this reposit
 
 That live run, at one picture a second, gave the battle the app reads from the same pictures (leads, both megas, both moves with their HP, the switch, the terrain, the end) and stopped in under a second. On a first visit the reader takes about half a minute to start (it downloads the model and 848 icons, kept afterwards), and what is on screen in that time is not read: in the run that was the team preview.
 
-Not checked: a real shared window, a real laptop's speed, Safari and Firefox, the site on Cloudflare. In the 4-core sandbox the browser reads about 2 samples a second where the app reads 4, so a screen that is up for under a second can be missed there.
+Not checked: a real shared window, a real laptop's speed, Safari and Firefox, the site on Cloudflare. In the 4-core sandbox the browser reads 2.3 to 2.8 samples a second where the app reads 4, so a screen that is up for under a second can be missed there.

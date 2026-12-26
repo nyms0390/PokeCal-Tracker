@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from '../ui/server.mjs';
 import { buildSite } from '../web/build.mjs';
+import { createLooks } from '../web/looks.mjs';
 import { TEXTS } from '../web/import-page.mjs';
 import { NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT } from '../web/app-texts.mjs';
 import { MESSAGES } from '../ui/locales/zh-tw.mjs';
@@ -157,4 +158,21 @@ test('the build does not empty a folder that is not a built site', async () => {
   mkdirSync(other); writeFileSync(join(other, 'notes.txt'), 'mine');
   await assert.rejects(buildSite(other, { model: false, log: () => {} }), /not a built site/);
   assert.equal(readFileSync(join(other, 'notes.txt'), 'utf8'), 'mine');
+});
+
+test('during a capture whose screen was read, one look for the game a minute is answered', () => {
+  const looks = createLooks(60000), q = (log, first) => new URLSearchParams({ ...(log ? { log } : {}), first });
+  assert.equal(looks.skip(q(null, 'ipad-zh'), 0), false, 'before the capture every look is answered');
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 0), false);
+  looks.answered(q('a', 'ipad-zh'), null, 0);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 5000), false, 'nothing was read yet: the game is still looked for');
+  looks.answered(q('a', 'ipad-zh'), { profile: 'ipad-zh', menu: true }, 5000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 6000), false, 'a team menu is not the battle being read');
+  looks.answered(q('a', 'ipad-zh'), { profile: 'ipad-zh' }, 10000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 15000), true);
+  assert.equal(looks.skip(q('a', 'player-zh'), 15000), false, 'the capture reads another screen than the one found');
+  assert.equal(looks.skip(q('b', 'ipad-zh'), 15000), false, 'another capture');
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 70000), false, 'a minute later it looks again');
+  looks.answered(q('a', 'ipad-zh'), null, 70000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 75000), true, 'an animation that reads nothing does not bring the looks back');
 });

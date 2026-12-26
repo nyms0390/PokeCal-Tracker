@@ -8,6 +8,7 @@ import { loadFiles } from './static.mjs';
 import { createApp } from '../ui/server.mjs';
 import parse from 'script:parse.mjs';
 import live from 'script:live.mjs';
+import { createLooks } from './looks.mjs';
 import { NOT_HERE_TEXT, NOT_KEPT_TEXT } from './app-texts.mjs';
 
 // What needs a program on the computer (ffmpeg, yt-dlp): the desktop app's part.
@@ -34,6 +35,7 @@ export async function startApp({ base, load }) {
     const { pathname, search } = new URL(url);
     return server.open(pathname + search, (piece) => { const jpeg = pictureIn(piece); if (!last?.equals(jpeg)) { last = jpeg; onPicture(Uint8Array.from(jpeg)); } });
   };
+  const looks = createLooks();
   return {
     // { method, url: path and query, body: bytes | null } -> { status, type, body }
     async handle(asked) {
@@ -41,7 +43,11 @@ export async function startApp({ base, load }) {
       if (NOT_HERE.test(pathname)) return json(400, { error: NOT_HERE_TEXT });
       // What the reader and the parser last said, for a report of something that went wrong: the site has no terminal.
       if (pathname === '/api/web/said') return json(200, T.said);
+      // During a capture most of the page's looks for the game are not answered (web/looks.mjs).
+      const look = pathname === '/api/locate' ? new URL(asked.url, 'http://localhost').searchParams : null;
+      if (look && looks.skip(look, Date.now())) return json(200, { skipped: true });
       const answer = await server.handle(asked);
+      if (look) looks.answered(look, answer.status === 200 ? JSON.parse(answer.body).found : null, Date.now());
       // A page may leave as soon as it has its answer, and this worker with it: what was changed is kept first.
       if ((asked.method ?? 'GET') !== 'GET' && !/\/(frame|locate)$/.test(pathname)) {
         try { await flush(); } catch (e) { console.error(e); return json(500, { error: NOT_KEPT_TEXT }); }
