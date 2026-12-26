@@ -8,7 +8,7 @@ import { loadFiles } from './static.mjs';
 import { createApp } from '../ui/server.mjs';
 import parse from 'script:parse.mjs';
 import live from 'script:live.mjs';
-import { NOT_HERE_TEXT } from './app-texts.mjs';
+import { NOT_HERE_TEXT, NOT_KEPT_TEXT } from './app-texts.mjs';
 
 // What needs a program on the computer (ffmpeg, yt-dlp): the desktop app's part.
 const NOT_HERE = /^\/api\/import\/(video|video-upload|youtube)$/;
@@ -43,7 +43,9 @@ export async function startApp({ base, load }) {
       if (pathname === '/api/web/said') return json(200, T.said);
       const answer = await server.handle(asked);
       // A page may leave as soon as it has its answer, and this worker with it: what was changed is kept first.
-      if ((asked.method ?? 'GET') !== 'GET' && !/\/(frame|locate)$/.test(pathname)) await flush();
+      if ((asked.method ?? 'GET') !== 'GET' && !/\/(frame|locate)$/.test(pathname)) {
+        try { await flush(); } catch (e) { console.error(e); return json(500, { error: NOT_KEPT_TEXT }); }
+      }
       return answer;
     },
     async close() { await server.stopJobs(); server.close(); await unmount(); },

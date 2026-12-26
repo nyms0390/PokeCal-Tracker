@@ -27,6 +27,12 @@ Battles are kept in the browser (IndexedDB), on that device. Nothing is uploaded
 - **Pokémon icons** for the matcher are fetched by the visitor's browser from the same public source `npm run icons` uses, and kept in its IndexedDB. The site hosts none.
 - **Texts**: what the website says of its own is in `web/import-page.mjs` and `web/app-texts.mjs`, with its Chinese in `ui/locales/zh-tw.mjs` like every other text.
 
+## Limits
+
+- **Leaving the Battle page in the middle of a capture** ends the reading with the page (the page asks first, as in the app). What was read until the last save, a few seconds before, is kept; the last parse may be missing from the battle.
+- **A capture belongs to the tab that started it.** Another tab shows that battle as a saved one.
+- **Nothing to look at when something goes wrong**: there is no terminal. The last 300 lines the reader and the parser wrote are at `/api/web/said`; in the browser's console: `await (await fetch('/api/web/said')).json()`.
+
 ## Publishing (Cloudflare Pages, the repository stays private)
 
 In Cloudflare: Workers & Pages, Create, Pages, Connect to Git, pick this repository. Build command `npm run build:site`, output directory `site`. Node comes from `.node-version`. Each push to the chosen branch publishes; the largest files (model 21 MB, ONNX runtime 15 MB) are under the 25 MiB a file Pages allows.

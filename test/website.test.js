@@ -5,14 +5,14 @@
 import 'fake-indexeddb/auto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from '../ui/server.mjs';
 import { buildSite } from '../web/build.mjs';
 import { TEXTS } from '../web/import-page.mjs';
-import { NOT_HERE_TEXT } from '../web/app-texts.mjs';
+import { NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT } from '../web/app-texts.mjs';
 import { MESSAGES } from '../ui/locales/zh-tw.mjs';
 import { setLocale, told } from '../ui/i18n.mjs';
 
@@ -112,6 +112,17 @@ test('battles are still there when the site is opened again, and a deleted one i
   const gone = await asWeb('POST', '/api/import/file?name=gone.jsonl', fixture('live-2'));
   await asWeb('POST', `/api/logs/${kept.json.id}/name`, Buffer.from('{"name":"Kept"}'));
   assert.equal((await asWeb('DELETE', `/api/logs/${gone.json.id}`)).status, 200);
+  // A page can leave right after its answer, with no goodbye: by then the browser's store has the change.
+  const stored = await new Promise((res, rej) => {
+    const open = indexedDB.open('pokecal-tracker.sessions');
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction('files').objectStore('files'), keys = all.getAllKeys(), values = all.getAll();
+      values.onsuccess = () => { open.result.close(); res(new Map(keys.result.map((k, i) => [k, Buffer.from(values.result[i]).toString()]))); };
+    };
+  });
+  assert.ok([...stored].some(([path, text]) => path.startsWith(`/sessions/${kept.json.id}/`) && text.includes('"Kept"')), 'the new name is in the store');
+  assert.ok(![...stored.keys()].some((path) => path.startsWith(`/sessions/${gone.json.id}/`)), 'the deleted battle is not');
   const before = (await asWeb('GET', `/api/logs/${kept.json.id}`)).json;
   await web.close();
   web = await open();
@@ -138,5 +149,12 @@ test('the site offers a shared window as its only capture, and says where videos
 test('what the website says of its own has a Chinese text too', () => {
   for (const text of Object.values(TEXTS)) assert.ok(Object.hasOwn(MESSAGES, text), text);
   setLocale('zh-TW');
-  try { for (const text of [NOT_HERE_TEXT, 'The tracker could not start in this browser.']) assert.match(told(text), /[一-鿿]/, text); } finally { setLocale('en'); }
+  try { for (const text of [NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT]) assert.match(told(text), /[一-鿿]/, text); } finally { setLocale('en'); }
+});
+
+test('the build does not empty a folder that is not a built site', async () => {
+  const other = join(dir, 'other');
+  mkdirSync(other); writeFileSync(join(other, 'notes.txt'), 'mine');
+  await assert.rejects(buildSite(other, { model: false, log: () => {} }), /not a built site/);
+  assert.equal(readFileSync(join(other, 'notes.txt'), 'utf8'), 'mine');
 });

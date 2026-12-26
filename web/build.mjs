@@ -6,7 +6,7 @@
 // tracker logic. --no-model leaves out the reading model (21 MB, downloaded as the reader downloads it): the site then
 // opens saved battles but cannot read a shared window.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { POKECAL_DIR } from '../pokecal.mjs';
@@ -46,6 +46,8 @@ async function script(file) {
 }
 
 export async function buildSite(out, { model = true, log = console.log } = {}) {
+  // The folder is emptied first, so it has to be an earlier build or empty: a mistyped path is not wiped.
+  if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, 'files.json'))) throw new Error(`${out} holds files that are not a built site. Give an empty folder or a new name.`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
 
@@ -60,7 +62,7 @@ export async function buildSite(out, { model = true, log = console.log } = {}) {
     if (route.endsWith('.html')) text = text.replace(/(<script type="module")/, '<script type="module" src="./web.js"></script>\n$1');
     writeFileSync(to, text);
   }
-  for (const file of ['web.js', 'import-page.mjs', '_headers']) cpSync(join(web, file), join(out, file));
+  for (const file of ['web.js', 'import-page.mjs', 'app-texts.mjs', '_headers']) cpSync(join(web, file), join(out, file));
 
   // ---------- the app, the reader and the finder ----------
   const scripts = { 'script:parse.mjs': await script('parse.mjs'), 'script:live.mjs': await script('live.mjs') };

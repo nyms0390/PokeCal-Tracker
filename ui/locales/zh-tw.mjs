@@ -160,6 +160,7 @@ export const TOLD = {
   // The website (web/app.mjs, web/web.js).
   'The website reads saved turn logs and OCR files, and a window you share. A video file or a YouTube link needs the desktop app.': '網站可以讀取存好的回合紀錄和 OCR 檔，以及你分享的視窗。影片檔或 YouTube 連結需要使用桌面版應用程式。',
   'The tracker could not start in this browser.': '對戰紀錄程式無法在這個瀏覽器啟動。',
+  'The change could not be kept in this browser: its storage is full or switched off.': '這項變更無法存在這個瀏覽器：儲存空間已滿或已關閉。',
 
   // imports
   'There is no screen called "{name}". The reader knows: {names}.': '沒有名為「{name}」的畫面。可讀取的有：{names}。', 'No such turn log.': '找不到這份回合紀錄。', 'The file is too large.': '檔案太大。', 'The file is empty.': '檔案是空的。',
