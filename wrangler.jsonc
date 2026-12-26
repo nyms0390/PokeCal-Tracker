@@ -1,0 +1,8 @@
+// Cloudflare (Workers Builds): the website is this Worker's static files and nothing else, so there is no script.
+// The build command in Cloudflare is `npm run build:site`; the deploy command stays `npx wrangler deploy`.
+// site/_headers is honoured for these files (docs/website.md).
+{
+  "name": "pokecal-tracker",
+  "compatibility_date": "2026-12-26",
+  "assets": { "directory": "./site" }
+}
