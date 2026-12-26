@@ -29,6 +29,15 @@ Two pages, on this machine only: **Import** takes a video, a live capture (share
 
 `desktop/` wraps the same two pages into an app for macOS (Apple Silicon) and Windows that needs no Node, ffmpeg or yt-dlp installed: they, the OCR model and the Pokémon icons are inside. `cd desktop && npm ci && npm run dist` builds it for the system it runs on, `node check.mjs` starts the built app and tries it, and `.github/workflows/desktop.yml` does both on macOS and Windows. Nothing is published or signed yet. [docs/desktop.md](docs/desktop.md) has the layout, the sizes and what is still open.
 
+## Website (no server)
+
+```sh
+npm run build:site   # writes site/
+npm run site         # http://127.0.0.1:4174
+```
+
+The same pages as a static site, where the visitor's browser does the reading: saved turn logs and OCR files, the Battle page with Their sets, and live reading of a shared window. Battles stay in that browser. Video files, YouTube links and OBS need the app. How it is built and published: [docs/website.md](docs/website.md).
+
 ## Portable reader (Windows, Linux, macOS)
 
 Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.

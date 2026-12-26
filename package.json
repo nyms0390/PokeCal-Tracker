@@ -7,6 +7,8 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "start": "node ui/server.mjs",
+    "build:site": "node web/build.mjs",
+    "site": "node web/serve.mjs",
     "track": "node run-track.mjs",
     "live": "node live.mjs track",
     "list-devices": "node track.mjs --list-devices",
@@ -20,5 +22,13 @@
   },
   "engines": {
     "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@noble/hashes": "^2.5.1",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
+    "fflate": "^0.8.4",
+    "onnxruntime-web": "^1.31.1"
   }
 }

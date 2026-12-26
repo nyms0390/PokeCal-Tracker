@@ -450,3 +450,15 @@ The owner, on putting the tracker online: "The site is supposed to share with an
 - **To settle before anyone else gets the app** (docs/desktop.md): the carried macOS ffmpeg build calls itself not redistributable, and the app would hand out the game's own Pokémon icons.
 - **Built without a sketch first**: the app has no new page. Where a browser shows its own window picker and its own "leave this page?" question, the app shows a plain system menu of window names and a system question box. A picker with pictures of the windows would be a design of its own.
 
+
+## A free website and a desktop app, each with its part (2026-12-26)
+
+The owner, asked how the tracker gets to other people: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price.", "And also security. That might be complicated.", then "Maybe both? free version for web and app version for youtube & obs?"
+
+- **The website has no server.** The visitor's browser reads: saved turn logs and OCR files, the Battle page with Their sets, live reading of a shared window. Battles are kept in that browser. So there is no server to pay for and nothing of a visitor's to keep safe.
+- **Video files, YouTube links and OBS are the desktop app's** (its own pull request).
+- **The website is the app's own code built for the browser** (`web/`, `docs/website.md`), not a second copy: pages, parser, review and reader are the same files. The parser, the turn-log format, `ocr.jsonl` and `review.mjs` are unchanged.
+- **Published on Cloudflare Pages, the repository stays private** (his pick on a card; GitHub Pages needs a public repository on the free plan). Not published yet: he connects the repository in Cloudflare.
+- **The website's Import page is sketch A, "same layout as the app"** (his pick; `ui-design/sketch/v27-web-import-A.png` in the project folder): the drop zone for a saved file, Start live beside it, one line that says what needs the desktop app and one that says where battles are kept. The build matches the sketch.
+- **Pokémon icons are fetched by the visitor's browser** from the public source `npm run icons` uses; the site hosts none.
+- **Not run**: a real shared window, a real laptop, Safari, Firefox, the site on Cloudflare. In the sandbox the browser reads about half as fast as the app.

@@ -199,3 +199,11 @@ test('a screen is named in the language of the page', () => {
   setLocale('zh-TW');
   assert.equal(screenText(profiles, 'broadcast-en'), '16:9 (Switch)、賽事轉播、英文');
 });
+
+test('a game is "第 2 場" in the battles list and stays "G2" beside a reading\'s turn', () => {
+  setLocale('zh-TW');
+  try {
+    assert.equal(t('G{n}', { n: 2 }), '第 2 場');
+    assert.equal(t('G{n}', { n: 2 }, 'reading'), 'G2');
+  } finally { setLocale('en'); }
+});

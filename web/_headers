@@ -1,0 +1,7 @@
+# Cloudflare Pages: the browser lets a page use more than one thread for reading only when it is "cross-origin
+# isolated", which these two ask for. "credentialless" still lets the Battle page load its Pokémon pictures from
+# another site. A browser that does not know it (Safari) reads with one thread.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff

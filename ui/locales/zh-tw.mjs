@@ -110,7 +110,7 @@ export const MESSAGES = {
   'sets that fit': '符合的配置', 'of {total}': '共 {total}', Damage: '傷害', Item: '道具', 'HP unsure, not counted': 'HP 不確定，未計入', 'HP reading unsure': 'HP 讀取不確定',
 
   // Battle: a broadcast's two players
-  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{side}: {name}': '{side}：{name}', 'G{n}': 'G{n}',
+  Sets: '配置', 'Near side': '近側', 'Far side': '遠側', '{side}: {name}': '{side}：{name}', 'reading|G{n}': 'G{n}',
   'Pasted set': '貼上的配置', 'All {n} set fit': '{n} 組都符合', 'All {n} sets fit': '{n} 組都符合', '% = chance, by ladder usage': '% = 機率，依天梯使用率計算', 'games {first}–{last} together': '第 {first} 至 {last} 場一起計算',
   'No Pokémon was read in this game.': '這一場沒有讀到寶可夢。', 'disagrees with another reading': '與另一筆讀取矛盾', 'not counted': '未計入',
 
@@ -143,6 +143,11 @@ export const MESSAGES = {
   'YouTube link: only this part is downloaded with yt-dlp, read, then deleted.': 'YouTube 連結：只用 yt-dlp 下載這一段，讀完就刪除。',
   'Reading:': '讀取方式：', 'chosen by hand': '手動選擇', '(game screen, view and language)': '（遊戲畫面、視角和語言）', Change: '變更', 'Back to automatic': '改回自動',
   'Reads a window, a screen or a capture device while you play. You pick which next.': '在你對戰時讀取視窗、螢幕或擷取裝置。下一步再選要讀哪一個。',
+  // The website (web/import-page.mjs), which reads no videos and has no capture devices.
+  'Drop a saved turn log or an OCR file here': '把存好的回合紀錄或 OCR 檔拖到這裡',
+  'Reads a window, a tab or a screen you share while you play. You pick which next.': '在你對戰時讀取你分享的視窗、分頁或螢幕。下一步再選要讀哪一個。',
+  'Video files, YouTube links and OBS need the desktop app.': '影片檔、YouTube 連結和 OBS 需要使用桌面版應用程式。',
+  'Battles are kept in this browser, on this device. Nothing is uploaded.': '對戰只存在這個瀏覽器、這台裝置上，不會上傳到任何地方。',
   vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
@@ -152,6 +157,10 @@ export const TOLD = {
   'The tracker app answered {n}.': '對戰紀錄程式回應了 {n}。', 'Something went wrong in the tracker app; the terminal has the details.': '對戰紀錄程式發生錯誤，詳情請看終端機。',
   'The Battle page could not be opened ({n}).': '無法開啟對戰頁面（{n}）。', 'The window could not be shared: {why:any}': '無法分享視窗：{why}',
   'Whole screen {n:number}': '整個螢幕 {n}',
+  // The website (web/app.mjs, web/web.js).
+  'The website reads saved turn logs and OCR files, and a window you share. A video file or a YouTube link needs the desktop app.': '網站可以讀取存好的回合紀錄和 OCR 檔，以及你分享的視窗。影片檔或 YouTube 連結需要使用桌面版應用程式。',
+  'The tracker could not start in this browser.': '對戰紀錄程式無法在這個瀏覽器啟動。',
+  'The change could not be kept in this browser: its storage is full or switched off.': '這項變更無法存在這個瀏覽器：儲存空間已滿或已關閉。',
 
   // imports
   'There is no screen called "{name}". The reader knows: {names}.': '沒有名為「{name}」的畫面。可讀取的有：{names}。', 'No such turn log.': '找不到這份回合紀錄。', 'The file is too large.': '檔案太大。', 'The file is empty.': '檔案是空的。',

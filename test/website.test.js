@@ -1,0 +1,178 @@
+// The website (web/): the app's own code built to run in a browser with no server. Here the built app runs in Node,
+// with a stand-in for the browser's store, and is asked what the pages ask. The app on a computer (ui/server.mjs) is
+// asked the same, and the answers have to be the same. What only a browser has (the page's calls reaching the worker,
+// reading a shared window) was run by hand in Chromium.
+import 'fake-indexeddb/auto';
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createApp } from '../ui/server.mjs';
+import { buildSite } from '../web/build.mjs';
+import { createLooks } from '../web/looks.mjs';
+import { TEXTS } from '../web/import-page.mjs';
+import { NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT } from '../web/app-texts.mjs';
+import { MESSAGES } from '../ui/locales/zh-tw.mjs';
+import { setLocale, told } from '../ui/i18n.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const fixture = (name, file = 'ocr.jsonl') => readFileSync(join(root, 'fixtures', name, file));
+const dir = mkdtempSync(join(tmpdir(), 'pokecal-site-'));
+const site = join(dir, 'site');
+let startApp, web, local, base;
+
+// Both are asked as the pages ask: a method, a path, a body. -> { status, json }
+const asWeb = async (method, url, body = null) => { const r = await web.handle({ method, url, body }); return { status: r.status, json: JSON.parse(r.body) }; };
+const asLocal = async (method, url, body = null) => { const r = await fetch(base + url, { method, body }); return { status: r.status, json: await r.json() }; };
+// When it was made is the one thing that differs.
+const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : v))); assert.deepEqual(strip(a), strip(b), what); };
+async function both(method, url, body) {
+  const [a, b] = [await asWeb(method, url, body), await asLocal(method, url, body)];
+  same(a, b, `${method} ${url}`);
+  return a;
+}
+const open = async () => startApp({ base: pathToFileURL(`${site}/`).href, load: async (url) => readFileSync(fileURLToPath(url)) });
+
+before(async () => {
+  await buildSite(site, { model: false, log: () => {} });
+  ({ startApp } = await import(pathToFileURL(join(site, 'app.js'))));
+  web = await open();
+  local = createApp({ sessionsDir: join(dir, 'sessions') });
+  await new Promise((res) => local.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${local.address().port}`;
+});
+after(async () => {
+  await web.close();
+  await local.stopJobs(); local.closeAllConnections(); await new Promise((res) => local.close(res));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+test('the site holds every page and module the app serves, and each page starts the app before its own script', () => {
+  const routes = readFileSync(join(root, 'ui/server.mjs'), 'utf8').match(/'\/[\w./-]+':/g).map((r) => r.slice(2, -2));
+  assert.ok(routes.includes('replay.html') && routes.includes('locales/zh-tw.mjs'), 'the app\'s list of pages was read');
+  for (const route of routes) assert.ok(readFileSync(join(site, route)).length > 0, route);
+  for (const page of ['index.html', 'replay.html']) {
+    const html = readFileSync(join(site, page), 'utf8');
+    const boot = html.indexOf('src="./web.js"'), own = html.search(/src="\.\/(import|replay)\.js"/);
+    assert.ok(boot > 0 && boot < own, `${page} loads web.js first`);
+  }
+});
+
+test('a saved OCR file is parsed in the browser into the battle the app makes of it', async () => {
+  for (const name of ['ipad-ladder-1', 'floette-window2', 'live-1']) {
+    const made = await both('POST', `/api/import/file?name=${name}.jsonl`, fixture(name));
+    assert.equal(made.status, 201);
+    assert.ok(made.json.games.length > 0, `${name} has a game`);
+    const full = await both('GET', `/api/logs/${made.json.id}`);
+    assert.ok(full.json.events.some((e) => e.type === 'turn'));
+    assert.ok(Object.keys(full.json.pokemon).length >= 4, 'the Pokémon come with their pictures and types');
+  }
+  await both('GET', '/api/logs');
+});
+
+test('a saved turn log opens as it is, and a file that is neither is refused in the same words', async () => {
+  const made = await both('POST', '/api/import/file?name=turn-log.jsonl', fixture('live-2', 'turn-log.jsonl'));
+  assert.equal(made.json.source.kind, 'turn-log');
+  const refused = await both('POST', '/api/import/file?name=notes.jsonl', Buffer.from('{"a":1}\n'));
+  assert.equal(refused.status, 400);
+  const broken = await both('POST', '/api/import/file?name=broken.jsonl', Buffer.from('{"profile":"ipad-zh"}\n{"regions":\n'));
+  assert.equal(broken.status, 400);
+});
+
+test('Their sets says of each game what the app says, for a ladder match with a pasted team and for a broadcast', async () => {
+  const ladder = await both('POST', '/api/import/file?name=ladder-sets.jsonl', fixture('live-1'));
+  const pasted = await both('POST', `/api/logs/${ladder.json.id}/team`, fixture('live-1', 'team.txt'));
+  assert.deepEqual(pasted.json, { ok: true });
+  const review = await both('GET', `/api/logs/${ladder.json.id}/review?game=1`);
+  assert.ok(review.json.cards.length > 0 && review.json.team, 'the opposing Pokémon are listed, against the pasted team');
+  const cast = await both('POST', '/api/import/file?name=cast-sets.jsonl', fixture('floette-window2'));
+  for (let game = 1; game <= cast.json.games.length; game++) {
+    const sets = await both('GET', `/api/logs/${cast.json.id}/review?game=${game}`);
+    assert.equal(sets.json.sides.length, 2, 'a broadcast has both sides');
+  }
+});
+
+test('a correction, undoing it and a new name are kept as the app keeps them', async () => {
+  const made = await both('POST', '/api/import/file?name=to-correct.jsonl', fixture('ipad-ladder-1'));
+  const id = made.json.id, { json: log } = await asWeb('GET', `/api/logs/${id}`);
+  const at = log.events.findIndex((e) => e.type === 'move');
+  const edit = Buffer.from(JSON.stringify({ rev: log.rev, op: 'update', index: at, fields: { move: 'Protect' } }));
+  const edited = await both('POST', `/api/logs/${id}/edit`, edit);
+  assert.equal(edited.status, 200, JSON.stringify(edited.json).slice(0, 200));
+  assert.equal(edited.json.events[at].move, 'Protect');
+  assert.equal(edited.json.edited, true);
+  assert.equal((await both('POST', `/api/logs/${id}/edit`, edit)).status, 409, 'a correction to a version the page has not seen is refused');
+  assert.equal((await both('POST', `/api/logs/${id}/revert`)).json.edited, false);
+  assert.equal((await both('POST', `/api/logs/${id}/name`, Buffer.from('{"name":"Finals"}'))).json.name, 'Finals');
+});
+
+test('battles are still there when the site is opened again, and a deleted one is not', async () => {
+  const kept = await asWeb('POST', '/api/import/file?name=kept.jsonl', fixture('live-2'));
+  const gone = await asWeb('POST', '/api/import/file?name=gone.jsonl', fixture('live-2'));
+  await asWeb('POST', `/api/logs/${kept.json.id}/name`, Buffer.from('{"name":"Kept"}'));
+  assert.equal((await asWeb('DELETE', `/api/logs/${gone.json.id}`)).status, 200);
+  // A page can leave right after its answer, with no goodbye: by then the browser's store has the change.
+  const stored = await new Promise((res, rej) => {
+    const open = indexedDB.open('pokecal-tracker.sessions');
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction('files').objectStore('files'), keys = all.getAllKeys(), values = all.getAll();
+      values.onsuccess = () => { open.result.close(); res(new Map(keys.result.map((k, i) => [k, Buffer.from(values.result[i]).toString()]))); };
+    };
+  });
+  assert.ok([...stored].some(([path, text]) => path.startsWith(`/sessions/${kept.json.id}/`) && text.includes('"Kept"')), 'the new name is in the store');
+  assert.ok(![...stored.keys()].some((path) => path.startsWith(`/sessions/${gone.json.id}/`)), 'the deleted battle is not');
+  const before = (await asWeb('GET', `/api/logs/${kept.json.id}`)).json;
+  await web.close();
+  web = await open();
+  assert.deepEqual((await asWeb('GET', `/api/logs/${kept.json.id}`)).json, before);
+  assert.equal((await asWeb('GET', `/api/logs/${gone.json.id}`)).status, 404);
+});
+
+test('the Chinese names and the screens come from the same catalogs and profiles as the app\'s', async () => {
+  const names = await both('GET', '/api/names');
+  assert.equal(names.json.pokemon.Pikachu, '皮卡丘');
+  await both('GET', '/api/profiles');
+  assert.ok((await both('GET', '/api/pokemon-names')).json.includes('Pikachu'));
+});
+
+test('the site offers a shared window as its only capture, and says where videos and links are read', async () => {
+  assert.deepEqual((await asWeb('GET', '/api/captures')).json, []);
+  for (const url of ['/api/import/video', '/api/import/youtube', '/api/import/video-upload?name=a.mp4']) {
+    const refused = await asWeb('POST', url, Buffer.from('{"path":"/a.mp4","url":"https://youtu.be/dQw4w9WgXcQ"}'));
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.error, /desktop app/);
+  }
+});
+
+test('what the website says of its own has a Chinese text too', () => {
+  for (const text of Object.values(TEXTS)) assert.ok(Object.hasOwn(MESSAGES, text), text);
+  setLocale('zh-TW');
+  try { for (const text of [NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT]) assert.match(told(text), /[一-鿿]/, text); } finally { setLocale('en'); }
+});
+
+test('the build does not empty a folder that is not a built site', async () => {
+  const other = join(dir, 'other');
+  mkdirSync(other); writeFileSync(join(other, 'notes.txt'), 'mine');
+  await assert.rejects(buildSite(other, { model: false, log: () => {} }), /not a built site/);
+  assert.equal(readFileSync(join(other, 'notes.txt'), 'utf8'), 'mine');
+});
+
+test('during a capture whose screen was read, one look for the game a minute is answered', () => {
+  const looks = createLooks(60000), q = (log, first) => new URLSearchParams({ ...(log ? { log } : {}), first });
+  assert.equal(looks.skip(q(null, 'ipad-zh'), 0), false, 'before the capture every look is answered');
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 0), false);
+  looks.answered(q('a', 'ipad-zh'), null, 0);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 5000), false, 'nothing was read yet: the game is still looked for');
+  looks.answered(q('a', 'ipad-zh'), { profile: 'ipad-zh', menu: true }, 5000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 6000), false, 'a team menu is not the battle being read');
+  looks.answered(q('a', 'ipad-zh'), { profile: 'ipad-zh' }, 10000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 15000), true);
+  assert.equal(looks.skip(q('a', 'player-zh'), 15000), false, 'the capture reads another screen than the one found');
+  assert.equal(looks.skip(q('b', 'ipad-zh'), 15000), false, 'another capture');
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 70000), false, 'a minute later it looks again');
+  looks.answered(q('a', 'ipad-zh'), null, 70000);
+  assert.equal(looks.skip(q('a', 'ipad-zh'), 75000), true, 'an animation that reads nothing does not bring the looks back');
+});
