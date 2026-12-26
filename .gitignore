@@ -11,3 +11,4 @@ node_modules/
 # Downloaded OCR models
 models/
 *.onnx
+site/

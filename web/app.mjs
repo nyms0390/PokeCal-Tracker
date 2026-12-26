@@ -1,0 +1,51 @@
+// The tracker app without a server: ui/server.mjs itself, answering the pages' requests inside the browser. Battles are
+// kept in the browser's own store, a saved file is parsed by parse.mjs and a shared window is read by live.mjs and
+// track.mjs, each run as web/node/child_process.mjs runs a script. Nothing leaves the computer.
+import './node/globals.mjs';
+import { T } from './node/shared.mjs';
+import { flush, mount, unmount } from './node/fs.mjs';
+import { loadFiles } from './static.mjs';
+import { createApp } from '../ui/server.mjs';
+import parse from 'script:parse.mjs';
+import live from 'script:live.mjs';
+import { NOT_HERE_TEXT } from './app-texts.mjs';
+
+// What needs a program on the computer (ffmpeg, yt-dlp): the desktop app's part.
+const NOT_HERE = /^\/api\/import\/(video|video-upload|youtube)$/;
+const json = (status, data) => ({ status, type: 'application/json; charset=utf-8', body: JSON.stringify(data) });
+
+// The JPEG in one piece of the stream the app writes for the reader (ui/frames.mjs).
+const pictureIn = (piece) => piece.subarray(piece.indexOf('\r\n\r\n') + 4, piece.length - 2);
+
+// base: the site's address. load: how a file of the site is fetched (a test reads it from disk).
+export async function startApp({ base, load }) {
+  T.base = base;
+  Object.assign(T.scripts, { 'parse.mjs': parse, 'live.mjs': live });
+  Object.assign(T.workers, { 'track.mjs': 'reader.worker.js', 'locate-worker.mjs': 'locate.worker.js' });
+  await Promise.all([mount('/sessions'), loadFiles(load)]);
+  const server = createApp({
+    sessionsDir: '/sessions',
+    // The only capture is the window the page shares. Its picture is not kept: that takes a video encoder.
+    captures: { list: async () => [], args: (source, dir) => ['track', dir, '--url', source.url, '--no-picture'] },
+  });
+  // The reader gets each new picture once; it repeats the last one itself (web/pictures.mjs).
+  T.openUrl = (url, onPicture) => {
+    let last = null;
+    const { pathname, search } = new URL(url);
+    return server.open(pathname + search, (piece) => { const jpeg = pictureIn(piece); if (!last?.equals(jpeg)) { last = jpeg; onPicture(Uint8Array.from(jpeg)); } });
+  };
+  return {
+    // { method, url: path and query, body: bytes | null } -> { status, type, body }
+    async handle(asked) {
+      const { pathname } = new URL(asked.url, 'http://localhost');
+      if (NOT_HERE.test(pathname)) return json(400, { error: NOT_HERE_TEXT });
+      // What the reader and the parser last said, for a report of something that went wrong: the site has no terminal.
+      if (pathname === '/api/web/said') return json(200, T.said);
+      const answer = await server.handle(asked);
+      // A page may leave as soon as it has its answer, and this worker with it: what was changed is kept first.
+      if ((asked.method ?? 'GET') !== 'GET' && !/\/(frame|locate)$/.test(pathname)) await flush();
+      return answer;
+    },
+    async close() { await server.stopJobs(); server.close(); await unmount(); },
+  };
+}

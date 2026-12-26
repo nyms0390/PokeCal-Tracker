@@ -25,6 +25,15 @@ npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 
 Two pages, on this machine only: **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
 
+## Website (no server)
+
+```sh
+npm run build:site   # writes site/
+npm run site         # http://127.0.0.1:4174
+```
+
+The same pages as a static site, where the visitor's browser does the reading: saved turn logs and OCR files, the Battle page with Their sets, and live reading of a shared window. Battles stay in that browser. Video files, YouTube links and OBS need the app. How it is built and published: [docs/website.md](docs/website.md).
+
 ## Portable reader (Windows, Linux, macOS)
 
 Needs Node 22+ and `ffmpeg`/`ffprobe` on the PATH (Windows: `winget install ffmpeg`; macOS: `brew install ffmpeg`; Linux: the distribution's package). The OCR model (PP-OCRv6 small recogniser, 21 MB, Apache-2.0) is downloaded on first use into the user cache folder (`~/Library/Caches/poke-cal-tracker/models`, `%LOCALAPPDATA%\poke-cal-tracker\models`, `~/.cache/poke-cal-tracker/models`; `POKECAL_MODELS` overrides) and checked by SHA-256. `npm run models` fetches it ahead of time.

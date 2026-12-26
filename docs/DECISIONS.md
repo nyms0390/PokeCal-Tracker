@@ -439,3 +439,15 @@ The owner, after sharing a window that played a player-view video: "I checked wi
 - **A picture with the menu's or a sheet's colours that is neither** is searched in vain (about 0.1 s at 720p), so the reader waits three samples before it looks again.
 - **Pre-merge review** (fresh reviewer): six findings. Fixed: the box following a displaced menu; a garbled ability backing a picture it was snapped to (the ability on a nickname card is now read with no help from the picture) and a misread species name taken for a nickname; tests that did not need the place being remembered; the search repeated on every sample. Left: a sheet 4 to 6 px off sideways stays where the box says when it fits nearly as well there; on the eight stills that reads every line (one differs on one still, with or without this change).
 - **Not run**: a live share on his Mac with this change (the kept pictures were read again as files, and the first as a capture), a live broadcast, and the scores against the truth files (`floette-g2`, `floette-g3`, the iPad recording: the videos are only on his Mac). Not found out: why this video's menu stands lower than on the two captures the places were measured on.
+
+## A free website and a desktop app, each with its part (2026-12-26)
+
+The owner, asked how the tracker gets to other people: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price.", "And also security. That might be complicated.", then "Maybe both? free version for web and app version for youtube & obs?"
+
+- **The website has no server.** The visitor's browser reads: saved turn logs and OCR files, the Battle page with Their sets, live reading of a shared window. Battles are kept in that browser. So there is no server to pay for and nothing of a visitor's to keep safe.
+- **Video files, YouTube links and OBS are the desktop app's** (its own pull request).
+- **The website is the app's own code built for the browser** (`web/`, `docs/website.md`), not a second copy: pages, parser, review and reader are the same files. The parser, the turn-log format, `ocr.jsonl` and `review.mjs` are unchanged.
+- **Published on Cloudflare Pages, the repository stays private** (his pick on a card; GitHub Pages needs a public repository on the free plan). Not published yet: he connects the repository in Cloudflare.
+- **The website's Import page is sketch A, "same layout as the app"** (his pick; `ui-design/sketch/v27-web-import-A.png` in the project folder): the drop zone for a saved file, Start live beside it, one line that says what needs the desktop app and one that says where battles are kept. The build matches the sketch.
+- **Pokémon icons are fetched by the visitor's browser** from the public source `npm run icons` uses; the site hosts none.
+- **Not run**: a real shared window, a real laptop, Safari, Firefox, the site on Cloudflare. In the sandbox the browser reads about half as fast as the app.
