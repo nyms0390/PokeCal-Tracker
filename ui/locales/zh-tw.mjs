@@ -148,6 +148,7 @@ export const MESSAGES = {
   'Reads a window, a tab or a screen you share while you play. You pick which next.': '在你對戰時讀取你分享的視窗、分頁或螢幕。下一步再選要讀哪一個。',
   'Video files, YouTube links and OBS need the desktop app.': '影片檔、YouTube 連結和 OBS 需要使用桌面版應用程式。',
   'Battles are kept in this browser, on this device. Nothing is uploaded.': '對戰只存在這個瀏覽器、這台裝置上，不會上傳到任何地方。',
+  'Beta. Works best in Chrome on a computer. Safari and Firefox are untested.': '測試版。建議在電腦上使用 Chrome 瀏覽器，Safari 和 Firefox 尚未測試。',
   vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
