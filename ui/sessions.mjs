@@ -136,6 +136,21 @@ export function createSessions(sessionsDir) {
     // The team a running capture would give its next game, as parse.mjs --team-out writes it; null before its first parse.
     teamRead: (id) => { try { return JSON.parse(readFileSync(file(id, 'team.json'), 'utf8')); } catch { return null; } },
 
+    // What was read from the picture, for a saved battle: the lines of ocr.jsonl, then those of teams-seen.jsonl. ''
+    // when nothing was read here, or its first line, which names the screen, is missing. A line cut off as its reader was killed is left out.
+    readingText(id) {
+      const lines = (name) => { try { return readFileSync(file(id, name), 'utf8').split('\n').filter((l) => { try { return !!JSON.parse(l); } catch { return false; } }); } catch { return []; } };
+      const read = lines('ocr.jsonl');
+      return read.length && JSON.parse(read[0]).profile ? `${[...read, ...lines('teams-seen.jsonl')].join('\n')}\n` : '';
+    },
+    // The same lines as an imported file brought them, unchanged, each back in its own file.
+    saveReading(id, lines) {
+      const seen = (l) => { const r = JSON.parse(l); return typeof r.at === 'number' && r.t == null; };
+      const write = (name, some) => { if (some.length) writeFileSync(file(id, name), some.map((l) => `${l.trimEnd()}\n`).join('')); };
+      write('ocr.jsonl', lines.filter((l) => !seen(l)));
+      write('teams-seen.jsonl', lines.filter(seen));
+    },
+
     addTeamsSeen(id, rows) { if (rows.length && existsSync(dir(id))) appendFileSync(file(id, 'teams-seen.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join('')); },
     // The teams in ocr.jsonl, kept before another reader starts that file anew.
     keepTeamsRead(id) {

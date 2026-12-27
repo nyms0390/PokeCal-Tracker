@@ -161,10 +161,13 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   async function importFile(name, text) {
     const rows = parseLines(text);
     if (!rows.length) throw new HttpError(400, 'The file is empty.');
-    const isOcr = rows.some((r) => r.regions) || (rows[0].profile && !rows[0].type);
-    const isLog = rows.every((r) => typeof r.type === 'string');
+    // A saved battle holds its turn log, whose lines all have a type, and then its reading, whose lines have none.
+    const log = rows.filter((r) => typeof r.type === 'string'), reading = rows.filter((r) => typeof r.type !== 'string');
+    const saved = log.length > 0 && reading.length > 0 && !!reading[0].profile && reading.every((r) => r.profile || typeof r.t === 'number' || typeof r.at === 'number');
+    const isOcr = !saved && (rows.some((r) => r.regions) || (rows[0].profile && !rows[0].type));
+    const isLog = saved || log.length === rows.length;
     if (!isOcr && !isLog) throw new HttpError(400, 'This is neither a turn log nor an OCR file: its lines have no "type" and no "regions".');
-    if (isLog && !isOcr && !rows.some((r) => r.type === 'turn' || r.type === 'match')) throw new HttpError(400, 'This file has no "match" or "turn" lines, so there is nothing to replay.');
+    if (isLog && !isOcr && !log.some((r) => r.type === 'turn' || r.type === 'match')) throw new HttpError(400, 'This file has no "match" or "turn" lines, so there is nothing to replay.');
     // "turn-log.jsonl" and "ocr.jsonl" say nothing: prefer the video the log names.
     const stem = basename(name, extname(name));
     const video = rows.find((r) => r.type === 'match' && typeof r.video === 'string' && r.video && !r.video.startsWith('live:'))?.video;
@@ -174,7 +177,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       if (isOcr) {
         writeFileSync(sessions.file(m.id, 'ocr.jsonl'), text);
         await jobs.parse(m.id);
-      } else writeFileSync(sessions.file(m.id, 'turn-log.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+      } else {
+        writeFileSync(sessions.file(m.id, 'turn-log.jsonl'), log.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        if (saved) sessions.saveReading(m.id, text.split('\n').filter((l) => l.trim()).filter((_, i) => typeof rows[i].type !== 'string')); // kept, not parsed again: the log may hold corrections
+      }
     } catch (e) {
       sessions.remove(m.id); // a refused import leaves nothing behind
       throw e;
@@ -446,14 +452,15 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       return { feed };
     }
     if (req.method === 'POST' && p === '/api/locate') return { json: await find(url, req) };
-    // A battle as a file to keep or pass on: its turn log as it stands, corrections included. Import opens it again.
+    // A battle as a file to keep or pass on: its turn log as it stands, corrections included, and what was read from the
+    // picture after it (sessions.mjs readingText). Import opens it again.
     const kept = p.match(/^\/api\/logs\/([^/]+)\/file$/);
     if (kept && req.method === 'GET') {
       const id = decodeId(kept[1]);
       finished(id);
       const m = status(id);
       if (!sessions.hasLog(id)) throw new HttpError(404, 'No such turn log.');
-      return { json: { name: fileName(m.name ?? m.title), text: sessions.logText(id) } };
+      return { json: { name: fileName(m.name ?? m.title), text: `${sessions.logText(id).trimEnd()}\n${sessions.readingText(id)}` } };
     }
     const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team|form)$/);
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };

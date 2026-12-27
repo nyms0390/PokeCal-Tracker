@@ -17,7 +17,9 @@ const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const [inPath, outPath] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const repo = opt('--repo', undefined);
 const lex = loadLexicon(repo);
-const rows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+// A battle saved from the app or the website holds its turn log (lines with a type), its reading and the teams seen
+// between two readers (lines with an "at"): only the reading is parsed.
+const rows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => typeof r.type !== 'string' && !(r.at != null && r.t == null));
 const allFrames = rows.filter((r) => r.regions);
 const live = !!rows[0]?.live; // from a capture, which may still be running
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');

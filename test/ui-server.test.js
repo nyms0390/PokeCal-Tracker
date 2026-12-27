@@ -373,6 +373,44 @@ test('a correction interrupted before the log was replaced does not count as a c
   await fetch(`${base}/api/logs/${made.id}`, { method: 'DELETE' });
 });
 
+test('a saved battle carries its reading: the log opens as it was corrected and the reading can be parsed again', async () => {
+  const ocr = fixture('live-1', 'ocr.jsonl').replaceAll('\r\n', '\n').trimEnd();
+  const { id } = await (await post('/api/import/file?name=traced.jsonl', ocr)).json();
+  const folder = join(sessionsDir, id), before = readFileSync(join(folder, 'turn-log.jsonl'), 'utf8');
+  // A reader that was killed leaves half a line; the app keeps teams seen between two readers in a file of their own.
+  writeFileSync(join(folder, 'ocr.jsonl'), `${ocr}\n{"t":999,"regi`);
+  const seen = '{"at":1700000000,"sheet":{"mons":[]}}';
+  writeFileSync(join(folder, 'teams-seen.jsonl'), `${seen}\n`);
+  const log = await (await fetch(`${base}/api/logs/${id}`)).json(), at = log.events.findIndex((e) => e.type === 'move');
+  await post(`/api/logs/${id}/edit`, JSON.stringify({ rev: log.rev, op: 'update', index: at, fields: { move: 'Protect' } }));
+  const { text } = await (await fetch(`${base}/api/logs/${id}/file`)).json();
+
+  const again = await (await post('/api/import/file?name=again.jsonl', text)).json();
+  const copy = join(sessionsDir, again.id);
+  assert.equal(again.source.kind, 'turn-log');
+  assert.equal((await (await fetch(`${base}/api/logs/${again.id}`)).json()).events[at].move, 'Protect');
+  assert.equal(readFileSync(join(copy, 'ocr.jsonl'), 'utf8'), `${ocr}\n`);
+  assert.equal(readFileSync(join(copy, 'teams-seen.jsonl'), 'utf8'), `${seen}\n`);
+
+  // The scripts take the saved file as it is: the parser its reading, the review its log.
+  const file = join(folder, 'saved.jsonl'), out = join(folder, 'parsed.jsonl');
+  writeFileSync(file, text);
+  const run = (...args) => spawnSync(process.execPath, args, { cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8' });
+  assert.equal(run('parse.mjs', file, out).status, 0);
+  assert.deepEqual(events(readFileSync(out, 'utf8')), events(before));
+  const review = run('review.mjs', file, join(folder, 'review.md'));
+  assert.equal(review.status, 0, review.stderr);
+  for (const x of [id, again.id]) await fetch(`${base}/api/logs/${x}`, { method: 'DELETE' });
+});
+
+test('a battle with nothing read here is saved as its log alone, and a log among other lines is refused', async () => {
+  const text = fixture('live-1', 'turn-log.jsonl').replaceAll('\r\n', '\n');
+  const { id } = await (await post('/api/import/file?name=plain.jsonl', text)).json();
+  assert.equal((await (await fetch(`${base}/api/logs/${id}/file`)).json()).text.trimEnd().split('\n').length, text.trimEnd().split('\n').length);
+  assert.equal((await post('/api/import/file?name=mixed.jsonl', `${text.trimEnd()}\n{"a":1}\n`)).status, 400);
+  await fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
+});
+
 test('the review of a game needs your stat points once, then follows the corrected log', async () => {
   const { id } = await (await post('/api/import/file?name=ladder.jsonl', fixture('live-1', 'turn-log.jsonl'))).json();
   const review = async (query = '') => (await fetch(`${base}/api/logs/${id}/review${query}`)).json();
