@@ -402,8 +402,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
     return same.filter((o) => o.pieces === 1).length > same.length / 2;
   };
-  for (const b of boxes) {
-    if (strayMark(b)) continue;
+  // A message leaves the box once and does not come back: a read between two reads of one message, both within 2.5 s, is
+  // that message misread, however much of it is lost ("麗麗使出了水流噴射！" amid "瑪力露麗使出了水流噴射！"). It has to
+  // share half of its text: a pop-up or a scene can be read in the box too.
+  const midway = (i) => {
+    const b = boxes[i], around = (step) => { const out = []; for (let j = i + step; boxes[j] && Math.abs(boxes[j].f.t - b.f.t) <= 2.5; j += step) out.push(boxes[j].msg); return out; };
+    const after = around(1);
+    return END.test(b.msg) && around(-1).some((m) => m !== b.msg && after.includes(m) && END.test(m) && !sameBox(m, b.msg)
+      && levenshtein(bare(m), bare(b.msg)) <= Math.max(bare(m).length, bare(b.msg).length) / 2);
+  };
+  for (const [i, b] of boxes.entries()) {
+    if (strayMark(b) || midway(i)) continue;
     const { f, parts, rest } = b;
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
     const recent = sentences.filter((x) => f.t - x.last <= 2.5);
@@ -444,6 +453,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     // The longest read stands unless a shorter one is the message and was read more often (a read can lose the mark
     // between two messages and come out as one long one).
     if (norm(top).length >= norm(s.text).length - 1 || (aMessage(top) && tally.get(top) > (tally.get(s.text) ?? 0))) s.text = top;
+    // Scenery at the start of the line can be read as one more glyph ("二開始下雨了！"). A line that is no message of the
+    // game is the one it holds without that glyph, if that one is all fixed text: with a name in it, what is left of a
+    // garbled line would name a Pokémon.
+    if (!EN && !aMessage(s.text)) {
+      const rest = [...s.text].slice(1).join('');
+      const tp = TEMPLATES.find((x) => x.re.test(rest));
+      if (tp && !tp.re.exec(rest).groups) s.text = rest;
+    }
   }
 
   if (sentencesOnly) return { sentences };
@@ -1959,9 +1976,11 @@ function fixForms(events, frames) {
 // The leads lines are up for a moment and can be missed. So once a game has ended, a choose screen with every HP on
 // it full starts the next one too, when no leads line stands between: only turn 1 looks like that.
 // A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
-// after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
+// after the game before ended, so the preview stays with its game; never before that end, also when its own leads line
+// was not seen: a capture started on the last screens of a game holds only its result) to just after its last end line (a forfeit
 // line comes before the result line) or, with no end line, just after its last battle message. Frames before
-// the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
+// the first game are kept as a partial game only if they hold battle messages and a choose screen (a broadcast that
+// starts mid-game).
 // The full-screen "GAME WIN!" / "MATCH WIN!" of a broadcast (region `result`) ends a game too. It counts when two samples
 // in a row read it, so that one misread cannot cut a game short. -> the time each showing started
 function winScreens(frames) {
@@ -1989,8 +2008,9 @@ function splitGames(frames) {
   const from = (prev, s) => {
     // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
     const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
-    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : Math.min(select?.t ?? Infinity, s.t - 5);
-    return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
+    if (!prev?.end) return Math.min(select?.t ?? Infinity, s.t - 5);
+    const over = Math.min(prev.end.last + 1, s.t);
+    return profile.preview ? over : Math.max(over, s.t - 5);
   };
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
@@ -2014,6 +2034,8 @@ function splitGames(frames) {
   const games = []; // { t: leads line, from: first frame time, end: end line or null }
   for (const s of [...leads, ...starts].sort((a, b) => a.t - b.t)) {
     const cur = games.at(-1);
+    // A game that ended before the first one seen to start: it was under way when the recording began.
+    const before = !cur && lastEnd(-Infinity, s.t);
     if (cur) {
       const since = sentences.filter((x) => x.t > cur.t && x.t < s.t);
       const end = lastEnd(cur.t, s.t);
@@ -2028,7 +2050,7 @@ function splitGames(frames) {
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
     }
-    games.push({ t: s.t, from: from(cur, s), end: null });
+    games.push({ t: s.t, from: from(cur ?? (before ? { t: -Infinity, end: before } : null), s), end: null, after: !!before });
   }
   if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
   // No leads line at all: one game, partial if the recording starts mid-battle.
@@ -2038,7 +2060,7 @@ function splitGames(frames) {
   const head = frames.filter((f) => f.t < games[0].from);
   const battle = sentences.some((x) => x.t < games[0].from && x.tp?.resolves);
   if (battle && head.some((f) => f.choose)) out.push({ frames: head, partial: true });
-  else games[0].from = -Infinity;
+  else if (!games[0].after) games[0].from = -Infinity;
   games.forEach((g, i) => {
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
