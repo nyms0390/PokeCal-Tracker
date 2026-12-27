@@ -1632,33 +1632,49 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
   dropDigitSlips();
   // A number can settle with a digit too many or too few ("138/206" for 38, "10%" for 100%): the reader reads the same
-  // picture the same way each time. HP does not come back to the very number it left without a heal, so one that
-  // differs by that digit from the number before it, which is also the number after it, was never there. What comes
-  // before the first number is full HP.
+  // picture the same way each time. HP does not come back to the very number it left without a heal or a stay on the
+  // bench, so where a Pokémon's numbers go to one that differs by that digit and back, once or more, the one they start
+  // and end with is its HP and the other was never there. One that was seen running to its number did change.
   function dropDigitSlips() {
     const slip = (a, b) => {
       const [short, long] = [String(a), String(b)].sort((x, y) => x.length - y.length);
       return a > 0 && b > 0 && long.length === short.length + 1 && [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
     };
-    const seen = {}; // "side:species" -> its numbers in order, those of the choose screens too
-    for (const [k, list] of Object.entries(settled)) seen[k] = list.map((s) => ({ v: s.v, t0: s.t0, s }));
+    const seen = {}; // "side:species" -> its numbers, those of the choose screens too
+    for (const [k, list] of Object.entries(settled)) seen[k] = list.map((s) => ({ v: s.v, t0: s.t0, t: s.t, s }));
     for (const tu of turns) for (const side of ['you', 'opp']) for (const a of Object.values(tu.snapshot?.active[side] ?? {})) {
-      if (a.hp) (seen[`${side}:${a.species}`] ??= []).push({ v: a.hp.pct ?? a.hp.cur, t0: tu.t, a });
+      if (a.hp) (seen[`${side}:${a.species}`] ??= []).push({ v: a.hp.pct ?? a.hp.cur, t0: tu.t, t: tu.frames.at(-1).t, a });
     }
     for (const [k, list] of Object.entries(seen)) {
       const [side, sp] = k.split(':');
-      const healed = (t) => events.some((e) => e.side === side && base0(e.species ?? '') === sp
-        && ((e.type === 'hp' && isHeal(e) && Math.abs(e.t - t) <= 4) || (e.type === 'move' && MOVE_DATA.get(e.move)?.flags?.heal && t >= e.t && t - e.t <= 12)));
-      const runs = [];
-      for (const x of list.sort((p, q) => p.t0 - q.t0)) if (runs.at(-1)?.v === x.v) runs.at(-1).of.push(x); else runs.push({ v: x.v, t0: x.t0, of: [x] });
-      runs.forEach((r, i) => {
-        const before = i ? runs[i - 1].v : game?.partial ? null : pctSide(side) ? 100 : ownMax[sp], after = runs[i + 1];
-        if (before == null || after?.v !== before || !slip(r.v, before) || healed(r.v < before ? after.t0 : r.t0)) return;
-        for (const { s, a } of r.of) {
-          if (s) settled[k].splice(settled[k].indexOf(s), 1);
-          else a.hp = pctSide(side) ? { pct: before } : { ...a.hp, cur: before };
+      const runs = []; // the same number read again and again
+      for (const x of list.sort((p, q) => p.t0 - q.t0)) {
+        const last = runs.at(-1);
+        if (last?.v === x.v) { last.of.push(x); last.t = Math.max(last.t, x.t); } else runs.push({ v: x.v, t0: x.t0, t: x.t, of: [x] });
+      }
+      // What comes before the first number is full HP.
+      const full = game?.partial ? null : pctSide(side) ? 100 : ownMax[sp];
+      if (full != null && runs[0] && runs[0].v !== full) runs.unshift({ v: full, t0: runs[0].t0, t: runs[0].t0, of: [] });
+      const mine = events.filter((e) => e.side === side && [e.species, e.out, e.in].some((n) => n && base0(n) === sp));
+      const real = (low, high, back) => high.of[0]?.s?.path.length || back.of[0]?.s?.path.length
+        || mine.some((e) => (e.type === 'hp' && isHeal(e) && e.t >= low.t - 4 && e.t <= high.t0 + 4)
+          || (e.type === 'move' && MOVE_DATA.get(e.move)?.flags?.heal && e.t >= low.t - 12 && e.t <= high.t0)
+          || (e.type === 'switch' && e.t >= low.t0 && e.t <= high.t0));
+      for (let from = 0, to; from < runs.length; from = Math.max(to, from + 1)) {
+        to = from + 1;
+        if (!runs[to] || !slip(runs[from].v, runs[to].v)) continue;
+        while (runs[to + 1]?.v === runs[to - 1].v) to++;
+        if (runs[to].v !== runs[from].v) continue; // it ends with the other number: nothing says which one was misread
+        const v = runs[from].v;
+        for (let i = from + 1; i < to; i += 2) {
+          const r = runs[i], [low, high] = r.v < v ? [r, runs[i + 1]] : [runs[i - 1], r];
+          if (real(low, high, runs[i + 1])) continue;
+          for (const { s, a } of r.of) {
+            if (s) settled[k].splice(settled[k].indexOf(s), 1);
+            else a.hp = pctSide(side) ? { pct: v } : { ...a.hp, cur: v };
+          }
         }
-      });
+      }
     }
   }
   function isHeal(e) { return ['heal', 'terrain'].includes(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? '')); }

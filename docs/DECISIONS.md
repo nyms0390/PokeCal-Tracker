@@ -549,6 +549,6 @@ Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and ad
 From the readings of the owner's two captures of 27 December, saved with their reading.
 
 - **"171n77" is 171 of 177.** The "/" and the first digit of the maximum were read as one letter, and the parser took 17.
-- **A digit slip is known by its return.** The reader reads one picture the same way each time, so "138/206" for 38 and "10%" for 100% settled like true numbers. HP does not come back to the very number it left without a heal: a number that differs by one digit from the one before it, which is also the one after it, is dropped, on choose screens too. With a heal line, or a healing move of that Pokémon, both changes stay.
+- **A digit slip is known by its return.** The reader reads one picture the same way each time, so "138/206" for 38 and "10%" for 100% settled like true numbers. HP does not come back to the very number it left without a heal: where a Pokémon's numbers go to one that differs by one digit and back, the other number is dropped, on choose screens too. With a heal line or a healing move of that Pokémon in between, a switch out, or the number seen running there or back, both changes stay.
 - **A heal or loss of a known size is one change**, also where its number was read on its way (138, 143, 149 for Grassy Terrain's 11).
-- **Limit**: a slip that is followed by a true change before the right number is read again is still taken as read.
+- **Limit**: a slip that is followed by a true change before the right number is read again is still taken as read, and so is one where nothing says which of the two numbers was misread.

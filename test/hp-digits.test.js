@@ -77,6 +77,48 @@ test('a Pokémon that is hit to a tenth and heals back to full did both', () => 
   assert.deepEqual(hps(log, 'Indeedee').map(([from, to]) => [from, to]), [[100, 10], [10, 100]]);
 });
 
+test('the same digit misread twice is dropped twice, and the number read right stays', () => {
+  const log = parsed((b) => {
+    hit(b, 20);
+    b.plate(22, 'you_right', '巨金怪', '93/177', '38/177', '38/177', '38/177');
+    for (const t of [40, 60, 80]) { b.choose(t, { you_right: ['巨金怪', '38/177'] }); if (t < 80) { b.say(t + 5, '智揮猩使出了', '守住！'); b.plate(t + 8, 'you_right', '巨金怪', '138/177', '138/177', '138/177'); } }
+  });
+  assert.deepEqual(shown(log, 'you', 'right'), [177, 38, 38, 38]);
+  assert.deepEqual(hps(log, 'Metagross'), [[177, 38, 'move']]);
+});
+
+test('numbers that go to and fro and end with the other one are left as read', () => {
+  const log = parsed((b) => {
+    hit(b, 20);
+    b.plate(22, 'you_right', '巨金怪', '138/177', '138/177', '138/177');
+    for (const [t, hp] of [[40, '38/177'], [60, '138/177'], [80, '38/177']]) { b.choose(t, { you_right: ['巨金怪', hp] }); b.say(t + 5, '智揮猩使出了', '守住！'); }
+  });
+  assert.deepEqual(shown(log, 'you', 'right'), [177, 38, 138, 38]);
+});
+
+test('a hit and a way back to the same number that were really there stay', () => {
+  const at = (then) => parsed((b) => {
+    hit(b, 20);
+    b.plate(22, 'opp_left', '愛管侍', '80%', '56%', '56%', '56%');
+    b.choose(30, { opp_left: ['愛管侍', '56%'] });
+    hit(b, 35);
+    b.plate(37, 'opp_left', '愛管侍', '30%', '6%', '6%', '6%');
+    then(b);
+  });
+  const back = { opp_left: ['愛管侍', '56%'] };
+  const losses = (log) => hps(log, 'Indeedee').map(([from, to]) => `${from}-${to}`);
+  assert.deepEqual(losses(at((b) => { b.say(44, '對手的愛管侍的', '體力回復了！'); b.choose(60, back); })), ['100-56', '56-6', '6-56'], 'the heal line came long before the next number');
+  assert.deepEqual(losses(at((b) => { b.plate(44, 'opp_left', '愛管侍', '20%', '35%', '48%', '56%', '56%', '56%'); b.choose(60, back); })), ['100-56', '56-6', '6-56'], 'its number was seen running');
+  const benched = at((b) => {
+    b.choose(50, { opp_left: ['愛管侍', '6%'] });
+    b.say(55, 'DARIN49收回了', '愛管侍！'); b.say(57, 'DARIN49派出了', '智揮猩！');
+    b.choose(70, { opp_left: ['智揮猩', '100%'] });
+    b.say(75, 'DARIN49收回了', '智揮猩！'); b.say(77, 'DARIN49派出了', '愛管侍！');
+    b.choose(90, back);
+  });
+  assert.equal(benched.filter((e) => e.type === 'turn')[2].active.opp.left.hp.pct, 6, 'it healed on the bench (Regenerator)');
+});
+
 test('a heal of a known size whose number was read on its way is one heal, to where it stopped', () => {
   const healed = (then) => hps(parsed((b) => {
     b.say(15, '腳下青草如茵！');
