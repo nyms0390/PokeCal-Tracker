@@ -195,6 +195,192 @@ test('a game whose leads were missed starts at its first choose screen, once the
   assert.equal(two({ ...next, you_left: ['巨沼怪', '207207'] }), 2, 'a "/" that was lost');
 });
 
+test('a capture started on the result of the game before reads the new game whole', () => {
+  // The owner's capture of 2026-12-26 00:10: "defeated by …" was still up, and the new game came out without a turn, lost.
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.say(-22, '被對手打敗了！');
+  b.icon(-10, 'preview_opp_1', 'Whimsicott'); b.icon(-9, 'preview_opp_1', 'Whimsicott');
+  b.choose(10, START);
+  b.say(20, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.plate(22, 'opp_left', '風妖精', '100%', '41%', '41%', '41%');
+  b.say(24, '對對手的風妖精效果絕佳！');
+  b.choose(40, { ...START, opp_left: ['風妖精', '41%'] });
+  const log = b.log();
+  assert.equal(of(log, 'match').length, 1);
+  assert.deepEqual(of(log, 'match')[0].oppPreview, ['Whimsicott']);
+  assert.deepEqual(of(log, 'end'), []);
+  assert.deepEqual(of(log, 'turn').map((e) => e.n), [1, 2]);
+  assert.deepEqual(hps(log, 'Whimsicott'), [[100, 41, 'move']]);
+});
+
+test('a team select between the end of a half-seen game and the next leads is the next game\'s', () => {
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.choose(-60, { ...START, opp_left: ['噴火龍', '40%'] });
+  b.say(-50, '皮可西使出了月亮之力！');
+  b.say(-40, '被對手打敗了！');
+  b.icon(-10, 'preview_opp_1', 'Whimsicott'); b.icon(-9, 'preview_opp_1', 'Whimsicott');
+  b.choose(10, START);
+  b.say(20, '皮可西使出了月亮之力！');
+  assert.deepEqual(of(b.log(), 'match').map((e) => [e.partial ?? false, e.oppPreview]), [[true, []], [false, ['Whimsicott']]]);
+});
+
+test('a glyph of scenery before a message that names nobody does not lose the message', () => {
+  const b = opening();
+  b.say(20, '二開始下雨了！');
+  b.say(30, '皮可西使出了月亮之力！');
+  b.choose(40, START);
+  const log = b.log();
+  assert.deepEqual(of(log, 'field').map((e) => [e.what, e.value, e.on]), [['weather', 'rain', true]]);
+  assert.equal(of(log, 'turn')[1].field.weather, 'rain');
+});
+
+test('a garbled line that would name a Pokémon without its first glyph stays unread', () => {
+  const b = opening();
+  b.say(20, '一上一上吧联！');
+  b.say(30, '皮可西使出了月亮之力！');
+  assert.deepEqual(of(b.log(), 'switch'), []);
+});
+
+test('a read that lost the start of a name amid good reads of the message is no second move', () => {
+  const b = opening();
+  for (const t of [20, 20.25, 20.5]) b.say(t, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.say(21, '虎虎使出了閃焰衝鋒！');
+  for (const t of [21.25, 21.5]) b.say(t, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.choose(40, START);
+  assert.deepEqual(of(b.log(), 'move').map((e) => e.species), ['Incineroar']);
+});
+
+test('a message read whole between two misreads of it stays, and so does another message between two alike', () => {
+  const b = opening();
+  b.say(20, '虎虎使出了閃焰衝鋒！');
+  for (const t of [20.25, 20.5, 20.75, 21]) b.say(t, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.say(21.25, '虎虎使出了閃焰衝鋒！');
+  for (const t of [30, 30.5, 31, 32.5, 33]) b.say(t, '熾焰咆哮虎的攻擊降低了！');
+  for (const t of [31.5, 31.75, 32]) b.say(t, '皮可西的攻擊降低了！');
+  b.choose(50, START);
+  const log = b.log();
+  assert.ok(of(log, 'move').some((e) => e.species === 'Incineroar'));
+  assert.deepEqual([...new Set(of(log, 'stat').map((e) => e.species))].sort(), ['Clefable', 'Incineroar']);
+});
+
+test('a game with neither its start nor its end read is not joined to the next one', () => {
+  for (const first of [false, true]) {
+    const b = battle('上吧！皮可西和熾焰咆哮虎！');
+    if (first) { b.say(-300, '訓練家派出了風妖精和烈咬陸鯊！'); b.say(-297, '上吧！皮可西和熾焰咆哮虎！'); b.choose(-290, START); b.say(-280, '皮可西使出了月亮之力！'); }
+    b.say(-200, '被對手打敗了！');
+    const hurt = { ...START, opp_left: ['風妖精', '40%'] };
+    b.choose(-100, hurt); b.say(-90, '皮可西使出了月亮之力！'); b.choose(-80, hurt); b.say(-70, '熾焰咆哮虎使出了擊掌奇襲！');
+    b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.choose(40, START);
+    const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+    assert.deepEqual(of(log, 'match').map((e) => e.partial ?? false), first ? [false, true, false] : [true, false]);
+    assert.deepEqual(of(last, 'turn').map((e) => [e.n, e.t]), [[1, 10], [2, 40]]);
+    assert.equal(of(last, 'lead').length, 4);
+    assert.deepEqual(hps(last, 'Whimsicott'), []);
+    assert.equal(of(log.slice(log.findIndex((e) => e.partial), log.indexOf(last[0])), 'turn').length, 2);
+  }
+});
+
+test('messages read once each that take turns in the box are all kept', () => {
+  const b = opening();
+  ['熾焰咆哮虎的攻擊降低了！', '皮可西的攻擊降低了！', '熾焰咆哮虎的攻擊降低了！', '皮可西的攻擊降低了！'].forEach((m, i) => b.say(20 + i, m));
+  b.choose(40, START);
+  assert.equal(of(b.log(), 'stat').find((e) => e.species === 'Clefable')?.t, 21);
+});
+
+test('a game whose leads were missed keeps its team select and what came before its first choose screen', () => {
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.say(30, '被對手打敗了！');
+  b.icon(80, 'preview_opp_1', 'Whimsicott'); b.icon(81, 'preview_opp_1', 'Whimsicott');
+  b.say(127, '對手的烈咬陸鯊的攻擊降低了！'); b.say(130, '對手的風妖精的攻擊降低了！'); b.say(136, '皮可西的攻擊降低了！');
+  b.choose(143, START); b.say(160, '皮可西使出了月亮之力！');
+  const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.deepEqual(last[0].oppPreview, ['Whimsicott']);
+  assert.deepEqual(of(last, 'stat').map((e) => e.species), ['Garchomp', 'Whimsicott', 'Clefable']);
+});
+
+test('two replacements at once do not split a game whose leads were missed', () => {
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.say(30, '被對手打敗了！');
+  b.choose(200, { ...START, opp_left: ['風妖精', '90%'] }); b.say(210, '皮可西使出了月亮之力！');
+  b.choose(230, { ...START, opp_left: ['風妖精', '40%'] }); b.say(240, '皮可西使出了月亮之力！');
+  b.say(243, '對手的風妖精倒下了！'); b.say(246, '對手的烈咬陸鯊倒下了！');
+  b.say(252, '訓練家派出了噴火龍和巨沼怪！');
+  b.choose(260, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] }); b.say(270, '皮可西使出了月亮之力！');
+  const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.equal(of(log, 'match').length, 2);
+  assert.equal(of(last, 'faint').length, 2);
+});
+
+// A battle in which the opponent's four faint, or three of them.
+const beaten = (four = true) => {
+  const b = opening();
+  b.say(20, '對手的風妖精倒下了！'); b.say(23, '對手的烈咬陸鯊倒下了！'); b.say(26, '訓練家派出了噴火龍和巨沼怪！');
+  b.choose(40, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] });
+  b.say(50, '對手的噴火龍倒下了！');
+  if (four) b.say(55, '對手的巨沼怪倒下了！');
+  return b;
+};
+const ends = (b) => of(b.log(), 'end').map((e) => [e.winner, e.src]);
+
+test('a game whose result was not read is won by the side that still has a Pokémon when all four of the other fainted', () => {
+  // The owner's game of 2026-12-27 against みどり: the last two fainted and nothing more was read.
+  assert.deepEqual(ends(beaten()), [['you', 'inferred']]);
+  assert.deepEqual(ends(beaten(false)), [], 'one is left');
+  const read = beaten(); read.say(60, '成功戰勝了對手！');
+  assert.deepEqual(ends(read), [['you', 'ocr']], 'the result line stands');
+});
+
+test('four faints do not end a game that goes on, nor one in which both sides have none left', () => {
+  const on = beaten(); on.say(60, '對手的巨沼怪使出了地震！');
+  assert.deepEqual(ends(on), []);
+  // One that was sent out again after its "faint" (its way back was not read), and one faint read two ways.
+  const back = opening();
+  back.say(24, '訓練家派出了噴火龍！');
+  back.choose(30, { ...START, opp_left: ['噴火龍', '100%'] });
+  back.say(50, '對手的噴火龍倒下了！'); back.say(53, '訓練家派出了風妖精！');
+  back.choose(60, START);
+  back.say(70, '對手的烈咬陸鯊倒下了！'); back.say(73, '訓練家派出了巨沼怪！');
+  back.choose(80, { ...START, opp_right: ['巨沼怪', '100%'] });
+  back.say(90, '對手的巨沼怪倒下了！');
+  assert.deepEqual(ends(back), []);
+  const twice = beaten(false);
+  for (const t of [50.25, 50.5]) twice.say(t, '對手的噴火龍倒下了！');
+  twice.say(50.75, '對手的噴人尤倒下了！');
+  assert.deepEqual(ends(twice), []);
+  const both = beaten();
+  both.say(56, '皮可西倒下了！'); both.say(57, '熾焰咆哮虎倒下了！'); both.say(58, '美納斯倒下了！'); both.say(59, '火神蛾倒下了！');
+  assert.deepEqual(ends(both), []);
+});
+
+test('the pop-up of an ability that sets a terrain or a weather says that it is on when its message was not read', () => {
+  // The owner's game of 2026-12-27 21:16, the fifth: Grassy Surge was read, "腳下青草如茵！" was not, and no turn had the terrain.
+  const fields = (say) => {
+    const b = battle('上吧！皮可西和轟擂金剛猩！');
+    b.raw(7, { ability: [...line('轟擂金剛猩的'), { text: '青草製造者', conf: 1, x: 0, y: 30 }] });
+    if (say) b.say(8, '腳下青草如茵！');
+    b.choose(12, { ...START, you_right: ['轟擂金剛猩', '206/206'] });
+    const log = b.log();
+    return [of(log, 'field').map((e) => [e.t, e.value, e.by?.species, e.conf]), of(log, 'turn')[0].field.terrain];
+  };
+  const again = battle('上吧！大嘴鷗和熾焰咆哮虎！');
+  const popUp = (t) => again.raw(t, { ability: [...line('大嘴鷗的'), { text: '降雨', conf: 1, x: 0, y: 30 }] });
+  const mons = { ...START, you_left: ['大嘴鷗', '167/167'] };
+  popUp(7); again.say(8, '開始下雨了！'); again.choose(12, mons);
+  again.say(20, '雨停了！'); again.say(23, '大嘴鷗，回來！'); again.say(25, '上吧！皮可西！'); again.choose(40, START);
+  again.say(44, '皮可西，回來！'); again.say(46, '上吧！大嘴鷗！'); popUp(48); again.choose(60, mons);
+  assert.deepEqual(of(again.log(), 'turn').map((e) => e.field.weather ?? null), ['rain', null, 'rain'], 'also when it comes in again');
+  assert.deepEqual(fields(false), [[[7, 'grassy', 'Rillaboom', 'likely']], 'grassy']);
+  assert.deepEqual(fields(true), [[[8, 'grassy', 'Rillaboom', 'sure']], 'grassy']);
+});
+
+test('two Pokémon that use the same move one after the other are two moves', () => {
+  const b = opening();
+  for (const t of [20, 20.25, 20.5]) b.say(t, '皮可西使出了守住！');
+  for (const t of [22, 22.25, 22.5]) b.say(t, '對手的風妖精使出了守住！');
+  b.choose(40, START);
+  assert.deepEqual(of(b.log(), 'move').map((e) => e.species), ['Clefable', 'Whimsicott']);
+});
+
 test('a game that started at its choose screen keeps its turns when a Pokémon is sent out later', () => {
   const next = { you_left: ['巨沼怪', '207/207'], you_right: ['皮可西', '202/202'], opp_left: ['噴火龍', '100%'], opp_right: ['風妖精', '100%'] };
   const b = opening();

@@ -368,6 +368,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const bare = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');
   const sameBox = (a, b) => { const A = bare(a), B = bare(b); return !!A && levenshtein(A, B) <= Math.max(1, Math.floor(Math.max(A.length, B.length) * 0.1)); };
 
+  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   const boxes = []; // the message box on each sample: {f, msg, parts, rest, pieces}
   const sentences = []; // {text, t, frame, last}
   const tails = []; // text after the last sentence end in a frame: {text, t, frame}
@@ -405,8 +406,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
     return same.filter((o) => o.pieces === 1).length > same.length / 2;
   };
-  for (const b of boxes) {
-    if (strayMark(b)) continue;
+  // A message stands in the box for longer than a second. So a text read once between two reads of one message less than
+  // that apart is no message of its own but the same one with its start lost ("麗麗使出了水流噴射！" amid
+  // "瑪力露麗使出了水流噴射！"): the end of that message, give or take a glyph.
+  const midway = (i) => {
+    const [m, b, after] = [boxes[i - 1], boxes[i], boxes[i + 1]];
+    if (!m || !after || m.msg !== after.msg || after.f.t - m.f.t > 1 || !END.test(b.msg) || !aMessage(m.msg)) return false;
+    const whole = [...bare(m.msg)], cut = [...bare(b.msg)];
+    return cut.length < whole.length && levenshtein(whole.slice(-cut.length).join(''), cut.join('')) <= 1;
+  };
+  for (const [i, b] of boxes.entries()) {
+    if (strayMark(b) || midway(i)) continue;
     const { f, parts, rest } = b;
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
     const recent = sentences.filter((x) => f.t - x.last <= 2.5);
@@ -439,7 +449,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // Prefer the most frequent full read (typing partials are shorter and rarer). A read that is a message of the game
   // goes before one that is none, however often the reader made the same slip ("wasdamaged by the recoil!" three
   // times, the message as it stands once).
-  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   for (const s of sentences) {
     const tally = new Map();
     for (const r of s.reads) tally.set(r, (tally.get(r) ?? 0) + 1);
@@ -447,6 +456,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     // The longest read stands unless a shorter one is the message and was read more often (a read can lose the mark
     // between two messages and come out as one long one).
     if (norm(top).length >= norm(s.text).length - 1 || (aMessage(top) && tally.get(top) > (tally.get(s.text) ?? 0))) s.text = top;
+    // Scenery at the start of the line can be read as one more glyph ("二開始下雨了！"). A line that is no message of the
+    // game is the one it holds without that glyph, if that one is all fixed text: with a name in it, what is left of a
+    // garbled line would name a Pokémon.
+    if (!EN && !aMessage(s.text)) {
+      const rest = [...s.text].slice(1).join('');
+      const tp = TEMPLATES.find((x) => x.re.test(rest));
+      if (tp && !tp.re.exec(rest).groups) s.text = rest;
+    }
   }
 
   if (sentencesOnly) return { sentences };
@@ -683,6 +700,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (on) lastStart[key] = base.t; else delete lastStart[key];
     const by = on && !late ? setBy(base.t, what, value) : null;
     emit({ ...base, type: 'field', conf: 'sure', what, ...(value ? { value } : {}), ...(side ? { side } : {}), on, ...(by ? { by } : {}), ...(late ? { late: true } : {}) });
+  }
+  // An ability that sets a weather or a terrain shows its pop-up when it does. So where the message that follows the
+  // pop-up was not read, the pop-up says that it is on.
+  function setUntold(ability, t, raw) {
+    const value = Object.keys(SETTING_ABILITIES).find((v) => SETTING_ABILITIES[v].includes(ability));
+    if (!value) return;
+    const what = ['rain', 'sun', 'sand', 'snow'].includes(value) ? 'weather' : 'terrain';
+    if (sentences.some((s) => Math.abs(s.t - t) <= 10 && TEMPLATES.some((tp) => tp.kind === what && tp[what] === value && tp.re.test(s.text)))) return;
+    fieldLine({ t, src: 'ocr', raw }, what, true, { value });
+    if (what === 'weather') weather = value; else terrain = value;
+    events.at(-1).conf = 'likely';
   }
   let lastConfused = null; // {side, species, t}: "X is confused!" comes just before a self-hit
 
@@ -1286,9 +1314,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const am = match(lex.abilities, ab.text);
     if (!sp || !am) return false;
     const key = `${side}:${sp.name}:${am.name}`;
-    if (seenAbilityReveal.has(key)) return true;
+    const raw = ls.map((l) => l.text).join(' / ');
+    if (!seenAbilityReveal.has(key)) emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw, side, species: sp.name, ability: am.name });
     seenAbilityReveal.add(key);
-    emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side, species: sp.name, ability: am.name });
+    setUntold(am.name, ev.t, raw); // it shows again each time the Pokémon comes in
     return true;
   }
 
@@ -1304,11 +1333,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (!sp || (!am && !im)) return false;
     const asItem = im && (!am || im.dist < am.dist);
     const key = `${side}:${sp.name}:${asItem ? im.name : am.name}`;
-    if ((asItem ? seenItemReveal : seenAbilityReveal).has(key)) return true;
-    (asItem ? seenItemReveal : seenAbilityReveal).add(key);
-    const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw };
+    const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw }, seen = asItem ? seenItemReveal : seenAbilityReveal;
+    if (seen.has(key)) {
+      if (!asItem) setUntold(am.name, ev.t, raw);
+      return true;
+    }
+    seen.add(key);
     emit({ type: 'reveal', ...base, side, species: sp.name, ...(asItem ? { item: im.name } : { ability: am.name }) });
     if (asItem && HEALING_BERRY.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (!asItem) setUntold(am.name, ev.t, raw);
     return true;
   }
 
@@ -1879,11 +1912,31 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   if (forfeitAt && !ended) emit({ ...forfeitAt, type: 'end', conf: 'unsure', winner: null, forfeit: true });
   fixForms(events, frames);
   creditDisguise(events, lex);
+  if (!ended && !forfeitAt) endByFaints(events);
   events[0].players.you = playerNames.you ?? null;
   events[0].players.opp = playerNames.opp ?? null;
   const used = Object.fromEntries(Object.entries(usedNicknames).filter(([, t]) => Object.keys(t).length));
   if (Object.keys(used).length) events[0].nicknames = used;
   return { events, sentences, turns };
+}
+
+// A game whose result was not read is over all the same once every Pokémon a side brought has fainted: the other side
+// won. A faint counts for a Pokémon known by its species that shows no sign of life after it, as one does whose way back
+// was missed or whose faint was misread. Nothing is written where the game goes on, nor where both sides have none left.
+function endByFaints(events) {
+  const down = { you: new Set(), opp: new Set() }, of = (name) => name?.replace(/-Mega.*/, '');
+  let last = -1;
+  for (const [i, e] of events.entries()) {
+    if (e.type === 'turn') for (const side of ['you', 'opp']) for (const mon of Object.values(e.active?.[side] ?? {})) down[side].delete(of(mon?.species));
+    if (!down[e.side]) continue;
+    if (e.type === 'faint' && pokemonEntry(e.species)) { down[e.side].add(of(e.species)); last = i; }
+    if (e.type === 'switch') down[e.side].delete(of(e.in));
+    if (['move', 'mega'].includes(e.type) || (e.type === 'hp' && e.to > 0)) down[e.side].delete(of(e.species));
+  }
+  const out = ['you', 'opp'].filter((side) => down[side].size >= TEAM_SIZE);
+  if (out.length !== 1 || events.slice(last).some((e) => e.type === 'turn' || (e.side === out[0] && ['move', 'switch', 'mega'].includes(e.type)))) return;
+  const [side] = out;
+  events.push({ type: 'end', t: events.at(-1).t, src: 'inferred', conf: 'likely', raw: `every Pokémon of ${side} fainted`, winner: side === 'you' ? 'opp' : 'you' });
 }
 
 // ---------- regional forms ----------
@@ -1962,9 +2015,11 @@ function fixForms(events, frames) {
 // The leads lines are up for a moment and can be missed. So once a game has ended, a choose screen with every HP on
 // it full starts the next one too, when no leads line stands between: only turn 1 looks like that.
 // A game's frames run from 5 s before its leads line (or, for a source that shows a team preview, from just
-// after the game before ended, so the preview stays with its game) to just after its last end line (a forfeit
+// after the game before ended, so the preview stays with its game; never before that end, also when its own leads line
+// was not seen: a capture started on the last screens of a game holds only its result) to just after its last end line (a forfeit
 // line comes before the result line) or, with no end line, just after its last battle message. Frames before
-// the first game are kept as a partial game only if they hold battle messages (a broadcast that starts mid-game).
+// the first game are kept as a partial game only if they hold battle messages and a choose screen (a broadcast that
+// starts mid-game).
 // The full-screen "GAME WIN!" / "MATCH WIN!" of a broadcast (region `result`) ends a game too. It counts when two samples
 // in a row read it, so that one misread cannot cut a game short. -> the time each showing started
 function winScreens(frames) {
@@ -1989,11 +2044,21 @@ function splitGames(frames) {
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
+  const teamSelect = (after, before) => frames.find((f) => f.t > after && f.t < before && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8);
   const from = (prev, s) => {
     // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
-    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
-    const t = prev?.end && profile.preview ? Math.min(prev.end.last + 1, s.t - 5) : Math.min(select?.t ?? Infinity, s.t - 5);
-    return prev?.end && is(s, 'start') ? Math.max(t, prev.end.last + 1) : t;
+    const select = prev && !prev.end && profile.preview ? teamSelect(Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)), s.t) : null;
+    if (!prev?.end) return Math.min(select?.t ?? Infinity, s.t - 5);
+    const over = Math.min(prev.end.last + 1, s.t);
+    if (!profile.preview) return Math.max(over, s.t - 5);
+    // A game whose start and end were both missed can stand between. Only its choose screens show that one was played, and
+    // that this one is another shows by a team select after them, or by a minute with nothing played.
+    const screen = shown.filter((f) => f.t > prev.end.last && f.t < s.t).at(-1);
+    if (!screen) return over;
+    const next = teamSelect(screen.t, s.t);
+    if (next) return next.t;
+    const played = Math.max(screen.t, ...sentences.filter((x) => x.t < s.t && x.tp?.resolves && !isEnd(x)).map((x) => x.last));
+    return s.t - played >= IDLE ? played + 0.01 : over;
   };
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
@@ -2017,6 +2082,8 @@ function splitGames(frames) {
   const games = []; // { t: leads line, from: first frame time, end: end line or null }
   for (const s of [...leads, ...starts].sort((a, b) => a.t - b.t)) {
     const cur = games.at(-1);
+    // A game that ended before the first one seen to start: it was under way when the recording began.
+    const before = !cur && lastEnd(-Infinity, s.t);
     if (cur) {
       const since = sentences.filter((x) => x.t > cur.t && x.t < s.t);
       const end = lastEnd(cur.t, s.t);
@@ -2031,18 +2098,28 @@ function splitGames(frames) {
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
     }
-    games.push({ t: s.t, from: from(cur, s), end: null });
+    games.push({ t: s.t, from: from(cur ?? (before ? { t: -Infinity, end: before } : null), s), end: null, before });
   }
   if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
   // No leads line at all: one game, partial if the recording starts mid-battle.
   if (!games.length) return [{ frames, partial: sentences.some((x) => x.tp?.resolves) }];
 
   const out = [];
-  const head = frames.filter((f) => f.t < games[0].from);
-  const battle = sentences.some((x) => x.t < games[0].from && x.tp?.resolves);
-  if (battle && head.some((f) => f.choose)) out.push({ frames: head, partial: true });
-  else games[0].from = -Infinity;
+  // What was played before a game and after the end before it, with no start or end of its own read: a partial game. On a
+  // broadcast such a stretch is highlights, so there only what comes before the first game is kept.
+  const played = (a, b, screens) => {
+    const fs = frames.filter((f) => f.t >= a && f.t < b);
+    const is = screens.some((f) => f.t >= a && f.t < b) && sentences.some((x) => x.t >= a && x.t < b && x.tp?.resolves);
+    if (is) out.push({ frames: fs, partial: true });
+    return is;
+  };
+  const over = (end) => end.last + 1, chosen = frames.filter((f) => f.choose);
   games.forEach((g, i) => {
+    const end = i ? games[i - 1].end : g.before;
+    if (end && profile.preview) {
+      if (!i) played(-Infinity, over(end), chosen);
+      played(over(end), g.from, shown);
+    } else if (!i && !played(-Infinity, g.from, chosen) && !end) g.from = -Infinity;
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
     // A plate can come up seconds after its message (over 5 s after some attacks) and then has to settle.
