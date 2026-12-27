@@ -3,7 +3,8 @@ import { startApp } from './app.mjs';
 import { isExit } from './node/shared.mjs';
 import { COULD_NOT_START_TEXT } from './app-texts.mjs';
 
-const app = startApp({ base: new URL('./', self.location.href).href });
+const base = new URL('./', self.location.href).href;
+const app = startApp({ base, startParser: () => new Worker(new URL('parser.worker.js', base), { type: 'module', name: 'parser' }) });
 // A script run in this thread ends by throwing (process.exit).
 self.addEventListener('unhandledrejection', (e) => { if (isExit(e.reason)) e.preventDefault(); });
 self.onmessage = async ({ data: { id, ...asked } }) => {

@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { createApp } from '../ui/server.mjs';
 import { buildSite } from '../web/build.mjs';
 import { createLooks } from '../web/looks.mjs';
@@ -37,7 +38,22 @@ async function both(method, url, body) {
   same(a, b, `${method} ${url}`);
   return a;
 }
-const open = async () => startApp({ base: pathToFileURL(`${site}/`).href, load: async (url) => readFileSync(fileURLToPath(url)) });
+// The site's worker that works out turn logs, as a thread of Node's: what a browser's worker has and Node's has not is
+// given to it before it starts.
+const IN_WORKER = `const { parentPort, workerData } = require('node:worker_threads'), { readFileSync } = require('node:fs'), { fileURLToPath } = require('node:url');
+globalThis.self = globalThis;
+globalThis.postMessage = (m, moved) => parentPort.postMessage(m, moved);
+globalThis.fetch = async (url) => new Response(readFileSync(fileURLToPath(url)));
+import(workerData).then(() => parentPort.on('message', (data) => self.onmessage({ data })));`;
+const parsers = [];
+function startParser() {
+  const thread = new Worker(IN_WORKER, { eval: true, workerData: pathToFileURL(join(site, 'parser.worker.js')).href });
+  const worker = { postMessage: (m, moved) => thread.postMessage(m, moved), terminate: () => thread.terminate() };
+  thread.on('message', (data) => worker.onmessage({ data })).on('error', (e) => worker.onerror(e));
+  parsers.push(thread);
+  return worker;
+}
+const open = async () => startApp({ base: pathToFileURL(`${site}/`).href, startParser, load: async (url) => readFileSync(fileURLToPath(url)) });
 
 before(async () => {
   await buildSite(site, { model: false, log: () => {} });
@@ -76,6 +92,32 @@ test('a saved OCR file is parsed in the browser into the battle the app makes of
     assert.ok(Object.keys(full.json.pokemon).length >= 4, 'the Pokémon come with their pictures and types');
   }
   await both('GET', '/api/logs');
+});
+
+test('the app answers while a long reading is parsed: a capture goes on giving its pictures', async () => {
+  // Working out the log in the app's own thread held up the shared window's pictures for as long as it took, every
+  // 2 s, and longer with each game of a capture: what the game showed meanwhile was never read.
+  const [head, ...lines] = fixture('live-2').toString('utf8').trim().split('\n'), last = JSON.parse(lines.at(-1)).t;
+  const games = Array.from({ length: 12 }, (_, i) => lines.map((l) => { const o = JSON.parse(l); return JSON.stringify({ ...o, t: +(o.t + i * (last + 60)).toFixed(2) }); })).flat();
+  let longest = 0, at = performance.now();
+  const beat = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - at); at = now; }, 5);
+  const started = performance.now();
+  const made = await asWeb('POST', '/api/import/file?name=long.jsonl', Buffer.from([head, ...games].join('\n')));
+  const took = performance.now() - started;
+  clearInterval(beat);
+  assert.equal(made.status, 201, made.json.error);
+  assert.ok(longest < took / 2, `held up for ${longest.toFixed(0)} ms of the ${took.toFixed(0)} the parse took`);
+});
+
+test('a parser that falls over fails that import alone: the next one gets a new worker', async () => {
+  await asWeb('POST', '/api/import/file?name=first.jsonl', fixture('live-1'));
+  const importing = asWeb('POST', '/api/import/file?name=cut-off.jsonl', fixture('live-2'));
+  await new Promise((res) => { setTimeout(res, 20); });
+  parsers.at(-1).emit('error', new Error('out of memory'));
+  const refused = await importing;
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /could not read this OCR file/);
+  assert.equal((await asWeb('POST', '/api/import/file?name=again.jsonl', fixture('live-1'))).status, 201);
 });
 
 test('a saved turn log opens as it is, and a file that is neither is refused in the same words', async () => {

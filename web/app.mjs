@@ -6,9 +6,9 @@ import { T, said } from './node/shared.mjs';
 import { flush, mount, unmount } from './node/fs.mjs';
 import { loadFiles } from './static.mjs';
 import { createApp } from '../ui/server.mjs';
-import parse from 'script:parse.mjs';
 import live from 'script:live.mjs';
 import { createLooks } from './looks.mjs';
+import { createParser } from './parser.mjs';
 import { NOT_HERE_TEXT, STORE_FULL_TEXT, notKeptText, storeClosedText } from './app-texts.mjs';
 
 // What needs a program on the computer (ffmpeg, yt-dlp): the desktop app's part.
@@ -22,10 +22,13 @@ const pictureIn = (piece) => piece.subarray(piece.indexOf('\r\n\r\n') + 4, piece
 const whyOf = (e) => { console.error(e); said('store', `${e?.name ?? 'Error'}: ${e?.message ?? e}`); return e?.name ?? 'Error'; };
 const openStore = async () => { try { await mount('/sessions'); } catch (e) { throw Object.assign(new Error(storeClosedText(whyOf(e))), { forPerson: true }); } };
 
-// base: the site's address. load: how a file of the site is fetched (a test reads it from disk).
-export async function startApp({ base, load }) {
+// base: the site's address. startParser: () -> a Worker of parser.worker.js. load: how a file of the site is fetched (a
+// test reads it from disk).
+export async function startApp({ base, startParser, load }) {
   T.base = base;
-  Object.assign(T.scripts, { 'parse.mjs': parse, 'live.mjs': live });
+  const parser = createParser(startParser);
+  Object.assign(T.scripts, { 'live.mjs': live });
+  Object.assign(T.programs, { 'parse.mjs': parser.run });
   Object.assign(T.workers, { 'track.mjs': 'reader.worker.js', 'locate-worker.mjs': 'locate.worker.js' });
   await Promise.all([openStore(), loadFiles(load)]);
   const server = createApp({
@@ -67,6 +70,6 @@ export async function startApp({ base, load }) {
       }
       return answer;
     },
-    async close() { await server.stopJobs(); server.close(); await unmount(); },
+    async close() { await server.stopJobs(); parser.close(); server.close(); await unmount(); },
   };
 }

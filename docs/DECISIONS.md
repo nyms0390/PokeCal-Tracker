@@ -552,3 +552,12 @@ The owner sent two battles saved from the website: "This is log only, is it enou
 - **`parse.mjs` and `review.mjs` take a saved file as it is**: the parser uses the reading and the teams seen, the review the log.
 - **No picture.** The reading says what each text was read as and when, not what the screen showed. About 25 minutes of play add 0.6 MB.
 - An app built before this does not know the file: it opens turn logs alone.
+
+## The website works out the log in a worker of its own (2026-12-27)
+
+From the readings of the owner's two captures of 27 December (28 and 54 minutes, saved with their reading for this): the later a game, the fewer of its move lines were read.
+
+- **What it was.** The reader took its samples at the same pace to the end, but more and more of them were of the same picture: 13% of neighbouring samples in the first minutes, 90% in the last. Its picture changed every 2 to 3 s, and a message shown between two pictures was never seen.
+- **Why.** On the website `parse.mjs` ran in the app's worker, the same thread that takes the shared window's pictures. A live capture is parsed again as a whole every 2 s, which takes longer with each game, and no picture got through meanwhile. The app on a computer is not affected: there the parser is a process of its own.
+- **Now** the parser has its own worker, kept for the next run. Measured in Chromium on the longer capture's reading: while it is parsed, a question to the app waited up to 2658 ms before and 35 ms now.
+- **Still so**: the whole capture is parsed each time, so the log falls further behind the game as a capture grows (about 3 s after an hour). Their sets, opened during a capture, is still worked out in the app's worker and holds up the pictures while it is.
