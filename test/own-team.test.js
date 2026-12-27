@@ -442,7 +442,14 @@ test('a tab the app saw before the live reader was up makes the team with the on
     writeFileSync(inPath, [{ ...rows[0], liveStart: 5000 }, ...read, ...rows.slice(1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
     writeFileSync(teams, typeof seen === 'string' ? seen : seen.map((r) => `${JSON.stringify(r)}\n`).join(''));
     execFileSync(process.execPath, ['parse.mjs', inPath, out, '--teams', teams], { cwd: trackerDir, stdio: 'pipe' });
-    return readLog(out)[0].yourTeam;
+    // A saved battle holds all of it in one file: its log, the reading and the teams seen.
+    const { yourTeam } = readLog(out)[0], saved = join(dir, 'saved.jsonl');
+    writeFileSync(saved, [out, inPath, teams].map((f) => readFileSync(f, 'utf8').trimEnd()).join('\n') + '\n');
+    if (typeof seen !== 'string') {
+      execFileSync(process.execPath, ['parse.mjs', saved, out], { cwd: trackerDir, stdio: 'pipe' });
+      assert.equal(readLog(out)[0].yourTeam, yourTeam);
+    }
+    return yourTeam;
   };
   try {
     const whole = teamPaste(teamsFromReads(lex, [{ ...LADDER_ABILITY, t: 0 }, { ...LADDER_STATUS, t: 1 }])[0]);

@@ -226,7 +226,6 @@ The owner asked for a review of all the commits that read a battle into the log 
 
 Not done, the owner's call: HP is still read by several rules of different strictness (is this a battle screen, a turn's plates, HP during a turn), and who took a place on the field is worked out in three separate ways. One rule for each would be a rewrite of those parts of `parse.mjs`.
 
-
 ## One rule for HP, one pass for places (2026-12-23)
 
 Asked whether to rework the patched parts of the parser into single rules, the owner chose "HP rule and place changes".
@@ -450,7 +449,6 @@ The owner, on putting the tracker online: "The site is supposed to share with an
 - **To settle before anyone else gets the app** (docs/desktop.md): the carried macOS ffmpeg build calls itself not redistributable, and the app would hand out the game's own Pokémon icons.
 - **Built without a sketch first**: the app has no new page. Where a browser shows its own window picker and its own "leave this page?" question, the app shows a plain system menu of window names and a system question box. A picker with pictures of the windows would be a design of its own.
 
-
 ## A free website and a desktop app, each with its part (2026-12-26)
 
 The owner, asked how the tracker gets to other people: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price.", "And also security. That might be complicated.", then "Maybe both? free version for web and app version for youtube & obs?"
@@ -499,7 +497,7 @@ The owner, on why the team menu stood off its place in his runs of the entry abo
 
 The owner, on the website's drop zone for "a saved turn log or an OCR file": "Might need to indicate how a valid turn log or OCR files looks like or just hide it. Those could only be created by our site." Then: "That reminds me, should we have a export button?" and, on the row of a battle in the list (date, Open, Delete), "Add a save button (icon?) here might fit?". Sketches: `ui-design/sketch/v29-web-import-*` and `v30-save-*` in the project folder.
 
-- **Save (a download arrow), in a battle's row between Open and Delete**, on the website and in the app (the Battle page is shared). It downloads the battle's turn log as it stands, corrections included, as `<name>.jsonl` (the name the battle was given, else its title: the file or capture it came from); `GET /api/logs/<id>/file` answers `{ name, text }`. Opening that file on Import gives the same battle. A battle that failed, has no game, or is still being read has no Save. The turn-log format is unchanged.
+- **Save (a download arrow), in a battle's row between Open and Delete**, on the website and in the app (the Battle page is shared). It downloads the battle's turn log as it stands, corrections included (since 2026-12-27 with its reading, see the entry of that day), as `<name>.jsonl` (the name the battle was given, else its title: the file or capture it came from); `GET /api/logs/<id>/file` answers `{ name, text }`. Opening that file on Import gives the same battle. A battle that failed, has no game, or is still being read has no Save. The turn-log format is unchanged.
 - **The website's Import** has no drop zone any more: Start live with its explanation leads, and one quiet line at the card's foot says "Have a battle saved from this site or the desktop app? Open the file or drop it here." (sketch B). A file dropped anywhere on the card is opened. The app's own Import page is unchanged.
 - He picked **B: one quiet line** on a card. On the row he then asked "Maybe all save, delete, open could be an icon?" (sketches `v31-row-icons-*`): and, before picking, "Can we click on the bar to open it? Is that better?". Built so: **the whole row opens the battle** (its name is the link; the Open button is gone), Save is a download arrow and Delete a bin, each with its word as a tooltip. A capture that is running keeps its Follow button.
 - **Not in the file**: the pasted team, the forms picked on Their sets and the battle's name beyond the file's name; the original reading before corrections.
@@ -543,7 +541,6 @@ Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and ad
 - **The Battle page tags the disguised steps "as Kingambit"** (owner's pick of 2026-12-27 from three sketches by a Fable designer, `zoroark-mark/mockup.png` in the project files: A, Zoroark named with the page's grey pill for what the game showed; B named the shown Pokémon with an "is Zoroark" tag; C marked only the two ends). The pill stands on each disguised step, in the sentence over the field, on the board card and on the readings of Zoroark's card (not yet on a broadcast's joint review), and is gone from the break on. A line whose Pokémon is corrected by hand loses the tag. The break reads "lost its illusion" (的幻覺解除了), also on a folded turn's line (幻覺解除). Differs from the sketch: when a step is a hit ("X's move hit Y"), the sentence over the field carries no pill; the board card beside it does.
 - **Not tried on a real game**: no recording with a Zoroark exists, the plates' and the preview's picture of Zoroark is untested, and whether Champions prints the break line before the knock-out line as the main games do is assumed.
 
-
 ## An HP number with a digit too many or too few is no change of HP (2026-12-27)
 
 From the readings of the owner's two captures of 27 December, saved with their reading.
@@ -552,3 +549,13 @@ From the readings of the owner's two captures of 27 December, saved with their r
 - **A digit slip is known by its return.** The reader reads one picture the same way each time, so "138/206" for 38 and "10%" for 100% settled like true numbers. HP does not come back to the very number it left without a heal: where a Pokémon's numbers go to one that differs by one digit and back, the other number is dropped, on choose screens too. With a heal line or a healing move of that Pokémon in between, a switch out, or the number seen running there or back, both changes stay.
 - **A heal or loss of a known size is one change**, also where its number was read on its way (138, 143, 149 for Grassy Terrain's 11).
 - **Limit**: a slip that is followed by a true change before the right number is read again is still taken as read, and so is one where nothing says which of the two numbers was misread.
+
+## A saved battle carries what was read (2026-12-27)
+
+The owner sent two battles saved from the website: "This is log only, is it enough for reviewing?" It was not: a misread could be seen in the log, but not what the reader had read. Offered to add the reading to Save, he said "Yes do it."
+
+- **One file, as before.** After the turn log come the lines of `ocr.jsonl` as the reader wrote them (without the first line's `window`, which can name a window or a file on this computer), then those of `teams-seen.jsonl`. Turn-log lines have a `type` and the others have none, which tells them apart; neither format changes. A battle with no reading (opened from a turn log, or from an OCR file whose first line names no screen) is saved as its log alone.
+- **Import opens the log as it was saved**, corrections included, and does not parse the reading again. It keeps the reading, so the next Save has it too.
+- **`parse.mjs` and `review.mjs` take a saved file as it is**: the parser uses the reading and the teams seen, the review the log.
+- **No picture.** The reading says what each text was read as and when, not what the screen showed. About 25 minutes of play add 0.6 MB.
+- An app built before this does not know the file: it opens turn logs alone.

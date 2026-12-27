@@ -104,7 +104,7 @@ function forget(path) {
 export async function mount(folder) {
   const name = `pokecal-tracker${folder.replaceAll('/', '.')}`;
   mkdirSync(folder, { recursive: true });
-  const m = { folder, dirty: new Set(), timer: null, busy: null, db: await openStore(name), channel: new BroadcastChannel(name) };
+  const m = { folder, name, dirty: new Set(), timer: null, busy: null, db: await openStore(name), channel: new BroadcastChannel(name) };
   // Listening starts before the store is read, so a change made meanwhile is not missed.
   const early = [];
   const hear = ({ data: changes }) => { for (const [path, data] of changes) { if (m.dirty.has(path)) continue; if (data) load(path, data); else forget(path); } };
@@ -116,19 +116,35 @@ export async function mount(folder) {
   m.channel.onmessage = hear;
   mounts.push(m);
 }
+// One go at writing `changes` ([path, data or null for a deleted file]); each kept file's data becomes the copy written.
+const writeOnce = (db, changes) => new Promise((res, rej) => {
+  const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
+  // Exactly the file's bytes: a Buffer can be a view of a larger one, which would be kept whole.
+  for (const change of changes) { if (change[1]) { change[1] = Uint8Array.from(change[1]); store.put(change[1], change[0]); } else store.delete(change[0]); }
+  tx.oncomplete = res;
+  tx.onabort = tx.onerror = (e) => rej(tx.error ?? e.target?.error ?? new Error('The write was given up'));
+});
+// A browser can close the store under an open page (the site's data was cleared, its storage was restarted), and every
+// write after that fails until the store is opened again. So a write that failed for any reason but a full store is
+// tried once more on a new connection. The store may be a new, empty one then: the files that lie in the same folder as
+// a changed one go with it, or a battle would come back without its turn log.
+async function write(m, changes) {
+  try { await writeOnce(m.db, changes); } catch (e) {
+    if (e?.name === 'QuotaExceededError') throw e;
+    m.db.close();
+    m.db = await openStore(m.name);
+    const has = new Set(changes.map(([path]) => path)), touched = new Set(changes.filter(([, data]) => data).map(([path]) => parent(path)));
+    for (const [path, { data }] of files) if (touched.has(parent(path)) && path.startsWith(`${m.folder}/`) && !has.has(path)) changes.push([path, data]);
+    await writeOnce(m.db, changes);
+  }
+}
 async function save(m) {
   clearTimeout(m.timer); m.timer = null;
   while (m.busy) await m.busy;
   if (!m.dirty.size) return;
   const changes = [...m.dirty].map((path) => [path, files.get(path)?.data ?? null]);
   m.dirty.clear();
-  m.busy = new Promise((res, rej) => {
-    const tx = m.db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
-    // Exactly the file's bytes: a Buffer can be a view of a larger one, which would be kept whole.
-    for (const change of changes) { if (change[1]) { change[1] = Uint8Array.from(change[1]); store.put(change[1], change[0]); } else store.delete(change[0]); }
-    tx.oncomplete = res;
-    tx.onabort = tx.onerror = () => rej(tx.error);
-  });
+  m.busy = write(m, changes);
   try { await m.busy; } catch (e) {
     for (const [path] of changes) m.dirty.add(path); // tried again with the next change
     throw e;

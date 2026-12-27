@@ -10,7 +10,7 @@ self.onmessage = async ({ data: { id, ...asked } }) => {
   let answer;
   try { answer = await (await app).handle(asked); } catch (e) {
     console.error(e);
-    answer = { status: 500, type: 'application/json; charset=utf-8', body: JSON.stringify({ error: COULD_NOT_START_TEXT }) };
+    answer = { status: 500, type: 'application/json; charset=utf-8', body: JSON.stringify({ error: e?.forPerson ? e.message : COULD_NOT_START_TEXT }) };
   }
   postMessage({ id, ...answer });
 };

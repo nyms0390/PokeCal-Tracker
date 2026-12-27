@@ -17,7 +17,10 @@ const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const [inPath, outPath] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const repo = opt('--repo', undefined);
 const lex = loadLexicon(repo);
-const rows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+// A battle saved from the app or the website holds its turn log (lines with a type), its reading and the teams seen
+// between two readers (lines with an "at"), which stand in for --teams.
+const allRows = readFileSync(inPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), seenBetween = (r) => r.at != null && r.t == null;
+const rows = allRows.filter((r) => typeof r.type !== 'string' && !seenBetween(r));
 const allFrames = rows.filter((r) => r.regions);
 const live = !!rows[0]?.live; // from a capture, which may still be running
 const profileArg = opt('--profile', rows.find((r) => r.profile)?.profile ?? 'ipad-zh');
@@ -2246,7 +2249,8 @@ const STALE_S = 3600;
 const liveStart = rows[0]?.liveStart, teamsPath = opt('--teams', null);
 // The app adds lines while this runs: one not whole yet is left for the next time.
 const seenLine = (l) => { try { const { at, teamScreen, sheet } = JSON.parse(l); return typeof at === 'number' && Array.isArray((teamScreen ?? sheet)?.mons) ? [{ t: +(at - liveStart).toFixed(2), teamScreen, sheet }] : []; } catch { return []; } };
-const looks = teamsPath && liveStart != null ? readFileSync(teamsPath, 'utf8').split('\n').flatMap(seenLine).filter((r) => r.t >= -STALE_S) : [];
+const seenLines = teamsPath ? readFileSync(teamsPath, 'utf8').split('\n') : allRows.filter(seenBetween).map((r) => JSON.stringify(r));
+const looks = liveStart != null ? seenLines.flatMap(seenLine).filter((r) => r.t >= -STALE_S) : [];
 const readTabs = rows.filter((r) => r.teamScreen);
 const readerHas = (look) => {
   const near = readTabs.filter((x) => Math.abs(x.t - look.t) <= MENU_VISIT);

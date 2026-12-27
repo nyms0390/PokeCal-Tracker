@@ -17,6 +17,9 @@ const real = window.fetch.bind(window);
 window.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
   if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return real(input, init);
+  // What can be captured is only the shared window, known before the app has started: Start live has to ask the browser
+  // right after the click, or the browser refuses.
+  if (url.pathname === '/api/captures') return Response.json([]);
   const body = init.body == null ? null : new Uint8Array(await new Response(init.body).arrayBuffer());
   return new Promise((res) => {
     waiting.set(++asked, res);

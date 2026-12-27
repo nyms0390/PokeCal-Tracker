@@ -1875,7 +1875,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error('Usage: node review.mjs <turn-log.jsonl> [review.md] [--team <paste file>] [--json <out.json>]');
     process.exit(2);
   }
-  const events = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const events = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type); // a saved battle's reading has no types
   const teamPath = opt('--team');
   const ctx = loadContext();
   const teamPaste = teamPath ? readFileSync(teamPath, 'utf8') : '';

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { englishOf, firstLocale, nameOf, setLocale, t, told, useNames } from '../ui/i18n.mjs';
+import { englishOf, firstLocale, nameOf, onLocaleChange, setLocale, t, told, useNames } from '../ui/i18n.mjs';
 import { MESSAGES } from '../ui/locales/zh-tw.mjs';
 import { hpLabel, stepText } from '../ui/replay-text.mjs';
 import { buildReplay, splitGames } from '../ui/replay-model.mjs';
@@ -17,11 +17,13 @@ import { reviewView } from '../ui/review-view.mjs';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const log = (name) => read(`fixtures/${name}/turn-log.jsonl`).trim().split('\n').map((l) => JSON.parse(l));
 
+let names; // as /api/names gives them
 before(async () => {
   const sessionsDir = mkdtempSync(join(tmpdir(), 'pokecal-lang-'));
   const server = createApp({ sessionsDir });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  useNames(await (await fetch(`http://127.0.0.1:${server.address().port}/api/names`)).json());
+  names = await (await fetch(`http://127.0.0.1:${server.address().port}/api/names`)).json();
+  useNames(names);
   await new Promise((res) => server.close(res));
   rmSync(sessionsDir, { recursive: true, force: true });
 });
@@ -47,6 +49,16 @@ test('names are shown in Chinese and saved in English', () => {
   // The game's own form of a Mega's name.
   assert.equal(englishOf('pokemon', '超級具甲武者'), 'Golisopod-Mega');
   assert.equal(englishOf('pokemon', '超級噴火龍X'), 'Charizard-Mega-X');
+});
+
+test('names that come after a Chinese page was drawn have it drawn again', () => {
+  const drawn = [];
+  onLocaleChange(() => drawn.push(nameOf('pokemon', 'Pikachu')));
+  useNames({});
+  assert.deepEqual(drawn, [], 'an English page shows no Chinese name');
+  setLocale('zh-TW');
+  useNames(names);
+  assert.deepEqual(drawn, ['Pikachu', '皮卡丘']);
 });
 
 test('no two names of a kind share a Chinese name, so a correction typed in Chinese is saved as the right one', () => {

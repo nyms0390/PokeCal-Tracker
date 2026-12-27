@@ -145,7 +145,12 @@ function drop() {
   stream = null;
 }
 
-// Asks the browser for a window, tab or screen. False when the person closed the picker. A share that is already
+// What a page says while the browser asks, and when nothing came of it. A closed picker and a browser that refuses
+// without ever showing one look the same from here, so the words cover both.
+export const ASKING_TEXT = 'Your browser asks which window, tab or screen to share. The picture stays on this computer.';
+export const NOTHING_PICKED_TEXT = 'Nothing was picked to share. If your browser showed no list to pick from, it or this computer does not allow sharing the screen.';
+
+// Asks the browser for a window, tab or screen. False when the person closed the picker or the browser refused. A share that is already
 // running stays until another one is picked.
 export async function pick() {
   let next;

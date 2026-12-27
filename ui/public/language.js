@@ -39,7 +39,10 @@ async function choose(locale) {
 }
 
 onLocaleChange(translatePage);
+// The page's own words are there at once. The names come from the app, which on the website first has to start: a page
+// that waited for them stood in English, and its buttons did nothing (review M-20261227-01).
 const first = firstLocale(stored(), navigator.languages);
-if (first !== 'en') await knowNames();
 setLocale(first);
 translatePage();
+// For what is drawn around names: settled once they are here, or could not be had.
+export const namesAsked = first === 'en' ? Promise.resolve() : knowNames();
