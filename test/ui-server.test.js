@@ -403,10 +403,13 @@ test('the review of a game needs your stat points once, then follows the correct
 
   // Removing the hit removes what it said.
   const log = await (await fetch(`${base}/api/logs/${id}`)).json();
-  const step = card(after, 'Garchomp').readings[0].step;
+  // (The card keeps one reading: its turn-3 Earthquake cost Garchomp no HP, which says no Life Orb whatever it hit for.)
+  const kinds = (v) => card(v, 'Garchomp').readings.map((r) => r.kind);
+  assert.deepEqual(kinds(after), ['Item', 'Damage']);
+  const step = card(after, 'Garchomp').readings.find((r) => r.kind === 'Damage').step;
   const edited = await post(`/api/logs/${id}/edit`, JSON.stringify({ rev: log.rev, op: 'delete', index: step + 1 }));
   assert.equal(edited.status, 200);
-  assert.equal(card(await review(), 'Garchomp').state, 'open');
+  assert.deepEqual(kinds(await review()), ['Item']);
 
   assert.equal((await fetch(`${base}/api/logs/${id}/review?game=2`)).status, 404);
   assert.equal((await fetch(`${base}/api/logs/nothing/review`)).status, 404);

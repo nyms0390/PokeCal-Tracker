@@ -519,3 +519,16 @@ Built in this step (`review.mjs`): an ability nobody showed is tested like an it
 - **On the page** a listed set stays a spread with an item, counted as before; its chance is summed over the abilities it fits with. The chances can differ a little from before, since a hit is now tested with each ability instead of the most used one.
 - **On the 30 saved games**: 92 of 94 Pokémon keep the same fitting sets, states and stat-point limits; the two that differ gained a reading (the Whimsicott above, and a Sableye whose Swagger was skipped for its order before). No set that fitted before is ruled out now. No rule but the Whimsicott one fired in them.
 - **Not built**: Snow Cloak and Sand Veil (their miss has its own text in Champions, the owner says; no wording or recording yet), Unnerve, flinch and Taunt rules (the log has no line for them), recoil and sand damage (the HP after is often unread), anything for a broadcast or a Pokémon that Mega Evolves.
+
+## Item rules from HP that was read and from turns counted (2026-12-27)
+
+Step 2 of the plan above; the owner, on being told where step 1 shows: "Nvm, follow the plan. Next stage." No turn-log change. On the page these are Item readings on a card, in the list the Choice and Assault Vest rules already use, as the plan said; the six new sentences have their Chinese.
+
+- **From HP**: no Life Orb, no Sitrus Berry, no Rocky Helmet, each from two HP readings with nothing else read for that Pokémon between them. Where each stays silent is in the README ("Its item, from HP that was read").
+- **From turns counted**: 5 turns rule out the rock, Light Clay or Terrain Extender of whoever set it; 8 turns prove it. The turns left on the choose screen count too.
+- **These need none of your stat points**, so a card can show an Item reading before your team is pasted.
+- **Leftovers is not built**: the plan graded it a hint on the opponent's side (6% against 1% rounding), and hints are not shown.
+- **On the 30 saved games**: 9 rules fired on 9 Pokémon (8 "no Life Orb", 1 "no Sitrus Berry"); the other 85 of 94 are unchanged. None is contradicted by an item shown later. With every item line of the opponent taken out of the logs, as if the reader had missed them, the same 9 fired and none denied an item one of the 12 known holders of these three items was shown to hold. The Rocky Helmet rule fired once before the review rounds and not after (a Pokémon came in that turn). No weather, terrain or screen in those games had both a named setter and a counted end, so the turn-count rules are tested on made-up logs only.
+- **What a missed line can still do**: each rule is silent for the causes named in the README, and the Sitrus rule only speaks of a Pokémon never read at three quarters or less before the hit (half or less with a quarter back is at most that). A game where the item acted and a second effect cancelled it exactly, both unread and neither on that list, would still be read wrongly. Two review rounds found 12 such cases, all closed; the list is long because the rule rests on HP not changing, and that is the cost of this kind of rule.
+- **Not built**: Air Balloon and Eject Button (1% use each), Lum Berry and Mental Herb rules, which wait for the log lines of the later steps.
+

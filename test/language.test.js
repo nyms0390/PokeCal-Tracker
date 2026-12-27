@@ -177,6 +177,14 @@ test('the readings of a review read in Chinese, with no English left', () => {
   assert.deepEqual(readings.filter(([, zh, kind]) => /[a-z]{2}/i.test(`${zh}${kind}`.replace(/\bHP\b/g, ''))), []);
 });
 
+test('what HP and counted turns say of an item reads in Chinese', () => {
+  setLocale('zh-TW');
+  // The sentences ui/review-view.mjs writes for these rules (test/item-rules-hp.test.js makes them from logs).
+  const texts = ['Dealt damage with Iron Head and lost no HP', 'Left at 40% by Shadow Ball and gained no HP', 'Took Iron Head from your Kingambit, a contact move that cost it no HP', 'Its weather lasted 5 turns', 'Its terrain lasted 8 turns', 'Its screen lasted 5 turns'];
+  assert.deepEqual(texts.map(told).filter((zh) => /[a-z]{2}/i.test(zh.replace(/\bHP\b/g, ''))), []);
+  setLocale('en');
+});
+
 test("a broadcast's readings read in Chinese, whoever's card they are on", () => {
   const ctx = loadContext(), games = splitMatches(log('floette-window2'));
   const view = reviewView(ctx, reviewLog(ctx, games.at(-1)), games.at(-1));

@@ -255,37 +255,56 @@ test('the set a match was played with is never ruled out, however the game round
     const round = pick([Math.round, Math.floor, Math.ceil]);
     const log = [match()];
     let hp = null, left = 100, myHp = 197;
+    // What an item does to its holder's own HP is part of the game: a Life Orb takes a tenth for the damage dealt, and
+    // a Sitrus Berry is eaten at half HP. Both are in the log as the game shows them.
+    const max = calculateDamage({ attacker: politoed.pokemon, defender: truth.state.pokemon, move: ctx.moveLookup.get('watergun'), attackerState: politoed, defenderState: truth.state, field, critical: false, moveOptions: { singleTarget: true } }).defenderHp;
+    let ate = false;
+    hp = max;
+    const shown = (points) => (points === 0 ? 0 : Math.max(1, Math.min(100, round(points / max * 100))));
     for (let turn = 1; turn <= 3 && left > 0 && myHp > 0; turn++) {
       log.push(event({ type: 'turn', n: turn, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: myHp, max: 197 } } }, opp: { left: { species: name, hp: { pct: left } } } } }));
       const move = pick(moves);
-      const defender = { ...truth.state, currentHpFraction: left / 100 };
-      const r = calculateDamage({ attacker: politoed.pokemon, defender: defender.pokemon, move: ctx.moveLookup.get(move.toLowerCase().replace(/\W/g, '')), attackerState: politoed, defenderState: defender, field, critical: false, moveOptions: { singleTarget: true } });
-      if (!r.supported || !r.maxDamage) continue;
-      hp ??= r.defenderHp;
-      // The game keeps the HP in points; the log only ever sees the share it shows.
-      const now = Math.max(0, (hp ?? r.defenderHp) - pick(r.rolls));
-      const to = now === 0 ? 0 : Math.max(1, Math.min(100, round(now / r.defenderHp * 100)));
-      log.push(mine(move), hurt(name, left, to));
-      hp = now;
       // It answers with its most used attack, the same each turn (any item allows that), in the order their Speeds give.
       const answer = truth.entry.champions.usage.moves.map((m) => ctx.moveLookup.get(m.id)).find((m) => m && m.category !== 'Status' && m.basePower > 0 && !m.multihit && m.priority === 0);
       const [me, them] = [finalSpeed(politoed, field), finalSpeed(truth.state, field)];
-      if (to > 0 && answer && me !== them && myHp > 0 && !/quickclaw|custapberry/i.test(truth.state.item?.id ?? '')) {
+      const answers = Boolean(answer && me !== them && !/quickclaw|custapberry/i.test(truth.state.item?.id ?? ''));
+      const itsMove = () => {
+        if (!answers || left === 0 || myHp === 0) return;
         const target = { ...politoed, currentHpFraction: myHp / 197 };
-        // It is hit before it moves when it is the slower one.
-        const attacker = { ...truth.state, currentHpFraction: (them > me ? left : to) / 100 };
+        const attacker = { ...truth.state, currentHpFraction: left / 100 };
         const back = calculateDamage({ attacker: attacker.pokemon, defender: target.pokemon, move: answer, attackerState: attacker, defenderState: target, field, critical: false, moveOptions: { singleTarget: true } });
-        const reply = [theirs(name, answer.name)];
-        if (back.supported && back.maxDamage) {
-          const mineNow = Math.max(0, myHp - pick(back.rolls));
-          reply.push(event({ type: 'hp', side: 'you', slot: 'left', species: 'Politoed', from: myHp, to: mineNow, unit: 'hp', cause: 'move' }));
-          myHp = mineNow;
+        log.push(theirs(name, answer.name));
+        if (!back.supported || !back.maxDamage) return;
+        const mineNow = Math.max(0, myHp - pick(back.rolls));
+        log.push(event({ type: 'hp', side: 'you', slot: 'left', species: 'Politoed', from: myHp, to: mineNow, unit: 'hp', cause: 'move' }));
+        myHp = mineNow;
+        if (truth.item === 'Life Orb') {
+          hp = Math.max(0, hp - Math.max(1, Math.floor(max / 10)));
+          log.push(event({ type: 'hp', side: 'opp', slot: 'left', species: name, from: left, to: shown(hp), unit: 'pct', cause: 'item', item: 'Life Orb' }));
+          left = shown(hp);
         }
-        if (them > me) log.splice(log.length - 2, 0, ...reply); else log.push(...reply);
-      }
-      left = to;
+      };
+      const myMove = () => {
+        if (left === 0 || myHp === 0) return;
+        const defender = { ...truth.state, currentHpFraction: left / 100 };
+        const r = calculateDamage({ attacker: politoed.pokemon, defender: defender.pokemon, move: ctx.moveLookup.get(move.toLowerCase().replace(/\W/g, '')), attackerState: politoed, defenderState: defender, field, critical: false, moveOptions: { singleTarget: true } });
+        if (!r.supported || !r.maxDamage) return;
+        // The game keeps the HP in points; the log only ever sees the share it shows.
+        hp = Math.max(0, hp - pick(r.rolls));
+        log.push(mine(move), hurt(name, left, shown(hp)));
+        left = shown(hp);
+        if (truth.item === 'Sitrus Berry' && !ate && hp > 0 && hp * 2 <= max) {
+          ate = true;
+          hp = Math.min(max, hp + Math.floor(max / 4));
+          log.push(event({ type: 'hp', side: 'opp', slot: 'left', species: name, from: left, to: shown(hp), unit: 'pct', cause: 'item', item: 'Sitrus Berry' }));
+          left = shown(hp);
+        }
+      };
+      for (const act of them > me ? [itsMove, myMove] : [myMove, itsMove]) act();
     }
-    const v = verdict(log, name);
+    // Every other game is read without the lines that say an item did something, as a reader that missed them
+    // leaves it: the HP numbers still show what happened, and nothing may be ruled out from a line that is not there.
+    const v = verdict(trial % 2 ? log.filter((e) => !(e.type === 'hp' && e.cause === 'item')) : log, name);
     if (!v) continue;
     tested += 1;
     const said = `trial ${trial}: ${truth.form} ${truth.id}\n${v.checks.map((c) => `${c.text} [${c.state}]`).join('\n')}`;

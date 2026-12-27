@@ -69,6 +69,10 @@ function readingText({ kind, rule, said }) {
   if (kind === 'speed') return `Moved ${said.before ? 'before' : 'after'} your ${said.other}${said.trickRoom ? ' in Trick Room' : ''}`;
   if (rule === 'choice') return `Used ${said.moves.join(' and ')} without leaving`;
   if (rule === 'vest') return `Used ${said.moves[0]}, a status move`;
+  if (rule === 'lifeorb') return `Dealt damage with ${said.move} and lost no HP`;
+  if (rule === 'sitrus') return `Left at ${said.left}% by ${said.move} and gained no HP`;
+  if (rule === 'helmet') return `Took ${said.move} from your ${said.other}, a contact move that cost it no HP`;
+  if (rule?.startsWith('lasts-')) return `Its ${{ weather: 'weather', terrain: 'terrain', screen: 'screen' }[said.what]} lasted ${said.turns} turns`;
   const from = kind === 'defense' ? ` from your ${said.other}` : '', to = kind === 'attack' ? ` your ${said.other}` : '';
   const crit = said.crit ? ' (critical hit)' : '';
   if (kind === 'attack') return said.ko ? `${said.move} knocked out${to}${crit}` : `${said.move} did ${said.amount} HP to${to}${crit}`;
