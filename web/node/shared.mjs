@@ -5,7 +5,7 @@ export const T = (globalThis.__tracker ??= {
   files: new Map(), folders: new Set(['/']), mounts: [], open: new Map(),
   scripts: {}, // 'parse.mjs' -> the script as a function, for one that runs in this thread
   workers: {}, // 'track.mjs' -> the file of the worker that runs it
-  programs: {}, // 'ffmpeg' -> what stands in for it here
+  programs: {}, // 'ffmpeg', or a script that is run some other way ('parse.mjs') -> what stands in for it here
   children: new Map(), nextPid: 2,
   said: [], // the last lines the scripts wrote for a person at a terminal (their stderr), newest last
   openUrl: null, // (url, onPicture) -> close: the stream of a shared window's pictures, where the app runs

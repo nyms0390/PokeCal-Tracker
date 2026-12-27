@@ -1,7 +1,7 @@
 // The processes the tracker starts, in a browser. What Node runs as a script of its own runs here either in this thread
-// (T.scripts: parse.mjs, live.mjs, as functions that get their own `process`) or in a worker (T.workers: track.mjs, the
-// finder), and ffmpeg and ffprobe are what T.programs puts in their place. A child has the parts of Node's that the
-// tracker uses: stdin.end(), stdout and stderr, 'close', kill().
+// (T.scripts: live.mjs, as a function that gets its own `process`) or in a worker (T.workers: track.mjs, the finder), and
+// ffmpeg, ffprobe and the parser (web/parser.mjs) are what T.programs puts in their place. A child has the parts of
+// Node's that the tracker uses: stdin.end(), stdout and stderr, 'close', kill().
 import { Buffer } from 'buffer';
 import { T, Events, Exit, isExit, said } from './shared.mjs';
 import { Readable } from './stream.mjs';
@@ -81,13 +81,14 @@ function runWorker(child, file, argv) {
   child.signal = (signal) => { if (signal === 'SIGKILL') end(null, signal); else worker.postMessage({ signal }); };
 }
 
-// What stands in for a program: `run(args, { input, out, stopped })` -> its exit code.
-function runProgram(child, run, args) {
+// What stands in for a program: `run(args, { input, out, err, stopped })` -> its exit code.
+function runProgram(child, name, run, args) {
   const stop = new AbortController();
   const input = new Promise((res) => { if (child.stdin.ended) res(Buffer.concat(child.stdin.chunks)); else child.stdin.on('ended', () => res(Buffer.concat(child.stdin.chunks))); });
   child.signal = (signal) => { stop.abort(); child.finish(null, signal); };
-  Promise.resolve().then(() => run(args, { input, out: (chunk) => child.stdout.push(chunk), stopped: stop.signal }))
-    .then((code) => child.finish(code ?? 0), (e) => { child.stderr.push(text(`${e.message}\n`)); child.finish(1); });
+  const err = (s) => { said(name, s); child.stderr.push(text(s)); };
+  Promise.resolve().then(() => run(args, { input, out: (chunk) => child.stdout.push(chunk), err, stopped: stop.signal }))
+    .then((code) => child.finish(code ?? 0), (e) => { err(`${e.message}\n`); child.finish(1); });
 }
 
 export function spawn(name, args = [], options = {}) {
@@ -97,7 +98,7 @@ export function spawn(name, args = [], options = {}) {
   const script = name === process.execPath ? base(args[0]) : null;
   if (script && T.scripts[script]) runScript(child, T.scripts[script], args);
   else if (script && T.workers[script]) runWorker(child, T.workers[script], args);
-  else if (!script && T.programs[name]) runProgram(child, T.programs[name], args);
+  else if (T.programs[script ?? name]) runProgram(child, script ?? name, T.programs[script ?? name], args);
   else { child.signal = () => {}; setTimeout(() => { T.children.delete(child.pid); child.emit('error', missing(script ?? name)); }, 0); }
   return child;
 }
