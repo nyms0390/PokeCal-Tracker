@@ -73,6 +73,8 @@ function ownHp(raw, max) {
   }
   const groups = raw.split(/[^0-9]+/).filter(Boolean), digits = groups.join(''), M = String(max);
   if (groups.length === 2 && groups[1].endsWith(M) && +groups[0] <= max) return { cur: +groups[0], max };
+  // The "/" and the maximum's first digit read as one letter: "171n77" is 171 of 177, not 17.
+  if (groups.length === 2 && groups[1] === M.slice(1) && digits.length > M.length && +groups[0] <= max) return { cur: +groups[0], max };
   if (!digits.endsWith(M)) return null;
   let rest = digits.slice(0, -M.length);
   if (!rest) return null;
@@ -1628,7 +1630,38 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       });
     }
   }
-  const isHeal = (e) => ['heal', 'terrain'].includes(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? ''));
+  dropDigitSlips();
+  // A number can settle with a digit too many or too few ("138/206" for 38, "10%" for 100%): the reader reads the same
+  // picture the same way each time. HP does not come back to the very number it left without a heal, so one that
+  // differs by that digit from the number before it, which is also the number after it, was never there. What comes
+  // before the first number is full HP.
+  function dropDigitSlips() {
+    const slip = (a, b) => {
+      const [short, long] = [String(a), String(b)].sort((x, y) => x.length - y.length);
+      return a > 0 && b > 0 && long.length === short.length + 1 && [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
+    };
+    const seen = {}; // "side:species" -> its numbers in order, those of the choose screens too
+    for (const [k, list] of Object.entries(settled)) seen[k] = list.map((s) => ({ v: s.v, t0: s.t0, s }));
+    for (const tu of turns) for (const side of ['you', 'opp']) for (const a of Object.values(tu.snapshot?.active[side] ?? {})) {
+      if (a.hp) (seen[`${side}:${a.species}`] ??= []).push({ v: a.hp.pct ?? a.hp.cur, t0: tu.t, a });
+    }
+    for (const [k, list] of Object.entries(seen)) {
+      const [side, sp] = k.split(':');
+      const healed = (t) => events.some((e) => e.side === side && base0(e.species ?? '') === sp
+        && ((e.type === 'hp' && isHeal(e) && Math.abs(e.t - t) <= 4) || (e.type === 'move' && MOVE_DATA.get(e.move)?.flags?.heal && t >= e.t && t - e.t <= 12)));
+      const runs = [];
+      for (const x of list.sort((p, q) => p.t0 - q.t0)) if (runs.at(-1)?.v === x.v) runs.at(-1).of.push(x); else runs.push({ v: x.v, t0: x.t0, of: [x] });
+      runs.forEach((r, i) => {
+        const before = i ? runs[i - 1].v : game?.partial ? null : pctSide(side) ? 100 : ownMax[sp], after = runs[i + 1];
+        if (before == null || after?.v !== before || !slip(r.v, before) || healed(r.v < before ? after.t0 : r.t0)) return;
+        for (const { s, a } of r.of) {
+          if (s) settled[k].splice(settled[k].indexOf(s), 1);
+          else a.hp = pctSide(side) ? { pct: before } : { ...a.hp, cur: before };
+        }
+      });
+    }
+  }
+  function isHeal(e) { return ['heal', 'terrain'].includes(e.cause) || (e.cause === 'item' && /Berry|Leftovers/.test(e.item ?? '')); }
   // The changes among a Pokémon's settled values from `t0` to `t1`, starting at `start`: { from, to, up, t }. A number seen
   // rising to a value below the last one known (or falling to one above it) was not read after the change before:
   // that one is listed too, with its end unknown (`to: null`).
@@ -1819,9 +1852,20 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const read = new Map([...pairs].filter(([, s]) => s.to != null).map(([e, s]) => [e, s.to]));
       const eventOf = new Map([...pairs].map(([e, s]) => [s, e]));
       const moveAt = (s) => turnMoves.filter((e) => e.t <= s.t).at(-1);
+      // A change of a known size was still running where its number stood for a moment or the plate went away: as far as
+      // that size goes, from the value it started at, it is one change (in % a rounding more).
+      const sameRun = (e, from, to, up) => {
+        const d = deltaOf(e, m.side, m.max);
+        return d != null && d !== 0 && from != null && to != null && up === d > 0 && Math.abs(to - from) <= Math.abs(d) + (pctSide(m.side) ? 1 : 0);
+      };
       // The hits of a multi-hit move are one change: drops in a row under one attack join the one that has its event.
       const join = (s, o) => {
         const e = o && eventOf.get(o);
+        if (e && s.up != null && s.up === o.up && s.to != null && o.to != null && sameRun(e, steps.indexOf(s) < steps.indexOf(o) ? s.from : pairs.get(e)?.from, s.up ? Math.max(s.to, o.to) : Math.min(s.to, o.to), s.up)) {
+          read.set(e, s.up ? Math.max(read.get(e), s.to) : Math.min(read.get(e), s.to));
+          eventOf.set(s, e);
+          return true;
+        }
         if (s.up !== false || o?.up !== false || s.to == null || o.to == null || e?.cause !== 'move' || moveAt(s) !== moveAt(o)) return false;
         read.set(e, Math.min(read.get(e), s.to));
         eventOf.set(s, e);
@@ -1888,7 +1932,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         const way = Math.sign(v - last.from);
         // The number was still running when the plate went away, or the plate was misread (a hit that stops above what it
         // read, with no heal after it): the choose screen has where it stopped.
-        if (last.from != null && ((Math.abs(end - v) <= 2 && Math.sign(end - v) === way) || (way < 0 && end > v && end < last.from))) last.to = end;
+        if (last.from != null && ((Math.abs(end - v) <= 2 && Math.sign(end - v) === way) || (Math.sign(end - v) === way && sameRun(last, last.from, end, way > 0)) || (way < 0 && end > v && end < last.from))) last.to = end;
         else emit({ type: 'hp', t: tEnd - 0.01, src: 'ocr', conf: 'unsure', raw: 'choose-screen diff', side: m.side, slot: m.slot,
           species: nameAt(m.side, m.species, tEnd), from: v, to: end, unit: unitOf(m.side), cause: 'unknown' });
       }

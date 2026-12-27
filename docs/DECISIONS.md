@@ -543,3 +543,12 @@ Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and ad
 - **The Battle page tags the disguised steps "as Kingambit"** (owner's pick of 2026-12-27 from three sketches by a Fable designer, `zoroark-mark/mockup.png` in the project files: A, Zoroark named with the page's grey pill for what the game showed; B named the shown Pokémon with an "is Zoroark" tag; C marked only the two ends). The pill stands on each disguised step, in the sentence over the field, on the board card and on the readings of Zoroark's card (not yet on a broadcast's joint review), and is gone from the break on. A line whose Pokémon is corrected by hand loses the tag. The break reads "lost its illusion" (的幻覺解除了), also on a folded turn's line (幻覺解除). Differs from the sketch: when a step is a hit ("X's move hit Y"), the sentence over the field carries no pill; the board card beside it does.
 - **Not tried on a real game**: no recording with a Zoroark exists, the plates' and the preview's picture of Zoroark is untested, and whether Champions prints the break line before the knock-out line as the main games do is assumed.
 
+
+## An HP number with a digit too many or too few is no change of HP (2026-12-27)
+
+From the readings of the owner's two captures of 27 December, saved with their reading.
+
+- **"171n77" is 171 of 177.** The "/" and the first digit of the maximum were read as one letter, and the parser took 17.
+- **A digit slip is known by its return.** The reader reads one picture the same way each time, so "138/206" for 38 and "10%" for 100% settled like true numbers. HP does not come back to the very number it left without a heal: a number that differs by one digit from the one before it, which is also the one after it, is dropped, on choose screens too. With a heal line, or a healing move of that Pokémon, both changes stay.
+- **A heal or loss of a known size is one change**, also where its number was read on its way (138, 143, 149 for Grassy Terrain's 11).
+- **Limit**: a slip that is followed by a true change before the right number is read again is still taken as read.
