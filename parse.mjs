@@ -4,6 +4,7 @@
 // The source profile (profiles/*.json) comes from --profile, else fasttrack's header line, else ipad-zh.
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
+import { creditDisguise } from './disguise.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm, speciesName, battleForm, sameInBattle } from './lexicon.mjs';
 import * as zh from './templates.mjs';
@@ -1874,6 +1875,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
   if (forfeitAt && !ended) emit({ ...forfeitAt, type: 'end', conf: 'unsure', winner: null, forfeit: true });
   fixForms(events, frames);
+  creditDisguise(events, lex);
   events[0].players.you = playerNames.you ?? null;
   events[0].players.opp = playerNames.opp ?? null;
   const used = Object.fromEntries(Object.entries(usedNicknames).filter(([, t]) => Object.keys(t).length));

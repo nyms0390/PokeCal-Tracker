@@ -532,3 +532,13 @@ Step 2 of the plan above; the owner, on being told where step 1 shows: "Nvm, fol
 - **What a missed line can still do**: each rule is silent for the causes named in the README, and the Sitrus rule only speaks of a Pokémon never read at three quarters or less before the hit (half or less with a quarter back is at most that). A game where the item acted and a second effect cancelled it exactly, both unread and neither on that list, would still be read wrongly. Two review rounds found 12 such cases, all closed; the list is long because the rule rests on HP not changing, and that is the cost of this kind of rule.
 - **Not built**: Air Balloon and Eject Button (1% use each), Lum Berry and Mental Herb rules, which wait for the log lines of the later steps.
 
+## A disguised Zoroark's stay is written as Zoroark's (2026-12-27)
+
+Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and adds to the turn log: "Go ahead." The log addition `shownAs` is the one he agreed to on 2026-12-26 (decision 4).
+
+- **In the log, not only in the review**: `disguise.mjs` runs at the end of the parser, so the Battle page, the review and a saved file all see one Pokémon for the stay. `species` is Zoroark and `shownAs` is what the game showed.
+- **Two proofs are built**: the "illusion wore off" line (certain), and, only with a Zoroark on that side's team as the preview or the team sheet names it, a move the shown Pokémon cannot learn and Zoroark can (his Kingambit and Shadow Ball case). His rule that the question starts at the picking stage is the gate: with no Zoroark read among their six, only the break line counts.
+- **Nothing is made up at the break**: the knock-out of the shown Pokémon, the switch that brought "Zoroark" in and the HP it was "found" at are taken out; the hit that broke the disguise ends at the HP Zoroark was left with. A knock-out in disguise is Zoroark's, once.
+- **Not built in this step**: the other proofs of the plan (an effectiveness line that fits Normal and Ghost only, a Speed the shown Pokémon cannot reach, a status its types forbid, your own Zoroark from its maximum HP), the proofs that a stay is the real Pokémon, setting an unproven stay aside when its readings contradict, and a mark on the Battle page for the disguised steps (needs a sketch). Until then the page shows such a stay as Zoroark from its first line.
+- **Not tried on a real game**: no recording with a Zoroark exists, the plates' and the preview's picture of Zoroark is untested, and whether Champions prints the break line before the knock-out line as the main games do is assumed.
+
