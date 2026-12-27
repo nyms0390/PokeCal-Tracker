@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle · PokéCal Tracker</title>
 <link rel="stylesheet" href="./app.css">
+<!-- Before the body: only there can a script hold back the first paint, which is then in the chosen language. -->
+<script type="module" blocking="render" src="./replay.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#main" data-t>Skip to content</a>
@@ -100,6 +102,5 @@
   </main>
 </div>
 <datalist id="pokemon-names"></datalist>
-<script type="module" blocking="render" src="./replay.js"></script>
 </body>
 </html>

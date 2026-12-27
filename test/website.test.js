@@ -61,6 +61,8 @@ test('the site holds every page and module the app serves, and each page starts 
     const html = readFileSync(join(site, page), 'utf8');
     const boot = html.indexOf('src="./web.js"'), own = html.search(/src="\.\/(import|replay)\.js"/);
     assert.ok(boot > 0 && boot < own, `${page} loads web.js first`);
+    // A browser lets a script hold back the first paint only from the head; from the body the page showed in English first.
+    assert.ok(own < html.indexOf('<body>') && html.match(/<script type="module" blocking="render"/g).length === 2, `${page} is drawn in its language from the first`);
   }
 });
 

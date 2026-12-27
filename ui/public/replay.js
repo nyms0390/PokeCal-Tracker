@@ -873,14 +873,16 @@ function useLive(next) {
   if (!games.length) { $('[data-picker]').hidden = true; nothingToReplay(); say(log.message ?? log.hint ?? 'No battle was read.'); }
   else if (log.message) { const { message } = log; say('The capture ended early: {why}', { why: () => told(message) }); };
 }
+let pollFailed = false; // the status line holds a poll's own error: only that is cleared by the next poll that works
 async function watch() {
   clearTimeout(liveTimer);
   try {
     const next = await api(`/api/logs/${encodeURIComponent(params.get('id'))}`);
-    if (live()) say('');
+    if (live() && pollFailed) say('');
+    pollFailed = false;
     useLive(next);
   } catch (e) {
-    say(e);
+    say(e); pollFailed = true;
     // Deleted meanwhile: nothing more will come. Any other failure (the app restarting) is asked again.
     if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; share.endShare(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-replay]').hidden = true; return; }
     liveTimer = setTimeout(watch, LIVE_POLL_MS); }
