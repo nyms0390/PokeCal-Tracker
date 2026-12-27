@@ -250,6 +250,36 @@ test('a read that lost the start of a name amid good reads of the message is no 
   assert.deepEqual(of(b.log(), 'move').map((e) => e.species), ['Incineroar']);
 });
 
+test('a message read whole between two misreads of it stays, and so does another message between two alike', () => {
+  const b = opening();
+  b.say(20, '虎虎使出了閃焰衝鋒！');
+  for (const t of [20.25, 20.5, 20.75, 21]) b.say(t, '熾焰咆哮虎使出了閃焰衝鋒！');
+  b.say(21.25, '虎虎使出了閃焰衝鋒！');
+  for (const t of [30, 30.5, 31, 32.5, 33]) b.say(t, '熾焰咆哮虎的攻擊降低了！');
+  for (const t of [31.5, 31.75, 32]) b.say(t, '皮可西的攻擊降低了！');
+  b.choose(50, START);
+  const log = b.log();
+  assert.ok(of(log, 'move').some((e) => e.species === 'Incineroar'));
+  assert.deepEqual([...new Set(of(log, 'stat').map((e) => e.species))].sort(), ['Clefable', 'Incineroar']);
+});
+
+test('a game with neither its start nor its end read is not joined to the next one', () => {
+  for (const first of [false, true]) {
+    const b = battle('上吧！皮可西和熾焰咆哮虎！');
+    if (first) { b.say(-300, '訓練家派出了風妖精和烈咬陸鯊！'); b.say(-297, '上吧！皮可西和熾焰咆哮虎！'); b.choose(-290, START); b.say(-280, '皮可西使出了月亮之力！'); }
+    b.say(-200, '被對手打敗了！');
+    const hurt = { ...START, opp_left: ['風妖精', '40%'] };
+    b.choose(-100, hurt); b.say(-90, '皮可西使出了月亮之力！'); b.choose(-80, hurt); b.say(-70, '熾焰咆哮虎使出了擊掌奇襲！');
+    b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.choose(40, START);
+    const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+    assert.deepEqual(of(log, 'match').map((e) => e.partial ?? false), first ? [false, true, false] : [true, false]);
+    assert.deepEqual(of(last, 'turn').map((e) => [e.n, e.t]), [[1, 10], [2, 40]]);
+    assert.equal(of(last, 'lead').length, 4);
+    assert.deepEqual(hps(last, 'Whimsicott'), []);
+    assert.equal(of(log.slice(log.findIndex((e) => e.partial), log.indexOf(last[0])), 'turn').length, 2);
+  }
+});
+
 test('two Pokémon that use the same move one after the other are two moves', () => {
   const b = opening();
   for (const t of [20, 20.25, 20.5]) b.say(t, '皮可西使出了守住！');

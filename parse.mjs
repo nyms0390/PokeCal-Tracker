@@ -365,6 +365,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const bare = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');
   const sameBox = (a, b) => { const A = bare(a), B = bare(b); return !!A && levenshtein(A, B) <= Math.max(1, Math.floor(Math.max(A.length, B.length) * 0.1)); };
 
+  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   const boxes = []; // the message box on each sample: {f, msg, parts, rest, pieces}
   const sentences = []; // {text, t, frame, last}
   const tails = []; // text after the last sentence end in a frame: {text, t, frame}
@@ -402,14 +403,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
     return same.filter((o) => o.pieces === 1).length > same.length / 2;
   };
-  // A message leaves the box once and does not come back: a read between two reads of one message, both within 2.5 s, is
-  // that message misread, however much of it is lost ("麗麗使出了水流噴射！" amid "瑪力露麗使出了水流噴射！"). It has to
-  // share half of its text: a pop-up or a scene can be read in the box too.
+  // A message leaves the box once and does not come back, and stands for more than one read. So a text read once between
+  // two reads of one message, all within 2.5 s, is that message with some of it lost ("麗麗使出了水流噴射！" amid
+  // "瑪力露麗使出了水流噴射！"). It has to share half of the message's text: a pop-up can be read in the box too.
   const midway = (i) => {
     const b = boxes[i], around = (step) => { const out = []; for (let j = i + step; boxes[j] && Math.abs(boxes[j].f.t - b.f.t) <= 2.5; j += step) out.push(boxes[j].msg); return out; };
-    const after = around(1);
-    return END.test(b.msg) && around(-1).some((m) => m !== b.msg && after.includes(m) && END.test(m) && !sameBox(m, b.msg)
-      && levenshtein(bare(m), bare(b.msg)) <= Math.max(bare(m).length, bare(b.msg).length) / 2);
+    const before = around(-1), after = around(1), size = (m) => bare(m).length;
+    if (!END.test(b.msg) || [...before, ...after].some((m) => sameBox(m, b.msg))) return false;
+    return before.some((m) => after.includes(m) && aMessage(m) && size(m) > size(b.msg) && levenshtein(bare(m), bare(b.msg)) <= size(m) / 2);
   };
   for (const [i, b] of boxes.entries()) {
     if (strayMark(b) || midway(i)) continue;
@@ -445,7 +446,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // Prefer the most frequent full read (typing partials are shorter and rarer). A read that is a message of the game
   // goes before one that is none, however often the reader made the same slip ("wasdamaged by the recoil!" three
   // times, the message as it stands once).
-  const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
   for (const s of sentences) {
     const tally = new Map();
     for (const r of s.reads) tally.set(r, (tally.get(r) ?? 0) + 1);
@@ -2010,7 +2010,10 @@ function splitGames(frames) {
     const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
     if (!prev?.end) return Math.min(select?.t ?? Infinity, s.t - 5);
     const over = Math.min(prev.end.last + 1, s.t);
-    return profile.preview ? over : Math.max(over, s.t - 5);
+    if (!profile.preview) return Math.max(over, s.t - 5);
+    // A game whose start and end were both missed can stand between: this one starts after its last line and screen.
+    const played = Math.max(...shown.filter((f) => f.t < s.t).map((f) => f.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves && !isEnd(x)).map((x) => x.last));
+    return played > prev.end.last ? Math.min(played + 0.01, s.t) : over;
   };
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
@@ -2050,18 +2053,28 @@ function splitGames(frames) {
       if (!(end || ranOut || s.t - last >= IDLE || fresh)) continue;
       cur.end = end;
     }
-    games.push({ t: s.t, from: from(cur ?? (before ? { t: -Infinity, end: before } : null), s), end: null, after: !!before });
+    games.push({ t: s.t, from: from(cur ?? (before ? { t: -Infinity, end: before } : null), s), end: null, before });
   }
   if (games.length) games.at(-1).end = lastEnd(games.at(-1).t, Infinity);
   // No leads line at all: one game, partial if the recording starts mid-battle.
   if (!games.length) return [{ frames, partial: sentences.some((x) => x.tp?.resolves) }];
 
   const out = [];
-  const head = frames.filter((f) => f.t < games[0].from);
-  const battle = sentences.some((x) => x.t < games[0].from && x.tp?.resolves);
-  if (battle && head.some((f) => f.choose)) out.push({ frames: head, partial: true });
-  else if (!games[0].after) games[0].from = -Infinity;
+  // What was played before a game and after the end before it, with no start or end of its own read: a partial game. On a
+  // broadcast such a stretch is highlights, so there only what comes before the first game is kept.
+  const played = (a, b, screens) => {
+    const fs = frames.filter((f) => f.t >= a && f.t < b);
+    const is = screens.some((f) => f.t >= a && f.t < b) && sentences.some((x) => x.t >= a && x.t < b && x.tp?.resolves);
+    if (is) out.push({ frames: fs, partial: true });
+    return is;
+  };
+  const over = (end) => end.last + 1, chosen = frames.filter((f) => f.choose);
   games.forEach((g, i) => {
+    const end = i ? games[i - 1].end : g.before;
+    if (end && profile.preview) {
+      if (!i) played(-Infinity, over(end), chosen);
+      played(over(end), g.from, shown);
+    } else if (!i && !played(-Infinity, g.from, chosen) && !end) g.from = -Infinity;
     // No end line: stop just after the game's last battle message (what follows is menus or a cut).
     const lastMsg = sentences.filter((x) => x.t >= g.t && x.t < (games[i + 1]?.from ?? Infinity) && x.tp?.resolves).at(-1);
     // A plate can come up seconds after its message (over 5 s after some attacks) and then has to settle.
