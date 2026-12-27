@@ -15,7 +15,8 @@ test('one card for each opposing Pokémon: narrowed ones first, then those nothi
   assert.deepEqual(v.cards.map((c) => [c.species, c.state]), [['Kingambit', 'narrowed'], ['Garchomp', 'narrowed'], ['Sneasler', 'unread'], ['Delphox', 'open']]);
   assert.deepEqual(v.missing, []);
   const [kingambit, garchomp, sneasler, delphox] = v.cards;
-  assert.deepEqual([garchomp.fits, garchomp.total, garchomp.unsure, kingambit.unsure], [23, 45, true, false]);
+  // 22, not 23: its Earthquake in turn 3 cost it no HP, which takes the one Life Orb set the other readings left.
+  assert.deepEqual([garchomp.fits, garchomp.total, garchomp.unsure, kingambit.unsure], [22, 45, true, false]);
   for (const list of [garchomp.items, garchomp.spreads, kingambit.items]) assert.ok(Math.abs(list.reduce((a, x) => a + x.share, 0) - 1) < 1e-9);
   assert.equal(garchomp.items[0].name, 'Choice Scarf');
   assert.deepEqual(kingambit.spreads.map((s) => [s.nature, s.sp.spe]), [['Adamant', 32]]);
@@ -28,18 +29,24 @@ test('a reading names the step it was made on, whether or not the game has a mat
   const [events] = games('live-1');
   const team = fixture('live-1', 'team.txt');
   const readings = (log) => view(log, team).cards.find((c) => c.species === 'Garchomp').readings;
-  const [quake] = readings(events);
+  // Before it on the card: the Earthquake of turn 3 that cost Garchomp no HP (no Life Orb).
+  const [orb, quake] = readings(events);
+  assert.deepEqual([orb.text, orb.kind, orb.turn], ['Dealt damage with Earthquake and lost no HP', 'Item', 3]);
   assert.equal(quake.text, 'Earthquake did 85 HP to your Annihilape');
   assert.deepEqual([quake.turn, quake.fits, quake.total, quake.unsure], [4, 23, 45, true]);
   const step = events.slice(1)[quake.step];
   assert.deepEqual([step.type, step.species, step.from - step.to], ['hp', 'Annihilape', 85]);
-  assert.equal(readings(events.slice(1))[0].step, quake.step);
+  assert.equal(readings(events.slice(1))[1].step, quake.step);
 });
 
-test('without your stat points it says whose are missing and counts nothing', () => {
+test('without your stat points it says whose are missing and counts no damage or Speed', () => {
   const v = view(games('live-1')[0], '');
   assert.ok(v.missing.includes('Annihilape'));
-  assert.ok(v.cards.filter((c) => c.state !== 'unread').every((c) => c.state === 'waiting' && !c.readings.length));
+  // What a Pokémon's own HP says of its item needs none of your stat points (Garchomp's Earthquake that cost it no HP).
+  const read = v.cards.filter((c) => c.state !== 'unread');
+  assert.ok(read.every((c) => c.readings.every((r) => r.kind === 'Item')));
+  assert.ok(read.filter((c) => !c.readings.length).every((c) => c.state === 'waiting'));
+  assert.deepEqual(read.filter((c) => c.readings.length).map((c) => [c.species, c.readings.map((r) => r.text)]), [['Garchomp', ['Dealt damage with Earthquake and lost no HP']]]);
 });
 
 test('on a broadcast no paste is asked for, with team sheets read or not; in your own view it is', () => {

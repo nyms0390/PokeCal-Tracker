@@ -64,6 +64,21 @@ const TAKES_ANOTHER = ['trace', 'receiver', 'powerofalchemy', 'imposter'];
 // Moves that make another Pokémon move out of its turn.
 const BENDS_ORDER = new Set(['afteryou', 'quash']);
 const STAT_WORDS = { atk: 'Attack', def: 'Defense', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
+// ---- an item, from HP that was read and from how long what its holder set lasted ----
+const ROCKS = { rain: 'Damp Rock', sun: 'Heat Rock', sand: 'Smooth Rock', snow: 'Icy Rock' };
+const WEATHER_WORD = { rain: 'rain', sun: 'sun', sand: 'sandstorm', snow: 'snow' };
+const LASTS = [5, 8]; // turns, without and with the item that makes it last
+// A Pokémon that pays HP for its own move, beyond recoil: what it has left after says nothing of what it ate.
+// Abilities that turn a move into HP for the Pokémon hit by it.
+const HEALED_BY_A_MOVE = ['dryskin', 'waterabsorb', 'voltabsorb', 'eartheater'];
+// Your moves after which a berry that was not eaten says nothing: they stop the healing, or eat or burn the berry.
+const STOPS_BERRY = new Set(['psychicnoise', 'healblock', 'bugbite', 'pluck', 'incinerate', 'embargo']);
+// What sets a weather or a terrain as its holder comes in.
+const SETS_ON_ENTRY = { rain: ['drizzle'], sun: ['drought', 'orichalcumpulse'], sand: ['sandstream'], snow: ['snowwarning'], grassy: ['grassysurge'], electric: ['electricsurge', 'hadronengine'], psychic: ['psychicsurge'], misty: ['mistysurge'] };
+const COSTS_HP = new Set(['substitute', 'bellydrum', 'curse', 'clangoroussoul', 'filletaway', 'shedtail', 'mindblown', 'steelbeam', 'chloroblast', 'painsplit', 'explosion', 'selfdestruct', 'mistyexplosion', 'memento', 'finalgambit', 'healingwish', 'lunardance']);
+// Abilities with which a Life Orb costs nothing, or that heal a tenth back at the end of a turn.
+const NO_ORB_LOSS = ['sheerforce', 'magicguard', 'klutz', ...HEALED_BY_A_MOVE, 'poisonheal'];
+const an = (name) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 const isRule = (check) => check.kind === 'item' || check.kind === 'ability';
 // An item and an ability together, as one thing a set has that no stat points change.
 const variantOf = (c) => (c.ability ? `${c.item}|${c.ability}` : c.item);
@@ -538,6 +553,17 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   let called = new Set(); // "side:id" of each Pokémon that used a move this turn which uses another one
   const landed = new Set(); // "side:id" of each Pokémon the last move hit
   const fainted = new Set(); // "side:id" of each Pokémon that fainted this game
+  const lasting = new Map(); // 'weather' | 'terrain' | 'screen|name|side' -> { value, since, by, side, known } of what is on now and who set it
+  let counted = true; // every choose screen since the game began is in the log, so turns can be counted
+  let quiet = null; // what this turn's HP readings may still say of an item, judged at the next choose screen
+  let seeded = false; // a Leech Seed was used this game: HP moves between the sides at the end of each turn
+  let worn = false; // a Curse or a Salt Cure was used this game: HP goes at the end of each turn
+  let cameIn = []; // [side, species] of whoever came in this turn
+  let roomed = false; // a Magic Room was used this game: items may be doing nothing
+  const wished = new Set(); // the sides that used Wish this game: it heals a turn later, whoever stands there
+  const lowAt = new Map(); // an opposing Pokémon -> the line of its first HP reading at three quarters or less (-1: its berry may be gone or stopped some other way). From there on a Sitrus Berry may be eaten already: half or less with a quarter back is at most that, also where the low point was not read
+  const lastShare = new Map(); // an opposing Pokémon -> its HP as last read
+  let ended = []; // a weather, terrain or screen that ended this turn, judged at the next choose screen: [{ key, rec, total }]
   const abilityUnknown = new Set(); // "side:id" of each Pokémon on the field whose ability may not be the one it came with
   const disguises = new Map(); // side -> whether a Zoroark is known on its team
   let bent = false; // a move this turn made another Pokémon move out of its turn
@@ -566,6 +592,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
       for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted, evolved, abilityUnknown]) x.clear();
       bent = false; entered = [];
+      lasting.clear(); counted = true; quiet = null; seeded = false; roomed = false; worn = false; cameIn = []; wished.clear(); lowAt.clear(); lastShare.clear(); ended = [];
       history.clear();
       replayed = false;
       continue;
@@ -586,6 +613,22 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       helped = new Set();
       replayed = false;
       bent = false;
+      if (e.n !== turn + 1) { counted = false; lasting.clear(); quiet = null; ended = []; }
+      if (quiet) checkQuiet(e);
+      for (const x of ended) lasted(x.key, x.rec, x.total);
+      ended = [];
+      cameIn = [];
+      // An ability that came in with the leads set it, unless another lead could have: the log names the one it saw.
+      if (e.n === 1) for (const [k, rec] of lasting) if (rec.ability && ['you', 'opp'].some((side) => Object.values(e.active?.[side] ?? {}).some((a) => a && !(side === rec.side && baseId(a.species) === baseId(rec.species)) && canHave(side, a.species, SETS_ON_ENTRY[rec.value] ?? [])))) lasting.delete(k);
+      // HP at three quarters or less, or more HP than was last read with nothing read for it: a Sitrus Berry may be eaten.
+      for (const a of Object.values(e.active?.opp ?? {})) {
+        if (!a || a.hp?.pct == null) continue;
+        const id = ref('opp', a.species), was = lastShare.get(id);
+        if ((a.hp.pct <= 75 && !lowAt.has(id)) || (was != null && a.hp.pct > was + 1)) lowAt.set(id, -1);
+        lastShare.set(id, a.hp.pct);
+      }
+      quiet = joint ? null : { n: e.n, at, active: e.active ?? {}, field: e.field ?? {}, hp: new Map(), moves: [], dealt: new Map(), left: new Map(), touched: [], swapped: new Set(), heals: new Set() };
+      checkTurnsLeft(e);
       // The leads come in as the game starts; a later choose screen brings nobody in.
       entered = turn === 0 ? ['you', 'opp'].flatMap((side) => Object.values(e.active?.[side] ?? {}).map((a) => [side, a.species])) : [];
       turn = e.n;
@@ -618,8 +661,10 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       continue;
     }
     if (e.type === 'switch') {
-      if (e.out) { history.leaves(ref(e.side, e.out)); abilityUnknown.delete(ref(e.side, e.out)); }
+      if (e.out) { history.leaves(ref(e.side, e.out)); abilityUnknown.delete(ref(e.side, e.out)); quiet?.swapped.add(ref(e.side, e.out)); }
       if (e.in) {
+        quiet?.swapped.add(ref(e.side, e.in));
+        cameIn.push([e.side, e.in]);
         abilityUnknown.delete(ref(e.side, e.in));
         entered.push([e.side, e.in]);
         active.set(key(e.side, e.slot), e.in);
@@ -686,6 +731,14 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
         }
       }
       entered = [];
+      quiet?.moves.push(m);
+      ended = [];
+      if (move?.flags?.heal || move?.id === 'pollenpuff') quiet?.heals.add(m.side);
+      if (move?.id === 'wish') wished.add(m.side);
+      if (move?.id === 'leechseed') seeded = true;
+      if (move?.id === 'magicroom') roomed = true;
+      if (['curse', 'saltcure'].includes(move?.id)) worn = true;
+      if (m.side === 'you' && STOPS_BERRY.has(move?.id)) for (const [slot, species] of active) if (slot.startsWith('opp')) lowAt.set(ref('opp', species), -1);
       if (BENDS_ORDER.has(move?.id)) bent = true;
       // From here on its user and whoever it was used on may have another ability, or none.
       if (CHANGES_ABILITY.has(move?.id)) for (const slot of [key(m.side, m.slot), ...(m.targets?.length ? m.targets : active.keys())]) if (active.has(slot)) abilityUnknown.add(ref(slot.split('.')[0], active.get(slot)));
@@ -697,8 +750,19 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       }
       continue;
     }
+    if (e.type === 'field' && !replayed) { checkLasting(e); continue; }
     // Whoever is hit, by its partner too. The hit comes after the board it met was taken.
     if (e.type === 'hp' && e.side && entryOf(ctx, e.species)) {
+      if (quiet) {
+        const id = ref(e.side, e.species);
+        if (!quiet.hp.has(id)) quiet.hp.set(id, []);
+        quiet.hp.get(id).push({ at, e, by: e.cause === 'move' ? lastMove : null });
+      }
+      if (e.side === 'opp' && e.to != null) {
+        const id = ref('opp', e.species);
+        if (e.to <= 75 && !lowAt.has(id)) lowAt.set(id, at);
+        lastShare.set(id, e.to);
+      }
       if (e.cause === 'move' && lastMove) history.hit(ref(e.side, e.species), ref(lastMove.side, lastMove.species), lastMove.moveEntry, e);
       else history.hurtOtherwise(ref(e.side, e.species), e);
       // A touch passes Mummy on (or swaps Wandering Spirit) between the two.
@@ -709,6 +773,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
       lastMove.read = true;
       if (e.effect !== 'immune') landed.add(ref(e.side, e.species));
+      noteHit(lastMove, e);
       checkHit(lastMove, e);
       setHp(e);
       continue;
@@ -876,6 +941,133 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
     }
   }
 
+  // What was read rules an item out for every spread: `impossible(item)` says which. Said once per rule, never weighed.
+  // shown: how to name the item it was shown to hold, where that speaks against the rule.
+  function itemRule(side, species, rule, text, impossible, said, shown = () => 'one', step = at) {
+    const t = unitFor(side, species);
+    if (!t || t.checks.some((c) => c.rule === rule)) return; // said once: it does not change
+    const fits = t.candidates.map((c) => ({ id: c.id, ok: !impossible(c.item) }));
+    if (fits.every((f) => f.ok)) return;
+    // An item that was shown stands: then something was misread, which says nothing of the spread.
+    if (t.itemKnown) {
+      if (!t.misread.has(rule)) addNote(`${text}, but it was shown to hold ${shown(t.candidates[0].item)}: one of these is likely misread, so this is not counted`);
+      t.misread.add(rule);
+      return;
+    }
+    t.checks.push({ turn, game, at: step, kind: 'item', rule, text, said, fits, assumed: false });
+    addNote(`${text}: ${summarizeFits(t, fits)}`);
+  }
+
+  // ---------- an item, from how long what its holder set lasted ----------
+
+  // The item that makes it last eight turns instead of five.
+  function extender(what, value) { return what === 'weather' ? ROCKS[value] : what === 'terrain' ? 'Terrain Extender' : 'Light Clay'; }
+  function lastingWord(what, value) { return what === 'weather' ? WEATHER_WORD[value] ?? value : what === 'terrain' ? `${value[0].toUpperCase()}${value.slice(1)} Terrain` : value; }
+  // `total` turns is how long it was seen to last: five rules the item out, eight proves it.
+  function lasted(key, rec, total) {
+    const item = extender(rec.what, rec.value);
+    if (!item || !LASTS.includes(total) || !rec.known || (rec.side !== 'opp' && !joint)) return;
+    const long = total === LASTS[1];
+    const text = `The ${lastingWord(rec.what, rec.value)} ${rec.species} set lasted ${total} turns, so it holds ${long ? an(item) : `no ${item}`}`;
+    itemRule(rec.side, rec.species, `lasts-${rec.what}`, text, (held) => (held === item) !== long, { what: rec.what, value: rec.value, turns: total, item, holds: long }, an);
+  }
+  // A weather, a terrain or a screen starts or ends. The turn a move sets it in is the first of its five (or eight, with
+  // the item), so it ends at the end of turn S + 4; what the leads' abilities set lasts through turn 5. `since` is the
+  // last turn before its first. What an ability sets later is not counted: it may have come in at the start of a turn
+  // or at its end, and the count differs by one.
+  function checkLasting(e) {
+    if (!['weather', 'terrain', 'screen'].includes(e.what)) return;
+    const key = e.what === 'screen' ? `screen|${e.value}|${e.side}` : e.what;
+    const rec = lasting.get(key);
+    if (e.on) {
+      lasting.delete(key);
+      // Whose it is, with the item it came with, and from when: not when it was already on when first seen.
+      const by = e.by?.species && entryOf(ctx, e.by.species) ? e.by : null;
+      const since = e.by?.move ? (turn >= 1 ? turn - 1 : null) : e.by?.ability && turn === 0 ? 0 : null;
+      if (by && !e.late && counted && since != null) lasting.set(key, { what: e.what, value: e.value, since, ability: Boolean(e.by.ability) && !e.by.move, side: by.side, species: by.species, known: !itemUnknown.has(ref(by.side, by.species)) });
+      return;
+    }
+    lasting.delete(key);
+    if (!rec || rec.value !== e.value || !counted || e.late) return;
+    // Ended by a move, it says nothing of how long it would have lasted.
+    const breaks = e.what === 'screen' ? new Set([...BREAKS_SCREENS, 'courtchange']) : e.what === 'terrain' ? ENDS_TERRAIN : new Set();
+    if (turnMoves.some((m) => !m.moveEntry || breaks.has(m.moveEntry.id))) return;
+    if (e.what === 'screen' && cameIn.some(([side, species]) => canHave(side, species, ['screencleaner']))) return;
+    // It runs out at the end of a turn: a move that comes after it says a move ended it, so this waits for the choose screen.
+    ended.push({ key, rec, total: turn - rec.since });
+  }
+  // The turns left that the choose screen shows for the weather, with the turns it has been on already.
+  function checkTurnsLeft(e) {
+    const rec = lasting.get('weather'), left = e.field?.weatherTurns;
+    if (!rec || !counted || !Number.isInteger(left) || e.field?.weather !== rec.value) return;
+    lasted('weather', rec, left + e.n - 1 - rec.since);
+  }
+
+  // ---------- an item, from HP that was read ----------
+
+  // The turn that just ended, with the choose screen after it: HP that did not change is two readings, and where
+  // nothing else touched the Pokémon between them it shows that its item did nothing.
+  function checkQuiet(next) {
+    const q = quiet;
+    if (next.n !== q.n + 1) return;
+    const grassy = [q.field.terrain, next.field?.terrain].includes('grassy');
+    const shown = (screen, side, species) => Object.values(screen?.[side] ?? {}).find((a) => a && baseId(a.species) === baseId(species));
+    const share = (a) => (a?.hp?.pct ?? null);
+    for (const a of Object.values(q.active.opp ?? {})) {
+      if (!a || !entryOf(ctx, a.species)) continue;
+      const id = ref('opp', a.species), after = shown(next.active, 'opp', a.species);
+      if (!after || q.swapped.has(id) || megaOf.has(id) || itemUnknown.has(id) || consumed.has(id) || mayDisguise('opp')) continue;
+      const events = q.hp.get(id) ?? [];
+      const now = share(after);
+      if (now == null) continue;
+      const sure = (x) => x.e.conf !== 'unsure' && x.e.src !== 'inferred' && x.e.to != null;
+      // Life Orb: its move did damage, and from the last HP read before that move to the next choose screen nothing changed.
+      const dealt = q.dealt.get(id);
+      if (dealt && !grassy && !seeded && !roomed && !cameIn.some(([side]) => side === 'opp') && !wished.has('opp') && !q.heals.has('opp') && !dealt.moveEntry.drain && !canHave('opp', a.species, NO_ORB_LOSS)) {
+        const before = events.filter((x) => x.at < dealt.at), later = events.filter((x) => x.at > dealt.at);
+        const from = before.length ? (sure(before.at(-1)) ? before.at(-1).e.to : null) : share(a);
+        if (from != null && !later.length && from === now && now > 0) {
+          itemRule('opp', a.species, 'lifeorb', `${a.species} dealt damage with ${dealt.move} and its HP stayed at ${now}%, so it holds no Life Orb`, (item) => item === 'Life Orb', { move: dealt.move, hp: now }, an, dealt.at);
+        }
+      }
+      // Sitrus Berry: a hit took it from above half to below, and it has no more on the next choose screen.
+      const hit = q.left.get(id);
+      if (hit && counted && !seeded && !roomed && !worn && lowAt.get(id) === hit.at && !STATUS[after.status] && !['sand'].includes(next.field?.weather) && ![...Object.values(q.active.you ?? {}), ...Object.values(next.active?.you ?? {}), ...cameIn.filter(([side]) => side === 'you').map(([, species]) => ({ species }))].some((x) => x && canHave('you', x.species, ['unnerve'])) && !canHave('opp', a.species, ['klutz'])) {
+        const later = events.filter((x) => x.at > hit.at);
+        // An attack after the hit may have reached it, and a move of its own may have cost it HP, with the line unread.
+        const paid = q.moves.some((m) => m.at > hit.at && (!m.moveEntry || m.moveEntry.category !== 'Status' || COSTS_HP.has(m.moveEntry.id)));
+        if (!later.length && !paid && Math.abs(now - hit.to) <= 1) {
+          itemRule('opp', a.species, 'sitrus', `${a.species} was left at ${hit.to}% by ${hit.move} and is at ${now}% on the next choose screen, so it holds no Sitrus Berry`, (item) => item === 'Sitrus Berry', { move: hit.move, left: hit.to, hp: now }, an, hit.at);
+        }
+      }
+    }
+    // Rocky Helmet: your contact move hit it, and your Pokémon has the HP it had, with nothing else read for it.
+    for (const touch of q.touched) {
+      const me = shown(q.active, 'you', touch.species), after = shown(next.active, 'you', touch.species);
+      const id = ref('you', touch.species);
+      if (!me || !after || q.swapped.has(id) || (q.hp.get(id) ?? []).length || grassy || seeded || roomed || cameIn.some(([side]) => side === 'you') || wished.has('you') || q.heals.has('you') || canHave('you', touch.species, HEALED_BY_A_MOVE) || canHave('opp', touch.target, ['klutz'])) continue;
+      if (me.hp?.cur == null || me.hp.cur !== after.hp?.cur) continue;
+      itemRule('opp', touch.target, 'helmet', `your ${touch.species}'s ${touch.move} made contact with ${touch.target} and ${touch.species} lost no HP, so it holds no Rocky Helmet`, (item) => item === 'Rocky Helmet', { move: touch.move, other: touch.species }, an, touch.at);
+    }
+  }
+  // A hit as the turn's HP rules need it: who dealt damage, who was left below half, whom your contact move touched.
+  function noteHit(m, hp) {
+    if (!quiet || !m.moveEntry || m.moveEntry.category === 'Status' || m.conf === 'unsure' || hp.conf === 'unsure' || hp.src === 'inferred' || hp.effect === 'immune') return;
+    if (hp.from == null || hp.to == null || !(hp.from > hp.to)) return;
+    const attacker = ref(m.side, m.species), target = ref(hp.side, hp.species);
+    if (m.side === 'opp' && hp.side === 'you' && !quiet.dealt.has(attacker)) quiet.dealt.set(attacker, m);
+    if (m.side !== 'you' || hp.side !== 'opp') return;
+    const takes = CHANGES_TARGET_ITEM.has(m.moveEntry.id);
+    if (hp.from > 75 && hp.to > 0 && hp.to <= 49 && !takes && lowAt.get(target) === at && !itemUnknown.has(target) && !m.board.itemMoved.has(target)) quiet.left.set(target, { at, to: hp.to, move: m.move });
+    else quiet.left.delete(target);
+    // Contact that the helmet answers: not through Long Reach, Protective Pads or a Punching Glove, nor felt with Magic Guard.
+    const own = ownFor(m.species), held = normalizeId(own?.state.item?.name ?? '');
+    const padded = held === 'protectivepads' || (held === 'punchingglove' && m.moveEntry.flags?.punch);
+    if (m.moveEntry.flags?.contact && !takes && !m.moveEntry.drain && !padded && !canHave('you', m.species, ['longreach', 'magicguard']) && !itemUnknown.has(target) && !megaOf.has(target) && !mayDisguise('opp')) {
+      quiet.touched.push({ species: m.species, move: m.move, target: hp.species, at });
+    }
+  }
+
   function checkPick(m, move) {
     if (m.conf === 'unsure' || move.id === 'struggle') return;
     const id = baseId(m.species) && ref(m.side, m.species);
@@ -885,20 +1077,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
     if (move.id === 'transform' || itemUnknown.has(id)) return;
     const before = picked.get(id);
     picked.set(id, move);
-    const says = (rule, text, impossible, said) => {
-      const t = unitFor(m.side, m.species);
-      if (!t || t.checks.some((c) => c.rule === rule)) return; // said once: it does not change
-      const fits = t.candidates.map((c) => ({ id: c.id, ok: !impossible(c.item) }));
-      if (fits.every((f) => f.ok)) return;
-      // An item that was shown stands: then a move was misread, which says nothing of the spread.
-      if (t.itemKnown) {
-        if (!t.misread.has(rule)) addNote(`${text}, but it was shown to hold one: one of these is likely misread, so this is not counted`);
-        t.misread.add(rule);
-        return;
-      }
-      t.checks.push({ turn, game, at, kind: 'item', rule, text, said, fits, assumed: false });
-      addNote(`${text}: ${summarizeFits(t, fits)}`);
-    };
+    const says = (rule, text, impossible, said) => itemRule(m.side, m.species, rule, text, impossible, said);
     if (before && before.id !== move.id) says('choice', `${m.species} used ${before.name} and ${move.name} without leaving the field, so it holds no Choice item`, (item) => /^Choice /.test(item), { moves: [before.name, move.name] });
     if (move.category === 'Status') says('vest', `${m.species} used ${move.name}, a status move, so it holds no Assault Vest`, (item) => item === 'Assault Vest', { moves: [move.name] });
   }
