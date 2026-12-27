@@ -311,6 +311,47 @@ test('two replacements at once do not split a game whose leads were missed', () 
   assert.equal(of(last, 'faint').length, 2);
 });
 
+// A battle in which the opponent's four faint, or three of them.
+const beaten = (four = true) => {
+  const b = opening();
+  b.say(20, '對手的風妖精倒下了！'); b.say(23, '對手的烈咬陸鯊倒下了！'); b.say(26, '訓練家派出了噴火龍和巨沼怪！');
+  b.choose(40, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] });
+  b.say(50, '對手的噴火龍倒下了！');
+  if (four) b.say(55, '對手的巨沼怪倒下了！');
+  return b;
+};
+const ends = (b) => of(b.log(), 'end').map((e) => [e.winner, e.src]);
+
+test('a game whose result was not read is won by the side that still has a Pokémon when all four of the other fainted', () => {
+  // The owner's game of 2026-12-27 against みどり: the last two fainted and nothing more was read.
+  assert.deepEqual(ends(beaten()), [['you', 'inferred']]);
+  assert.deepEqual(ends(beaten(false)), [], 'one is left');
+  const read = beaten(); read.say(60, '成功戰勝了對手！');
+  assert.deepEqual(ends(read), [['you', 'ocr']], 'the result line stands');
+});
+
+test('four faints do not end a game that goes on, nor one in which both sides have none left', () => {
+  const on = beaten(); on.say(60, '對手的巨沼怪使出了地震！');
+  assert.deepEqual(ends(on), []);
+  const both = beaten();
+  both.say(56, '皮可西倒下了！'); both.say(57, '熾焰咆哮虎倒下了！'); both.say(58, '美納斯倒下了！'); both.say(59, '火神蛾倒下了！');
+  assert.deepEqual(ends(both), []);
+});
+
+test('the pop-up of an ability that sets a terrain or a weather says that it is on when its message was not read', () => {
+  // The owner's game of 2026-12-27 21:16, the fifth: Grassy Surge was read, "腳下青草如茵！" was not, and no turn had the terrain.
+  const fields = (say) => {
+    const b = battle('上吧！皮可西和轟擂金剛猩！');
+    b.raw(7, { ability: [...line('轟擂金剛猩的'), { text: '青草製造者', conf: 1, x: 0, y: 30 }] });
+    if (say) b.say(8, '腳下青草如茵！');
+    b.choose(12, { ...START, you_right: ['轟擂金剛猩', '206/206'] });
+    const log = b.log();
+    return [of(log, 'field').map((e) => [e.t, e.value, e.by?.species, e.conf]), of(log, 'turn')[0].field.terrain];
+  };
+  assert.deepEqual(fields(false), [[[7, 'grassy', 'Rillaboom', 'likely']], 'grassy']);
+  assert.deepEqual(fields(true), [[[8, 'grassy', 'Rillaboom', 'sure']], 'grassy']);
+});
+
 test('two Pokémon that use the same move one after the other are two moves', () => {
   const b = opening();
   for (const t of [20, 20.25, 20.5]) b.say(t, '皮可西使出了守住！');

@@ -698,6 +698,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const by = on && !late ? setBy(base.t, what, value) : null;
     emit({ ...base, type: 'field', conf: 'sure', what, ...(value ? { value } : {}), ...(side ? { side } : {}), on, ...(by ? { by } : {}), ...(late ? { late: true } : {}) });
   }
+  // An ability that sets a weather or a terrain shows its pop-up when it does. So where the message that follows the
+  // pop-up was not read, the pop-up says that it is on.
+  function setUntold(e) {
+    const value = Object.keys(SETTING_ABILITIES).find((v) => SETTING_ABILITIES[v].includes(e.ability));
+    if (!value) return;
+    const what = ['rain', 'sun', 'sand', 'snow'].includes(value) ? 'weather' : 'terrain';
+    if (sentences.some((s) => Math.abs(s.t - e.t) <= 10 && TEMPLATES.some((tp) => tp.kind === what && tp[what] === value && tp.re.test(s.text)))) return;
+    fieldLine({ t: e.t, src: 'ocr', raw: e.raw }, what, true, { value });
+    if (what === 'weather') weather = value; else terrain = value;
+    events.at(-1).conf = 'likely';
+  }
   let lastConfused = null; // {side, species, t}: "X is confused!" comes just before a self-hit
 
   const lastT = frames.at(-1).t;
@@ -822,7 +833,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     if (ev.kind === 'ability') {
       // The first of the showing's reads that names a Pokémon and what it has.
+      const at = events.length;
       for (const f of ev.fs) if (EN ? handleBannerEn({ ...ev, f }) : handleBanner({ ...ev, f })) break;
+      for (const e of events.slice(at)) if (e.ability) setUntold(e);
       continue;
     }
     // message
@@ -833,7 +846,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const m = s.text.match(tp.re);
       if (!m) continue;
       handled = true;
-      const at = events.length;
       s.kind = tp.kind;
       const base = { t: s.t, src: 'ocr', raw: s.rawRead ?? s.text };
       const g = m.groups ?? {};
@@ -1894,11 +1906,24 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   if (forfeitAt && !ended) emit({ ...forfeitAt, type: 'end', conf: 'unsure', winner: null, forfeit: true });
   fixForms(events, frames);
   creditDisguise(events, lex);
+  if (!ended && !forfeitAt) endByFaints(events);
   events[0].players.you = playerNames.you ?? null;
   events[0].players.opp = playerNames.opp ?? null;
   const used = Object.fromEntries(Object.entries(usedNicknames).filter(([, t]) => Object.keys(t).length));
   if (Object.keys(used).length) events[0].nicknames = used;
   return { events, sentences, turns };
+}
+
+// A game whose result was not read is over all the same once every Pokémon a side brought has fainted: the other side
+// won. Not where that side still does something afterwards (one of the faints was misread), nor where both have none left.
+function endByFaints(events) {
+  const fainted = { you: new Map(), opp: new Map() }; // species -> its faint line
+  for (const e of events) if (e.type === 'faint' && fainted[e.side]) fainted[e.side].set(e.species?.replace(/-Mega.*/, ''), e);
+  const out = ['you', 'opp'].filter((side) => fainted[side].size >= TEAM_SIZE);
+  if (out.length !== 1) return;
+  const [side] = out, last = [...fainted[side].values()].reduce((a, b) => (b.t > a.t ? b : a));
+  if (events.slice(events.indexOf(last) + 1).some((e) => e.type === 'turn' || (e.side === side && ['move', 'switch', 'mega'].includes(e.type)))) return;
+  events.push({ type: 'end', t: events.at(-1).t, src: 'inferred', conf: 'likely', raw: `every Pokémon of ${side} fainted`, winner: side === 'you' ? 'opp' : 'you' });
 }
 
 // ---------- regional forms ----------
@@ -2006,6 +2031,7 @@ function splitGames(frames) {
   const lastEnd = (a, b) => sentences.filter((x) => x.t > a && x.t < b && isEnd(x)).at(-1) ?? null;
   // A forfeit line and the result after it are one end: the last of them.
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
+  const teamSelect = (after, before) => frames.find((f) => f.t > after && f.t < before && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8);
   const from = (prev, s) => {
     // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
     const select = prev && !prev.end && profile.preview ? teamSelect(Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)), s.t) : null;
@@ -2036,7 +2062,6 @@ function splitGames(frames) {
     const same = shown.filter((f) => f.t >= first.t && f.t < Math.min(until, next)); // the whole first choice of moves
     if (!same.some((f) => { const hps = PLATES.map((p) => [p, text(f, `${p}_hp`)]).filter(([, hp]) => hp); return hps.length >= 3 && hps.every(([p, hp]) => isFull(p, hp)); })) continue;
     const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && first.t - x.t <= PAIR && x.tp?.resolves);
-  const teamSelect = (after, before) => frames.find((f) => f.t > after && f.t < before && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8);
     const t = Math.min(first.t, said?.t ?? Infinity);
     starts.push({ text: '', t, last: t, tp: { kind: 'start' } });
   }
