@@ -403,14 +403,14 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
     return same.filter((o) => o.pieces === 1).length > same.length / 2;
   };
-  // A message leaves the box once and does not come back, and stands for more than one read. So a text read once between
-  // two reads of one message, all within 2.5 s, is that message with some of it lost ("麗麗使出了水流噴射！" amid
-  // "瑪力露麗使出了水流噴射！"). It has to share half of the message's text: a pop-up can be read in the box too.
+  // A message stands in the box for longer than a second. So a text read once between two reads of one message less than
+  // that apart is no message of its own but the same one with its start lost ("麗麗使出了水流噴射！" amid
+  // "瑪力露麗使出了水流噴射！"): the end of that message, give or take a glyph.
   const midway = (i) => {
-    const b = boxes[i], around = (step) => { const out = []; for (let j = i + step; boxes[j] && Math.abs(boxes[j].f.t - b.f.t) <= 2.5; j += step) out.push(boxes[j].msg); return out; };
-    const before = around(-1), after = around(1), size = (m) => bare(m).length;
-    if (!END.test(b.msg) || [...before, ...after].some((m) => sameBox(m, b.msg))) return false;
-    return before.some((m) => after.includes(m) && aMessage(m) && size(m) > size(b.msg) && levenshtein(bare(m), bare(b.msg)) <= size(m) / 2);
+    const [m, b, after] = [boxes[i - 1], boxes[i], boxes[i + 1]];
+    if (!m || !after || m.msg !== after.msg || after.f.t - m.f.t > 1 || !END.test(b.msg) || !aMessage(m.msg)) return false;
+    const whole = [...bare(m.msg)], cut = [...bare(b.msg)];
+    return cut.length < whole.length && levenshtein(whole.slice(-cut.length).join(''), cut.join('')) <= 1;
   };
   for (const [i, b] of boxes.entries()) {
     if (strayMark(b) || midway(i)) continue;
@@ -833,6 +833,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const m = s.text.match(tp.re);
       if (!m) continue;
       handled = true;
+      const at = events.length;
       s.kind = tp.kind;
       const base = { t: s.t, src: 'ocr', raw: s.rawRead ?? s.text };
       const g = m.groups ?? {};
@@ -2007,13 +2008,18 @@ function splitGames(frames) {
   const ends = sentences.filter(isEnd).filter((x, i, all) => !(all[i + 1]?.t - x.t <= PAIR));
   const from = (prev, s) => {
     // With no end line read, the game's team select, after the last battle line and choice of moves before it, is where it starts.
-    const select = prev && !prev.end && profile.preview ? frames.find((f) => f.t > Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)) && f.t < s.t && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8) : null;
+    const select = prev && !prev.end && profile.preview ? teamSelect(Math.max(prev.t, ...chooseTs.filter((c) => c < s.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves).map((x) => x.last)), s.t) : null;
     if (!prev?.end) return Math.min(select?.t ?? Infinity, s.t - 5);
     const over = Math.min(prev.end.last + 1, s.t);
     if (!profile.preview) return Math.max(over, s.t - 5);
-    // A game whose start and end were both missed can stand between: this one starts after its last line and screen.
-    const played = Math.max(...shown.filter((f) => f.t < s.t).map((f) => f.t), ...sentences.filter((x) => x.t < s.t && x.tp?.resolves && !isEnd(x)).map((x) => x.last));
-    return played > prev.end.last ? Math.min(played + 0.01, s.t) : over;
+    // A game whose start and end were both missed can stand between. Only its choose screens show that one was played, and
+    // that this one is another shows by a team select after them, or by a minute with nothing played.
+    const screen = shown.filter((f) => f.t > prev.end.last && f.t < s.t).at(-1);
+    if (!screen) return over;
+    const next = teamSelect(screen.t, s.t);
+    if (next) return next.t;
+    const played = Math.max(screen.t, ...sentences.filter((x) => x.t < s.t && x.tp?.resolves && !isEnd(x)).map((x) => x.last));
+    return s.t - played >= IDLE ? played + 0.01 : over;
   };
 
   // Times at which a game began whose leads lines were not read: its first battle message, or its first choose screen.
@@ -2030,6 +2036,7 @@ function splitGames(frames) {
     const same = shown.filter((f) => f.t >= first.t && f.t < Math.min(until, next)); // the whole first choice of moves
     if (!same.some((f) => { const hps = PLATES.map((p) => [p, text(f, `${p}_hp`)]).filter(([, hp]) => hp); return hps.length >= 3 && hps.every(([p, hp]) => isFull(p, hp)); })) continue;
     const said = sentences.find((x) => x.t > e.last + 1 && x.t < first.t && first.t - x.t <= PAIR && x.tp?.resolves);
+  const teamSelect = (after, before) => frames.find((f) => f.t > after && f.t < before && lines(f, 'preview_own').filter((l) => cjkCount(l.text) >= 2).length >= 8);
     const t = Math.min(first.t, said?.t ?? Infinity);
     starts.push({ text: '', t, last: t, tp: { kind: 'start' } });
   }

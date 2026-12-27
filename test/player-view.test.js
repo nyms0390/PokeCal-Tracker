@@ -280,6 +280,37 @@ test('a game with neither its start nor its end read is not joined to the next o
   }
 });
 
+test('messages read once each that take turns in the box are all kept', () => {
+  const b = opening();
+  ['熾焰咆哮虎的攻擊降低了！', '皮可西的攻擊降低了！', '熾焰咆哮虎的攻擊降低了！', '皮可西的攻擊降低了！'].forEach((m, i) => b.say(20 + i, m));
+  b.choose(40, START);
+  assert.equal(of(b.log(), 'stat').find((e) => e.species === 'Clefable')?.t, 21);
+});
+
+test('a game whose leads were missed keeps its team select and what came before its first choose screen', () => {
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.say(30, '被對手打敗了！');
+  b.icon(80, 'preview_opp_1', 'Whimsicott'); b.icon(81, 'preview_opp_1', 'Whimsicott');
+  b.say(127, '對手的烈咬陸鯊的攻擊降低了！'); b.say(130, '對手的風妖精的攻擊降低了！'); b.say(136, '皮可西的攻擊降低了！');
+  b.choose(143, START); b.say(160, '皮可西使出了月亮之力！');
+  const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.deepEqual(last[0].oppPreview, ['Whimsicott']);
+  assert.deepEqual(of(last, 'stat').map((e) => e.species), ['Garchomp', 'Whimsicott', 'Clefable']);
+});
+
+test('two replacements at once do not split a game whose leads were missed', () => {
+  const b = battle('上吧！皮可西和熾焰咆哮虎！');
+  b.choose(10, START); b.say(20, '皮可西使出了月亮之力！'); b.say(30, '被對手打敗了！');
+  b.choose(200, { ...START, opp_left: ['風妖精', '90%'] }); b.say(210, '皮可西使出了月亮之力！');
+  b.choose(230, { ...START, opp_left: ['風妖精', '40%'] }); b.say(240, '皮可西使出了月亮之力！');
+  b.say(243, '對手的風妖精倒下了！'); b.say(246, '對手的烈咬陸鯊倒下了！');
+  b.say(252, '訓練家派出了噴火龍和巨沼怪！');
+  b.choose(260, { ...START, opp_left: ['噴火龍', '100%'], opp_right: ['巨沼怪', '100%'] }); b.say(270, '皮可西使出了月亮之力！');
+  const log = b.log(), last = log.slice(log.findLastIndex((e) => e.type === 'match'));
+  assert.equal(of(log, 'match').length, 2);
+  assert.equal(of(last, 'faint').length, 2);
+});
+
 test('two Pokémon that use the same move one after the other are two moves', () => {
   const b = opening();
   for (const t of [20, 20.25, 20.5]) b.say(t, '皮可西使出了守住！');
