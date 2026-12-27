@@ -568,3 +568,14 @@ From the readings of the owner's two captures of 27 December (28 and 54 minutes,
 - **Why.** On the website `parse.mjs` ran in the app's worker, the same thread that takes the shared window's pictures. A live capture is parsed again as a whole every 2 s, which takes longer with each game, and no picture got through meanwhile. The app on a computer is not affected: there the parser is a process of its own.
 - **Now** the parser has its own worker, kept for the next run. Measured in Chromium on the longer capture's reading: while it is parsed, a question to the app waited up to 2658 ms before and 35 ms now.
 - **Still so**: the whole capture is parsed each time, so the log falls further behind the game as a capture grows (about 3 s after an hour). Their sets, opened during a capture, is still worked out in the app's worker and holds up the pictures while it is.
+
+## Ability and item rules stay silent where something could go around them (2026-12-28)
+
+Review findings M-20261227-02 and M-20261227-03 on the rules of 2026-12-26 and 2026-12-27: each rule that was wrong was a "ruled out" said where the log held a cause the rule did not look at.
+
+- **Status on the choose screen**: counts only on a Pokémon that was on the choose screen before without it and stayed on the field, with no turn missing between the two screens, and not after a turn in which an ability was changed or switched off or one of your Pokémon that can have Mold Breaker, Teravolt or Turboblaze was on the field. Before, a burn from under Gastro Acid ruled out Water Veil again each time the Pokémon came back.
+- **Life Orb, Sitrus Berry, Rocky Helmet**: silent for the rest of a game once anyone used Embargo or Magic Room, and while a Pokémon whose ability was changed or switched off is on the field. Heal Block and Psychic Noise from either side stop the berry rule (before: yours only).
+- **Rocky Helmet**: only with your own set from your team, its item not swapped or knocked off in this game, and no Shell Bell.
+- **Turns counted**: silent with Embargo or Magic Room, and where the side may have a disguised Zoroark. The turns-left digit proves an item only once two choose screens agree on the total and none before them counted another: the parser takes the first digit it reads for a screen and does not vote on it.
+- **Not changed**: the finding that a Quick Claw or a Custap Berry explains a move that came before your priority move. Those put the holder first inside its own priority only, so a Tailwind before a Sucker Punch is still explained by Prankster alone.
+- **Left**: abilities not in the tables (Contrary, Keen Eye, Flower Veil, Sweet Veil for a partner, Leaf Guard), Dazzling and Pastel Veil in the tables, Pokémon that come in mid-turn for the Life Orb and berry rules, the turn count staying off after one missing choose screen.
