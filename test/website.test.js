@@ -13,7 +13,8 @@ import { createApp } from '../ui/server.mjs';
 import { buildSite } from '../web/build.mjs';
 import { createLooks } from '../web/looks.mjs';
 import { TEXTS } from '../web/import-page.mjs';
-import { NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT } from '../web/app-texts.mjs';
+import { NOT_HERE_TEXT, COULD_NOT_START_TEXT, STORE_FULL_TEXT, notKeptText, storeClosedText } from '../web/app-texts.mjs';
+import { ASKING_TEXT, NOTHING_PICKED_TEXT } from '../ui/public/share.js';
 import { MESSAGES } from '../ui/locales/zh-tw.mjs';
 import { setLocale, told } from '../ui/i18n.mjs';
 
@@ -60,6 +61,8 @@ test('the site holds every page and module the app serves, and each page starts 
     const html = readFileSync(join(site, page), 'utf8');
     const boot = html.indexOf('src="./web.js"'), own = html.search(/src="\.\/(import|replay)\.js"/);
     assert.ok(boot > 0 && boot < own, `${page} loads web.js first`);
+    // A browser lets a script hold back the first paint only from the head; from the body the page showed in English first.
+    assert.ok(own < html.indexOf('<body>') && html.match(/<script type="module" blocking="render"/g).length === 2, `${page} is drawn in its language from the first`);
   }
 });
 
@@ -134,6 +137,55 @@ test('battles are still there when the site is opened again, and a deleted one i
   assert.equal((await asWeb('GET', `/api/logs/${gone.json.id}`)).status, 404);
 });
 
+// What a page that opens now would find: the paths in the browser's store.
+const storedPaths = () => new Promise((res, rej) => {
+  const open = indexedDB.open('pokecal-tracker.sessions');
+  open.onerror = () => rej(open.error);
+  open.onsuccess = () => { const keys = open.result.transaction('files').objectStore('files').getAllKeys(); keys.onsuccess = () => { open.result.close(); res(keys.result); }; };
+});
+
+test('an import after the browser closed the store under the page is kept all the same, turn log or OCR file', async (t) => {
+  // The site's connection is the one it writes on: a browser that clears a site's data closes it in the same way.
+  const { transaction } = IDBDatabase.prototype;
+  let used = null; // the connection last written on, which only the site does here
+  IDBDatabase.prototype.transaction = function (...args) { if (args[1] === 'readwrite') used = this; return transaction.apply(this, args); };
+  t.after(() => { IDBDatabase.prototype.transaction = transaction; });
+  const before = await asWeb('POST', '/api/import/file?name=before-closing.jsonl', fixture('live-2', 'turn-log.jsonl'));
+  for (const file of ['turn-log.jsonl', 'ocr.jsonl']) {
+    used.close();
+    const made = await asWeb('POST', `/api/import/file?name=after-closing-${file}`, fixture('live-2', file));
+    assert.equal(made.status, 201, made.json.error);
+    assert.ok((await storedPaths()).includes(`/sessions/${made.json.id}/turn-log.jsonl`));
+  }
+  // The store can be a new, empty one by then: a battle that is changed goes into it whole.
+  const site = used;
+  const db = await new Promise((res) => { const r = indexedDB.open('pokecal-tracker.sessions'); r.onsuccess = () => res(r.result); });
+  await new Promise((res) => { const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').clear(); tx.oncomplete = res; });
+  db.close(); site.close();
+  assert.equal((await asWeb('POST', `/api/logs/${before.json.id}/name`, Buffer.from('{"name":"Named after"}'))).status, 200);
+  assert.deepEqual((await storedPaths()).sort(), ['session.json', 'turn-log.jsonl'].map((f) => `/sessions/${before.json.id}/${f}`));
+});
+
+test('an import too large for the store says so and is taken back, so a smaller one after it is kept', async (t) => {
+  const { put } = IDBObjectStore.prototype;
+  t.after(() => { IDBObjectStore.prototype.put = put; });
+  const refuse = (name, over) => { IDBObjectStore.prototype.put = function (value, key) { if (value.length > over) throw new DOMException('', name); return put.call(this, value, key); }; };
+  const list = async () => (await asWeb('GET', '/api/logs')).json.map((s) => s.id);
+  const had = await list();
+  refuse('QuotaExceededError', 100000);
+  const large = await asWeb('POST', '/api/import/file?name=too-large.jsonl', fixture('live-2'));
+  assert.equal(large.status, 500);
+  assert.equal(large.json.error, STORE_FULL_TEXT);
+  assert.deepEqual(await list(), had, 'nothing of it is left');
+  const small = await asWeb('POST', '/api/import/file?name=small.jsonl', fixture('live-2', 'turn-log.jsonl'));
+  assert.equal(small.status, 201, small.json.error);
+  // Any other refusal goes by the browser's own name for it, not as a full store.
+  refuse('DataError', 0);
+  const other = await asWeb('POST', '/api/import/file?name=other.jsonl', fixture('live-2', 'turn-log.jsonl'));
+  assert.equal(other.json.error, notKeptText('DataError'));
+  assert.ok((await asWeb('GET', '/api/web/said')).json.some((line) => line.startsWith('store: DataError')), 'and is kept for a report');
+});
+
 test('the Chinese names and the screens come from the same catalogs and profiles as the app\'s', async () => {
   const names = await both('GET', '/api/names');
   assert.equal(names.json.pokemon.Pikachu, '皮卡丘');
@@ -153,7 +205,7 @@ test('the site offers a shared window as its only capture, and says where videos
 test('what the website says of its own has a Chinese text too', () => {
   for (const text of Object.values(TEXTS)) assert.ok(Object.hasOwn(MESSAGES, text), text);
   setLocale('zh-TW');
-  try { for (const text of [NOT_HERE_TEXT, COULD_NOT_START_TEXT, NOT_KEPT_TEXT]) assert.match(told(text), /[一-鿿]/, text); } finally { setLocale('en'); }
+  try { for (const text of [NOT_HERE_TEXT, COULD_NOT_START_TEXT, STORE_FULL_TEXT, notKeptText('UnknownError'), storeClosedText('SecurityError'), ASKING_TEXT, NOTHING_PICKED_TEXT]) assert.match(told(text), /^[一-鿿]/, text); } finally { setLocale('en'); }
 });
 
 test('the build does not empty a folder that is not a built site', async () => {

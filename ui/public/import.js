@@ -224,9 +224,10 @@ function sayFound() {
   }
 }
 async function chooseWindow() {
-  say('');
+  say(share.ASKING_TEXT);
   try {
-    if (!await share.pick()) return;
+    if (!await share.pick()) { say(share.NOTHING_PICKED_TEXT); return; }
+    say('');
     await asking;
     try { await knowProfiles(); } catch (e) { share.endShare(); showSetup(false); throw e; }
     like = null;

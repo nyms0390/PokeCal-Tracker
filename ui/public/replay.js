@@ -4,7 +4,7 @@ import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
 import { teamView, waitsForGame, waitView } from './team-view.mjs';
 import { conditionName, eventLine, hpChange, hpText, hpLabel, shownAsText, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove, turnsLeft } from './replay-text.mjs';
 import { editor } from './edit.js';
-import { knowNames, translatePage } from './language.js';
+import { knowNames, namesAsked, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 
 import { $, el, say, api, clock } from './shared.js';
@@ -826,8 +826,10 @@ async function followScreen() {
 
 // The same capture goes on: its reader has been shown the last picture meanwhile.
 async function shareAgain() {
+  say(share.ASKING_TEXT);
   try {
-    if (!await share.pick()) return;
+    if (!await share.pick()) { say(share.NOTHING_PICKED_TEXT); return; }
+    say('');
     // The capture can end while the picker is open; then nothing takes the pictures.
     if (!live() || log.stopping) { share.endShare(); return; }
     const { width, height } = share.source();
@@ -871,14 +873,16 @@ function useLive(next) {
   if (!games.length) { $('[data-picker]').hidden = true; nothingToReplay(); say(log.message ?? log.hint ?? 'No battle was read.'); }
   else if (log.message) { const { message } = log; say('The capture ended early: {why}', { why: () => told(message) }); };
 }
+let pollFailed = false; // the status line holds a poll's own error: only that is cleared by the next poll that works
 async function watch() {
   clearTimeout(liveTimer);
   try {
     const next = await api(`/api/logs/${encodeURIComponent(params.get('id'))}`);
-    if (live()) say('');
+    if (live() && pollFailed) say('');
+    pollFailed = false;
     useLive(next);
   } catch (e) {
-    say(e);
+    say(e); pollFailed = true;
     // Deleted meanwhile: nothing more will come. Any other failure (the app restarting) is asked again.
     if (e.status === 404) { stop(); log = { ...log, state: 'gone' }; share.endShare(); if (replay && !$('[data-replay]').hidden) render(); else $('[data-replay]').hidden = true; return; }
     liveTimer = setTimeout(watch, LIVE_POLL_MS); }
@@ -926,10 +930,11 @@ async function start() {
       }
       battles = battleList($('[data-logs]'), { empty: $('[data-none]'), some: $('[data-add]'), onRemoved: (gone) => { if (gone === lastViewed()) try { localStorage.removeItem(LAST_VIEWED); } catch { /* nothing kept */ } } });
       $('[data-picker]').hidden = false;
+      await namesAsked; // the rows are named in the page's language from the first
       await battles.refresh();
       return;
     }
-    [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown]);
+    [log] = await Promise.all([api(`/api/logs/${encodeURIComponent(id)}`), profilesKnown, namesAsked]);
     if (live()) { const first = log; log = undefined; useLive(first); return; }
     if (log.state !== 'done') { say(log.state === 'running' ? 'This video is still being read. Check Import for its progress.' : log.message ?? 'Reading this source failed.'); return; }
     games = splitGames(log.events).filter((g) => g.events.length);

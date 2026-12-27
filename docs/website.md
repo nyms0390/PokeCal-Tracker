@@ -18,6 +18,8 @@ node web/build.mjs out-dir --no-model   # another folder, without the 21 MB mode
 
 Battles are kept in the browser (IndexedDB), on that device. Nothing is uploaded: there is nothing to upload to.
 
+A browser can close its store under an open page (the site's data was cleared, its storage was restarted). A change that could not be written for any reason but a full store is tried once more on a new connection. One that still fails is said on the page with the browser's own name for the reason, and an import that could not be kept is taken back, so it does not stand in the way of a smaller one.
+
 ## How it is built
 
 - **The pages are the app's, untouched.** `web/build.mjs` copies what `ui/server.mjs` serves (its `STATIC` list) and puts one script in front of each page's own: `web/web.js`. It sends the page's `fetch('/api/…')` calls to a worker instead of a server. `web/import-page.mjs` hides the parts of Import that need a program on the computer (the owner's pick: sketch A, same layout as the app).
@@ -45,5 +47,7 @@ Connected as a Pages project instead, the same build command with output directo
 `test/website.test.js` builds the site and runs its app in Node against the real `createApp`: the same answers for saved files, Their sets, corrections, names; battles survive a reopen. In Chromium (headless, this repository's sandbox): Import and Battle with a saved file, English and Chinese; the game found in a shared picture with the same answer as the app on five pictures; a live run on kept iPad pictures drawn to a canvas in place of a shared window.
 
 That live run, at one picture a second, gave the battle the app reads from the same pictures (leads, both megas, both moves with their HP, the switch, the terrain, the end) and stopped in under a second. On a first visit the reader takes about half a minute to start (it downloads the model and 848 icons, kept afterwards), and what is on screen in that time is not read: in the run that was the team preview.
+
+The import failures of review M-20261227-01 ("storage is full or switched off") were made to happen in Chromium in two ways: the site's data cleared while the page is open, after which every import failed until the page was loaded again, and a store with too little room, where one file too large also kept later small ones out. Which of them the reviewer's browser had is not known. A browser that refuses to share, and one that never shows its picker, were tried with a stand-in for the browser's call.
 
 Not checked: a real shared window, a real laptop's speed, Safari and Firefox, the site on Cloudflare. In the 4-core sandbox the browser reads 2.3 to 2.8 samples a second where the app reads 4, so a screen that is up for under a second can be missed there.

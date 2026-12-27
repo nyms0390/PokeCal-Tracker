@@ -59,7 +59,7 @@ export async function buildSite(out, { model = true, log = console.log } = {}) {
     mkdirSync(dirname(to), { recursive: true });
     let text = readFileSync(join(root, 'ui', file), 'utf8');
     // The page's calls go to the app in a worker: web.js has to run before the page's own script.
-    if (route.endsWith('.html')) text = text.replace(/(<script type="module")/, '<script type="module" src="./web.js"></script>\n$1');
+    if (route.endsWith('.html')) text = text.replace(/(<script type="module")/, '<script type="module" blocking="render" src="./web.js"></script>\n$1');
     writeFileSync(to, text);
   }
   for (const file of ['web.js', 'import-page.mjs', 'app-texts.mjs', '_headers']) cpSync(join(web, file), join(out, file));
