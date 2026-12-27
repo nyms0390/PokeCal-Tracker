@@ -2,7 +2,7 @@
 import { isBroadcast } from './broadcast.mjs';
 import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
 import { teamView, waitsForGame, waitView } from './team-view.mjs';
-import { conditionName, eventLine, hpChange, hpText, hpLabel, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove, turnsLeft } from './replay-text.mjs';
+import { conditionName, eventLine, hpChange, hpText, hpLabel, shownAsText, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove, turnsLeft } from './replay-text.mjs';
 import { editor } from './edit.js';
 import { knowNames, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
@@ -57,6 +57,7 @@ function monCard(mon, ref, focus, hit, moving) {
   const pct = pctOf(mon.hp);
   const tags = [
     ...types.map((type) => { const b = el('span', { className: 'type-badge', textContent: nameOf('type', type) }); b.style.background = TYPE_COLORS[type] ?? '#777'; return b; }),
+    mon.shownAs ? el('span', { className: 'pill', textContent: shownAsText(mon.shownAs) }) : null,
     mon.status ? el('span', { className: 'pill status', textContent: t(STATUS[mon.status] ?? mon.status) }) : null,
     mon.ability ? el('span', { className: 'pill', textContent: nameOf('ability', mon.ability) }) : null,
     mon.item ? el('span', { className: 'pill', textContent: nameOf('item', mon.item) }) : null,
@@ -246,7 +247,9 @@ function drawField(step, moving) {
   // The step in words, once, above the field. The game's own line follows where it adds something: read in another
   // language than the page's, or a note the parser wrote itself.
   const line = step.event.type === 'turn' ? { what: '', result: null } : eventLine(step);
-  $('[data-event-what]').textContent = line.what ?? '';
+  // A disguised Zoroark's step carries its tag between the name and the rest, as in the steps column.
+  if (line.as) $('[data-event-what]').replaceChildren(line.who, ' ', el('span', { className: 'pill', textContent: line.as }), ' ', line.text);
+  else $('[data-event-what]').textContent = line.what ?? '';
   $('[data-event-result]').textContent = line.result ?? '';
   $('[data-event-result]').classList.toggle('loss', !!line.loss);
   const raw = rawOf(step);
@@ -320,7 +323,8 @@ function render() {
       const words = el('span', { className: 'words', textContent: turnText(first ? first.turn : null) });
       if (first?.event.src === 'manual') words.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
       const head = el('button', { type: 'button', className: 'step turn' }, el('span', { className: 'chev' }), words,
-        el('span', { className: 'sum' }, ...g.fainted.map((f) => el('span', {}, el('span', { className: `dot ${f.side ?? ''}` }), el('b', { textContent: f.who }), getLocale() === 'en' ? ' ' : null, t('fainted')))),
+        el('span', { className: 'sum' }, ...g.fainted.map((f) => el('span', {}, el('span', { className: `dot ${f.side ?? ''}` }), el('b', { textContent: f.who }), getLocale() === 'en' ? ' ' : null, t('fainted'))),
+          ...g.broke.map((f) => el('span', {}, el('span', { className: `dot ${f.side ?? ''}` }), el('b', { textContent: f.who }), getLocale() === 'en' ? ' ' : null, t('lost its illusion', null, 'folded')))),
         el('span', { className: 'time', textContent: first ? clock(first.event.t) : '' }));
       head.dataset.turn = g.turnIndex;
       if (first) head.dataset.index = first.index;
@@ -328,7 +332,7 @@ function render() {
       return [editing && first?.index === at ? edit(first) : el('li', {}, head), ...g.rows.map((row) => {
         const s = row.step;
         if (editing && s.index === at) return edit(s);
-        const text = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.text);
+        const text = el('span', { className: 'words' }, row.who ? el('b', { textContent: row.who }) : null, row.who && getLocale() === 'en' ? ' ' : null, row.as ? el('span', { className: 'pill', textContent: row.as }) : null, row.as ? ' ' : null, row.text);
         // A step a person changed or added says so.
         if (s.event.src === 'manual') text.append(' ', el('span', { className: 'pill warning', textContent: t('edited') }));
         const b = el('button', { type: 'button', className: `step ${row.kind}${row.under ? ' under' : ''}` },

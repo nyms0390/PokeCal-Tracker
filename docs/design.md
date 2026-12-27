@@ -67,6 +67,7 @@ Every event has `type`, and, when it came from a frame, `t` (seconds into the vi
 | `switch` | `side`, `slot`, `out`, `in` | |
 | `mega` | `side`, `slot`, `species`, `form` | |
 | `reveal` | `side`, `species`, `item` or `ability` | First time it shows |
+| (any line of a disguised stay) | `shownAs` | A Zoroark under Illusion: once the game proves that a stay on the field was Zoroark's (`disguise.mjs`: the "illusion wore off" line, or, with a Zoroark on that side's team, a move the shown Pokémon cannot learn), every line of that stay names Zoroark as `species` (`in` / `out` on a `switch`, and the entry in a `turn` line's `active`) and carries `shownAs`, the Pokémon the game showed. Lines after the disguise broke carry none. A stay that is not proven stays as it was read |
 | `stat` | `side`, `slot`, `species`, `stages` (`{atk: 1, def: 1}`) | From messages |
 | `end` | `winner` (`you`, `opp`, or null when only a forfeit or a draw was seen, or a broadcast's win screen that did not settle who won), `forfeit` (true when a side forfeited), `draw` (true for a draw) | Last line of each match; a live session holds one `match` … `end` run per match, with `game` numbering them |
 

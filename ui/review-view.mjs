@@ -16,7 +16,7 @@
 //             bounds some stat; null when no legal spread fits either; [] when nothing is bounded
 //             (unsure readings limit nothing here)
 //   skipped   counted readings the search could not use
-//   readings  those that rule out a listed set: { step, turn, kind, text, unsure, aside, fits, total }; aside: an unsure one that
+//   readings  those that rule out a listed set: { step, shownAs (a disguised Zoroark's: the Pokémon the game showed), turn, kind, text, unsure, aside, fits, total }; aside: an unsure one that
 //             left no listed set, so it was not counted, or on a broadcast one no best explanation holds; disputed: on a
 //             broadcast, one that disagrees with another reading; step: index in the game's
 //             events without its match line, which is the Battle page's step
@@ -24,7 +24,7 @@ import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { SP_MAX } from '../spread-search.mjs';
 import { megaStone, sheetSets } from '../review.mjs';
-import { baseOf } from './replay-model.mjs';
+import { baseOf, disguisedName } from './replay-model.mjs';
 
 const KIND = { hit: 'Damage', attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
 
@@ -81,12 +81,23 @@ function readingText({ kind, rule, said }) {
 
 const bounded = ({ stats }) => Object.values(stats).some(([low, high]) => low > 0 || high < SP_MAX);
 
+// A reading of a disguised Zoroark names the Pokémon the game showed: the newest line about it up to the reading says.
+function shownAsAt(events, side, v, index) {
+  const names = new Set([v.species, v.form, v.base].filter(Boolean));
+  for (let k = Math.min(index, events.length - 1); k >= 0; k--) {
+    const e = events[k];
+    if (e.type === 'match') return null;
+    if (e.type === 'turn') { const a = Object.values(e.active?.[side] ?? {}).find((x) => x && names.has(x.species)); if (a) return a.shownAs ?? null; continue; }
+    if (e.side === side && (names.has(e.species) || names.has(e.in))) return e.type === 'reveal' || !names.has(disguisedName(e)) ? null : e.shownAs;
+  }
+  return null;
+}
 function card(v, shown, stepOf) {
   const counted = v.checks.filter((c) => !c.assumed);
   // What rules an ability out is in the written review; a card shows spreads and items.
   const readings = counted.filter((c) => c.kind !== 'ability').map((c) => {
     const known = c.fits.filter((f) => f.ok !== null);
-    return { ...stepOf(c), turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), disputed: c.state === 'disputed', aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
+    return { ...stepOf(c), shownAs: stepOf.shownAs?.(v, c) ?? null, turn: c.turn, kind: KIND[c.kind], text: v.unit && c.kind !== 'item' ? pairText(c, v) : readingText(c), unsure: Boolean(c.unsure), disputed: c.state === 'disputed', aside: c.state ? c.state !== 'used' : Boolean(v.setAside && c.unsure), fits: known.filter((f) => f.ok).length, total: known.length };
   }).filter((r) => r.fits < r.total || r.disputed);
   const state = v.exact ? 'known' : !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
@@ -129,7 +140,8 @@ export function reviewView(ctx, review, events, { numbers = null, names = number
   if (review.joint) return broadcastView(ctx, review, events, numbers, names);
   const offset = events[0]?.type === 'match' ? 1 : 0;
   const all = opponents(ctx, events);
-  const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, (c) => ({ step: c.at - offset })));
+  const stepOf = Object.assign((c) => ({ step: c.at - offset }), { shownAs: (v, c) => shownAsAt(events, 'opp', v, c.at) });
+  const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, stepOf));
   const done = new Set(review.verdicts.map((v) => baseOf(v.species)));
   for (const o of all.values()) {
     if (!done.has(o.species)) cards.push(unread(o));
