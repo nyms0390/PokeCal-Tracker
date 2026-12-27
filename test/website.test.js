@@ -109,15 +109,19 @@ test('the app answers while a long reading is parsed: a capture goes on giving i
   assert.ok(longest < took / 2, `held up for ${longest.toFixed(0)} ms of the ${took.toFixed(0)} the parse took`);
 });
 
-test('a parser that falls over fails that import alone: the next one gets a new worker', async () => {
-  await asWeb('POST', '/api/import/file?name=first.jsonl', fixture('live-1'));
-  const importing = asWeb('POST', '/api/import/file?name=cut-off.jsonl', fixture('live-2'));
-  await new Promise((res) => { setTimeout(res, 20); });
-  parsers.at(-1).emit('error', new Error('out of memory'));
-  const refused = await importing;
-  assert.equal(refused.status, 400);
-  assert.match(refused.json.error, /could not read this OCR file/);
-  assert.equal((await asWeb('POST', '/api/import/file?name=again.jsonl', fixture('live-1'))).status, 201);
+test('a parser that falls over fails the imports it had, each with an answer, and the next one gets a new worker', async () => {
+  const cutOff = async (how) => {
+    const importing = ['one', 'two'].map((n) => asWeb('POST', `/api/import/file?name=${n}.jsonl`, fixture('live-2')));
+    await new Promise((res) => { setTimeout(res, 20); });
+    how(parsers.at(-1));
+    for (const refused of await Promise.all(importing)) {
+      assert.equal(refused.status, 400);
+      assert.match(refused.json.error, /could not read this OCR file: .*out of memory/);
+    }
+    assert.equal((await asWeb('POST', '/api/import/file?name=again.jsonl', fixture('live-1'))).status, 201);
+  };
+  await cutOff((thread) => thread.emit('error', new Error('out of memory')));
+  await cutOff((thread) => thread.emit('message', { id: undefined, failed: 'out of memory' })); // its catalogs did not load
 });
 
 test('a saved turn log opens as it is, and a file that is neither is refused in the same words', async () => {

@@ -11,7 +11,6 @@ import parse from 'script:parse.mjs';
 
 T.scripts['parse.mjs'] = parse;
 const RUN = '/run'; // the app's files are not this worker's: a run gets copies here, at the same paths
-const text = (e) => `${e?.name ?? 'Error'}: ${e?.message ?? e}\n`;
 
 async function run({ argv, files, paths }) {
   const here = (a) => (paths.includes(a) ? RUN + a : a);
@@ -28,11 +27,13 @@ async function run({ argv, files, paths }) {
   } finally { rmSync(RUN, { recursive: true, force: true }); }
 }
 
-// One run after the other, the first once the catalogs are there.
+// The first message says where the site is; every later one is a run. One goes after the other, the first once the
+// catalogs are there. A run that failed here (one whose script failed has a code) says why.
 let last = null;
 self.onmessage = ({ data: { id, base, ...asked } }) => {
-  if (!last) { T.base = base; last = loadFiles(); }
+  const failed = (e) => postMessage({ id, failed: e?.message ?? String(e) });
+  if (!last) { T.base = base; last = loadFiles(); last.catch(failed); return; }
   const mine = last.then(() => run(asked));
-  last = last.then(() => mine.catch(() => {}));
-  mine.then((made) => postMessage({ id, ...made }, made.files.map(([, data]) => data.buffer)), (e) => postMessage({ id, failed: text(e) }));
+  last = mine.catch(() => {});
+  mine.then((made) => postMessage({ id, ...made }, made.files.map(([, data]) => data.buffer)), failed);
 };

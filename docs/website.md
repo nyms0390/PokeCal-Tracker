@@ -32,6 +32,7 @@ A browser can close its store under an open page (the site's data was cleared, i
 ## Limits
 
 - **Leaving the Battle page in the middle of a capture** ends the reading with the page (the page asks first, as in the app). What was read until the last save, a few seconds before, is kept; the last parse may be missing from the battle.
+- **Leaving during the import of an OCR file** can leave it in the list as "Stopped before it finished.", to be deleted there.
 - **A capture belongs to the tab that started it.** Another tab shows that battle as a saved one.
 - **Speed.** WebAssembly reads a line about three times slower than the app (40 ms against 14 ms in the sandbox). So the game finder, which the app asks every 5 s during a capture, is answered once a minute here once the capture's screen was read (`web/looks.mjs`), and works on one thread. A window that is moved or resized during a capture is followed that much later.
 - **Nothing to look at when something goes wrong**: there is no terminal. The last 300 lines the reader and the parser wrote, with how many threads the browser gave the reading and how long a line takes, are at `/api/web/said`; in the browser's console: `await (await fetch('/api/web/said')).json()`.
