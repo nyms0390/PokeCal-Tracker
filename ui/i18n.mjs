@@ -38,7 +38,8 @@ export function t(text, params, context) {
 export const tn = (n, one, many, params) => t(n === 1 ? one : many, { n, ...params });
 export const listOf = (words) => words.join(locale === 'en' ? ', ' : '、');
 
-// { pokemon: { Garchomp: '烈咬陸鯊' }, move, item, ability, type, nature }, from /api/names.
+// { pokemon: { Garchomp: '烈咬陸鯊' }, move, item, ability, type, nature }, from /api/names. They can come after the page
+// was drawn: what shows a name is drawn again, as for a change of language.
 export function useNames(all) {
   names = all;
   english = Object.fromEntries(Object.entries(all).map(([kind, of]) => [kind, Object.fromEntries(Object.entries(of).map(([en, zh]) => [zh, en]))]));
@@ -47,6 +48,7 @@ export function useNames(all) {
     const [, base, letter] = /^(.+)（超級([XYZ]?)）$/.exec(zh) ?? [];
     if (base) english.pokemon[`超級${base}${letter}`] ??= en;
   }
+  if (locale !== 'en') for (const f of listeners) f();
 }
 export const nameOf = (kind, name) => (locale === 'en' ? name : names[kind]?.[name] ?? name);
 export const englishOf = (kind, typed) => english[kind]?.[typed.trim()] ?? typed;

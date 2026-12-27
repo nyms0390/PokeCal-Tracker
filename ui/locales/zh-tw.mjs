@@ -37,6 +37,7 @@ export const MESSAGES = {
   '{file}: {why}': '{file}：{why}', 'Copying {file} to the tracker…': '正在把 {file} 複製到對戰紀錄…',
   '{file}: larger than the limit for a dropped file ({size} GB). Paste its path instead: a video read by path is not copied.': '{file}：超過拖放檔案的大小上限（{size} GB）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
   'Sharing ended before the capture started.': '擷取開始前分享就結束了。',
+  'Nothing was picked to share. If your browser showed no list to pick from, it or this computer does not allow sharing the screen.': '沒有選擇要分享的畫面。如果瀏覽器沒有出現選擇清單，表示瀏覽器或這台電腦不允許分享螢幕。',
   'Your computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security, Screen Recording, then try again.': '電腦不允許瀏覽器錄製螢幕。在 Mac 上，請到「系統設定」的「隱私權與安全性」，在「螢幕錄製」中允許，然後再試一次。',
 
   // Battle: the field
@@ -161,7 +162,9 @@ export const TOLD = {
   // The website (web/app.mjs, web/web.js).
   'The website reads saved turn logs and OCR files, and a window you share. A video file or a YouTube link needs the desktop app.': '網站可以讀取存好的回合紀錄和 OCR 檔，以及你分享的視窗。影片檔或 YouTube 連結需要使用桌面版應用程式。',
   'The tracker could not start in this browser.': '對戰紀錄程式無法在這個瀏覽器啟動。',
-  'The change could not be kept in this browser: its storage is full or switched off.': '這項變更無法存在這個瀏覽器：儲存空間已滿或已關閉。',
+  'The change could not be kept in this browser: its storage is full. Delete battles you no longer need or free space on this device, then try again.': '這項變更無法存在這個瀏覽器：儲存空間已滿。請刪除不需要的對戰，或釋出這台裝置的空間，然後再試一次。',
+  'The change could not be kept in this browser ({why}). Load the page again, then try again.': '這項變更無法存在這個瀏覽器（{why}）。請重新載入頁面，然後再試一次。',
+  'The tracker could not open its storage in this browser ({why}). Allow this site to keep data, then load the page again.': '對戰紀錄程式無法在這個瀏覽器開啟儲存空間（{why}）。請允許這個網站儲存資料，然後重新載入頁面。',
 
   // imports
   'There is no screen called "{name}". The reader knows: {names}.': '沒有名為「{name}」的畫面。可讀取的有：{names}。', 'No such turn log.': '找不到這份回合紀錄。', 'The file is too large.': '檔案太大。', 'The file is empty.': '檔案是空的。',
