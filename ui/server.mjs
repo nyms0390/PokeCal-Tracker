@@ -163,8 +163,8 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (!rows.length) throw new HttpError(400, 'The file is empty.');
     // A saved battle holds its turn log, whose lines all have a type, and then its reading, whose lines have none.
     const log = rows.filter((r) => typeof r.type === 'string'), reading = rows.filter((r) => typeof r.type !== 'string');
-    const saved = log.length > 0 && reading.length > 0 && !!reading[0].profile && reading.every((r) => r.profile || typeof r.t === 'number' || typeof r.at === 'number');
-    const isOcr = !saved && (rows.some((r) => r.regions) || (rows[0].profile && !rows[0].type));
+    const saved = log.length > 0 && reading.length > 0 && !!reading[0].profile;
+    const isOcr = !log.length && (rows.some((r) => r.regions) || (rows[0].profile && !rows[0].type));
     const isLog = saved || log.length === rows.length;
     if (!isOcr && !isLog) throw new HttpError(400, 'This is neither a turn log nor an OCR file: its lines have no "type" and no "regions".');
     if (isLog && !isOcr && !log.some((r) => r.type === 'turn' || r.type === 'match')) throw new HttpError(400, 'This file has no "match" or "turn" lines, so there is nothing to replay.');

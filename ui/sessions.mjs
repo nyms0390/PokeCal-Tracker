@@ -141,7 +141,11 @@ export function createSessions(sessionsDir) {
     readingText(id) {
       const lines = (name) => { try { return readFileSync(file(id, name), 'utf8').split('\n').filter((l) => { try { return !!JSON.parse(l); } catch { return false; } }); } catch { return []; } };
       const read = lines('ocr.jsonl');
-      return read.length && JSON.parse(read[0]).profile ? `${[...read, ...lines('teams-seen.jsonl')].join('\n')}\n` : '';
+      const first = read.length ? JSON.parse(read[0]) : {};
+      if (!first.profile) return '';
+      // The first line can name the window or the file that was read: that stays here, for the saved file may be passed on.
+      if ('window' in first) { delete first.window; read[0] = JSON.stringify(first); }
+      return `${[...read, ...lines('teams-seen.jsonl')].join('\n')}\n`;
     },
     // The same lines as an imported file brought them, unchanged, each back in its own file.
     saveReading(id, lines) {

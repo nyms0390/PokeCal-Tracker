@@ -547,8 +547,8 @@ Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and ad
 
 The owner sent two battles saved from the website: "This is log only, is it enough for reviewing?" It was not: a misread could be seen in the log, but not what the reader had read. Offered to add the reading to Save, he said "Yes do it."
 
-- **One file, as before.** After the turn log come the lines of `ocr.jsonl` as the reader wrote them, then those of `teams-seen.jsonl`. Turn-log lines have a `type` and the others have none, which tells them apart; neither format changes. A battle with no reading (opened from a turn log) is saved as its log alone.
+- **One file, as before.** After the turn log come the lines of `ocr.jsonl` as the reader wrote them (without the first line's `window`, which can name a window or a file on this computer), then those of `teams-seen.jsonl`. Turn-log lines have a `type` and the others have none, which tells them apart; neither format changes. A battle with no reading (opened from a turn log, or from an OCR file whose first line names no screen) is saved as its log alone.
 - **Import opens the log as it was saved**, corrections included, and does not parse the reading again. It keeps the reading, so the next Save has it too.
-- **`parse.mjs` and `review.mjs` take a saved file as it is**: the parser uses the reading, the review the log.
+- **`parse.mjs` and `review.mjs` take a saved file as it is**: the parser uses the reading and the teams seen, the review the log.
 - **No picture.** The reading says what each text was read as and when, not what the screen showed. About 25 minutes of play add 0.6 MB.
 - An app built before this does not know the file: it opens turn logs alone.

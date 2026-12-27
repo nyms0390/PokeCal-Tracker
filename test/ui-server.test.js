@@ -389,7 +389,8 @@ test('a saved battle carries its reading: the log opens as it was corrected and 
   const copy = join(sessionsDir, again.id);
   assert.equal(again.source.kind, 'turn-log');
   assert.equal((await (await fetch(`${base}/api/logs/${again.id}`)).json()).events[at].move, 'Protect');
-  assert.equal(readFileSync(join(copy, 'ocr.jsonl'), 'utf8'), `${ocr}\n`);
+  const { window: _window, ...first } = JSON.parse(ocr.split('\n')[0]);
+  assert.equal(readFileSync(join(copy, 'ocr.jsonl'), 'utf8'), `${[JSON.stringify(first), ...ocr.split('\n').slice(1)].join('\n')}\n`);
   assert.equal(readFileSync(join(copy, 'teams-seen.jsonl'), 'utf8'), `${seen}\n`);
 
   // The scripts take the saved file as it is: the parser its reading, the review its log.
@@ -408,6 +409,10 @@ test('a battle with nothing read here is saved as its log alone, and a log among
   const { id } = await (await post('/api/import/file?name=plain.jsonl', text)).json();
   assert.equal((await (await fetch(`${base}/api/logs/${id}/file`)).json()).text.trimEnd().split('\n').length, text.trimEnd().split('\n').length);
   assert.equal((await post('/api/import/file?name=mixed.jsonl', `${text.trimEnd()}\n{"a":1}\n`)).status, 400);
+  // A line in the reading that says nothing does not make it an OCR file, whose log would be written anew.
+  const odd = await (await post('/api/import/file?name=odd.jsonl', `${text.trimEnd()}\n${fixture('live-1', 'ocr.jsonl').trimEnd()}\n{}\n`)).json();
+  assert.equal(odd.source.kind, 'turn-log');
+  await fetch(`${base}/api/logs/${odd.id}`, { method: 'DELETE' });
   await fetch(`${base}/api/logs/${id}`, { method: 'DELETE' });
 });
 

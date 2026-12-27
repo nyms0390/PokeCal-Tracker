@@ -257,6 +257,8 @@ test('a battle is saved as a file that opens again as the same battle, correctio
   assert.equal(reopened.events[at].move, 'Protect');
   const twice = await both('GET', `/api/logs/${again.json.id}/file`);
   assert.equal(twice.json.text, saved.json.text, 'what was read comes along, and is there again in the next save');
-  assert.ok(saved.json.text.endsWith(fixture('live-2').toString('utf8').replaceAll('\r\n', '\n').trimEnd() + '\n'), 'as the reader wrote it');
+  const read = fixture('live-2').toString('utf8').replaceAll('\r\n', '\n').trimEnd();
+  assert.ok(saved.json.text.endsWith(`${read.slice(read.indexOf('\n'))}\n`), 'as the reader wrote it');
+  assert.ok(read.includes('QuickTime Player') && !saved.json.text.includes('QuickTime Player'), 'without the name of the window it was read from');
   assert.equal((await both('GET', '/api/logs/nothing-here/file')).status, 404);
 });
