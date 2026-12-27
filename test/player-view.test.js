@@ -333,6 +333,20 @@ test('a game whose result was not read is won by the side that still has a Poké
 test('four faints do not end a game that goes on, nor one in which both sides have none left', () => {
   const on = beaten(); on.say(60, '對手的巨沼怪使出了地震！');
   assert.deepEqual(ends(on), []);
+  // One that was sent out again after its "faint" (its way back was not read), and one faint read two ways.
+  const back = opening();
+  back.say(24, '訓練家派出了噴火龍！');
+  back.choose(30, { ...START, opp_left: ['噴火龍', '100%'] });
+  back.say(50, '對手的噴火龍倒下了！'); back.say(53, '訓練家派出了風妖精！');
+  back.choose(60, START);
+  back.say(70, '對手的烈咬陸鯊倒下了！'); back.say(73, '訓練家派出了巨沼怪！');
+  back.choose(80, { ...START, opp_right: ['巨沼怪', '100%'] });
+  back.say(90, '對手的巨沼怪倒下了！');
+  assert.deepEqual(ends(back), []);
+  const twice = beaten(false);
+  for (const t of [50.25, 50.5]) twice.say(t, '對手的噴火龍倒下了！');
+  twice.say(50.75, '對手的噴人尤倒下了！');
+  assert.deepEqual(ends(twice), []);
   const both = beaten();
   both.say(56, '皮可西倒下了！'); both.say(57, '熾焰咆哮虎倒下了！'); both.say(58, '美納斯倒下了！'); both.say(59, '火神蛾倒下了！');
   assert.deepEqual(ends(both), []);
@@ -348,6 +362,13 @@ test('the pop-up of an ability that sets a terrain or a weather says that it is 
     const log = b.log();
     return [of(log, 'field').map((e) => [e.t, e.value, e.by?.species, e.conf]), of(log, 'turn')[0].field.terrain];
   };
+  const again = battle('上吧！大嘴鷗和熾焰咆哮虎！');
+  const popUp = (t) => again.raw(t, { ability: [...line('大嘴鷗的'), { text: '降雨', conf: 1, x: 0, y: 30 }] });
+  const mons = { ...START, you_left: ['大嘴鷗', '167/167'] };
+  popUp(7); again.say(8, '開始下雨了！'); again.choose(12, mons);
+  again.say(20, '雨停了！'); again.say(23, '大嘴鷗，回來！'); again.say(25, '上吧！皮可西！'); again.choose(40, START);
+  again.say(44, '皮可西，回來！'); again.say(46, '上吧！大嘴鷗！'); popUp(48); again.choose(60, mons);
+  assert.deepEqual(of(again.log(), 'turn').map((e) => e.field.weather ?? null), ['rain', null, 'rain'], 'also when it comes in again');
   assert.deepEqual(fields(false), [[[7, 'grassy', 'Rillaboom', 'likely']], 'grassy']);
   assert.deepEqual(fields(true), [[[8, 'grassy', 'Rillaboom', 'sure']], 'grassy']);
 });

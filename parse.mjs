@@ -700,12 +700,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   }
   // An ability that sets a weather or a terrain shows its pop-up when it does. So where the message that follows the
   // pop-up was not read, the pop-up says that it is on.
-  function setUntold(e) {
-    const value = Object.keys(SETTING_ABILITIES).find((v) => SETTING_ABILITIES[v].includes(e.ability));
+  function setUntold(ability, t, raw) {
+    const value = Object.keys(SETTING_ABILITIES).find((v) => SETTING_ABILITIES[v].includes(ability));
     if (!value) return;
     const what = ['rain', 'sun', 'sand', 'snow'].includes(value) ? 'weather' : 'terrain';
-    if (sentences.some((s) => Math.abs(s.t - e.t) <= 10 && TEMPLATES.some((tp) => tp.kind === what && tp[what] === value && tp.re.test(s.text)))) return;
-    fieldLine({ t: e.t, src: 'ocr', raw: e.raw }, what, true, { value });
+    if (sentences.some((s) => Math.abs(s.t - t) <= 10 && TEMPLATES.some((tp) => tp.kind === what && tp[what] === value && tp.re.test(s.text)))) return;
+    fieldLine({ t, src: 'ocr', raw }, what, true, { value });
     if (what === 'weather') weather = value; else terrain = value;
     events.at(-1).conf = 'likely';
   }
@@ -833,9 +833,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     if (ev.kind === 'ability') {
       // The first of the showing's reads that names a Pokémon and what it has.
-      const at = events.length;
       for (const f of ev.fs) if (EN ? handleBannerEn({ ...ev, f }) : handleBanner({ ...ev, f })) break;
-      for (const e of events.slice(at)) if (e.ability) setUntold(e);
       continue;
     }
     // message
@@ -1313,9 +1311,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const am = match(lex.abilities, ab.text);
     if (!sp || !am) return false;
     const key = `${side}:${sp.name}:${am.name}`;
-    if (seenAbilityReveal.has(key)) return true;
+    const raw = ls.map((l) => l.text).join(' / ');
+    if (!seenAbilityReveal.has(key)) emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw, side, species: sp.name, ability: am.name });
     seenAbilityReveal.add(key);
-    emit({ type: 'reveal', t: ev.t, src: 'ocr', conf: conf(sp, am), raw: ls.map((l) => l.text).join(' / '), side, species: sp.name, ability: am.name });
+    setUntold(am.name, ev.t, raw); // it shows again each time the Pokémon comes in
     return true;
   }
 
@@ -1331,11 +1330,15 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     if (!sp || (!am && !im)) return false;
     const asItem = im && (!am || im.dist < am.dist);
     const key = `${side}:${sp.name}:${asItem ? im.name : am.name}`;
-    if ((asItem ? seenItemReveal : seenAbilityReveal).has(key)) return true;
-    (asItem ? seenItemReveal : seenAbilityReveal).add(key);
-    const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw };
+    const base = { t: ev.t, src: 'ocr', conf: conf(sp, asItem ? im : am), raw }, seen = asItem ? seenItemReveal : seenAbilityReveal;
+    if (seen.has(key)) {
+      if (!asItem) setUntold(am.name, ev.t, raw);
+      return true;
+    }
+    seen.add(key);
     emit({ type: 'reveal', ...base, side, species: sp.name, ...(asItem ? { item: im.name } : { ability: am.name }) });
     if (asItem && HEALING_BERRY.test(im.name)) emit({ type: 'hp', ...base, side, slot: slotOf(side, sp.name), species: curName(side, sp.name), from: null, to: null, unit: unitOf(side), cause: 'item', item: im.name });
+    if (!asItem) setUntold(am.name, ev.t, raw);
     return true;
   }
 
@@ -1915,14 +1918,21 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
 }
 
 // A game whose result was not read is over all the same once every Pokémon a side brought has fainted: the other side
-// won. Not where that side still does something afterwards (one of the faints was misread), nor where both have none left.
+// won. A faint counts for a Pokémon known by its species that shows no sign of life after it, as one does whose way back
+// was missed or whose faint was misread. Nothing is written where the game goes on, nor where both sides have none left.
 function endByFaints(events) {
-  const fainted = { you: new Map(), opp: new Map() }; // species -> its faint line
-  for (const e of events) if (e.type === 'faint' && fainted[e.side]) fainted[e.side].set(e.species?.replace(/-Mega.*/, ''), e);
-  const out = ['you', 'opp'].filter((side) => fainted[side].size >= TEAM_SIZE);
-  if (out.length !== 1) return;
-  const [side] = out, last = [...fainted[side].values()].reduce((a, b) => (b.t > a.t ? b : a));
-  if (events.slice(events.indexOf(last) + 1).some((e) => e.type === 'turn' || (e.side === side && ['move', 'switch', 'mega'].includes(e.type)))) return;
+  const down = { you: new Set(), opp: new Set() }, of = (name) => name?.replace(/-Mega.*/, '');
+  let last = -1;
+  for (const [i, e] of events.entries()) {
+    if (e.type === 'turn') for (const side of ['you', 'opp']) for (const mon of Object.values(e.active?.[side] ?? {})) down[side].delete(of(mon?.species));
+    if (!down[e.side]) continue;
+    if (e.type === 'faint' && pokemonEntry(e.species)) { down[e.side].add(of(e.species)); last = i; }
+    if (e.type === 'switch') down[e.side].delete(of(e.in));
+    if (['move', 'mega'].includes(e.type) || (e.type === 'hp' && e.to > 0)) down[e.side].delete(of(e.species));
+  }
+  const out = ['you', 'opp'].filter((side) => down[side].size >= TEAM_SIZE);
+  if (out.length !== 1 || events.slice(last).some((e) => e.type === 'turn' || (e.side === out[0] && ['move', 'switch', 'mega'].includes(e.type)))) return;
+  const [side] = out;
   events.push({ type: 'end', t: events.at(-1).t, src: 'inferred', conf: 'likely', raw: `every Pokémon of ${side} fainted`, winner: side === 'you' ? 'opp' : 'you' });
 }
 
