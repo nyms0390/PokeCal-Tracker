@@ -226,7 +226,6 @@ The owner asked for a review of all the commits that read a battle into the log 
 
 Not done, the owner's call: HP is still read by several rules of different strictness (is this a battle screen, a turn's plates, HP during a turn), and who took a place on the field is worked out in three separate ways. One rule for each would be a rewrite of those parts of `parse.mjs`.
 
-
 ## One rule for HP, one pass for places (2026-12-23)
 
 Asked whether to rework the patched parts of the parser into single rules, the owner chose "HP rule and place changes".
@@ -450,7 +449,6 @@ The owner, on putting the tracker online: "The site is supposed to share with an
 - **To settle before anyone else gets the app** (docs/desktop.md): the carried macOS ffmpeg build calls itself not redistributable, and the app would hand out the game's own Pokémon icons.
 - **Built without a sketch first**: the app has no new page. Where a browser shows its own window picker and its own "leave this page?" question, the app shows a plain system menu of window names and a system question box. A picker with pictures of the windows would be a design of its own.
 
-
 ## A free website and a desktop app, each with its part (2026-12-26)
 
 The owner, asked how the tracker gets to other people: "The site is supposed to share with anyone. But if a server is needed, we need to consider advertising to cover the price.", "And also security. That might be complicated.", then "Maybe both? free version for web and app version for youtube & obs?"
@@ -542,6 +540,15 @@ Step 3 of the plan; the owner, on step 2's report that Zoroark comes next and ad
 - **Not built in this step**: the other proofs of the plan (an effectiveness line that fits Normal and Ghost only, a Speed the shown Pokémon cannot reach, a status its types forbid, your own Zoroark from its maximum HP), the proofs that a stay is the real Pokémon, and setting an unproven stay aside when its readings contradict.
 - **The Battle page tags the disguised steps "as Kingambit"** (owner's pick of 2026-12-27 from three sketches by a Fable designer, `zoroark-mark/mockup.png` in the project files: A, Zoroark named with the page's grey pill for what the game showed; B named the shown Pokémon with an "is Zoroark" tag; C marked only the two ends). The pill stands on each disguised step, in the sentence over the field, on the board card and on the readings of Zoroark's card (not yet on a broadcast's joint review), and is gone from the break on. A line whose Pokémon is corrected by hand loses the tag. The break reads "lost its illusion" (的幻覺解除了), also on a folded turn's line (幻覺解除). Differs from the sketch: when a step is a hit ("X's move hit Y"), the sentence over the field carries no pill; the board card beside it does.
 - **Not tried on a real game**: no recording with a Zoroark exists, the plates' and the preview's picture of Zoroark is untested, and whether Champions prints the break line before the knock-out line as the main games do is assumed.
+
+## An HP number with a digit too many or too few is no change of HP (2026-12-27)
+
+From the readings of the owner's two captures of 27 December, saved with their reading.
+
+- **"171n77" is 171 of 177.** The "/" and the first digit of the maximum were read as one letter, and the parser took 17.
+- **A digit slip is known by its return.** The reader reads one picture the same way each time, so "138/206" for 38 and "10%" for 100% settled like true numbers. HP does not come back to the very number it left without a heal: where a Pokémon's numbers go to one that differs by one digit and back, the other number is dropped, on choose screens too. With a heal line or a healing move of that Pokémon in between, a switch out, or the number seen running there or back, both changes stay.
+- **A heal or loss of a known size is one change**, also where its number was read on its way (138, 143, 149 for Grassy Terrain's 11).
+- **Limit**: a slip that is followed by a true change before the right number is read again is still taken as read, and so is one where nothing says which of the two numbers was misread.
 
 ## A saved battle carries what was read (2026-12-27)
 
