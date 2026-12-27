@@ -9,7 +9,7 @@
 // A step is one turn-log event plus the state of the field after it:
 //   { index, turn, turnIndex, event, focus, state }            turnIndex counts `turn` events (0 = before the first), so a
 //                                                             turn number that repeats in one game stays two turns
-//   state.active[side][slot] = { species, hp, hpUnread, status, fainted, mega, stages, item, ability } or null
+//   state.active[side][slot] = { species, shownAs (a disguised Zoroark: the Pokémon the game shows), hp, hpUnread, status, fainted, mega, stages, item, ability } or null
 //   state.bench[side]        = [{ species, fainted, hp, hpUnread }]   Pokémon seen on that side that are not on the field
 //   state.conditions        = { field: [c…], you: [c…], opp: [c…] }   what is on: the whole field's (weather, terrain, Trick Room,
 //                             Gravity) and each side's (screens, Tailwind). c = { what, value, left, more, fresh }: `left` the
@@ -59,7 +59,15 @@ function heldIn(paste) {
 // point at records and the bench is every record that has been on the field and is not in a slot now, so a
 // Pokémon cannot be shown twice and what is known about it (HP, unread flag, status, item, ability, Mega
 // form) stays with it while it is off the field.
-const newRecord = (species) => ({ species, hp: null, hpUnread: false, status: null, fainted: false, mega: /-Mega/.test(species), stages: {}, item: null, ability: null, seen: false });
+// Whom a line's `shownAs` is about: the Pokémon it names, and on a switch the Zoroark of the two (the one coming in,
+// or the one leaving still disguised).
+const isZoroark = (name) => /^Zoroark\b/.test(String(name ?? ''));
+export function disguisedName(e) {
+  if (!e?.shownAs) return null;
+  if (e.type !== 'switch') return e.species ?? null;
+  return isZoroark(e.in) ? e.in : isZoroark(e.out) ? e.out : null;
+}
+const newRecord = (species) => ({ species, shownAs: null, hp: null, hpUnread: false, status: null, fainted: false, mega: /-Mega/.test(species), stages: {}, item: null, ability: null, seen: false });
 
 export function buildReplay(events, match = null) {
   const fresh = !match?.partial; // in a game seen from its start, a Pokémon's first appearance is at full HP
@@ -202,6 +210,7 @@ export function buildReplay(events, match = null) {
         // A choose screen names the base species with mega: true; keep the form the Mega Evolution gave.
         if (/-Mega/.test(m.species)) r.species = m.species;
         else if (!m.mega) r.species = m.species;
+        r.shownAs = m.shownAs ?? null;
         Object.assign(r, { hp: m.hp ?? null, hpUnread: false, status: m.status ?? null, fainted: false, mega: !!m.mega || /-Mega/.test(r.species), seen: true });
         slots[side][slot] = baseOf(m.species);
       }
@@ -226,6 +235,17 @@ export function buildReplay(events, match = null) {
   for (const e of events) {
     let focus = { actor: null, targets: [], move: null, effect: null, crit: false };
     let started = null; // the condition this step started
+    // A Zoroark shown as another Pokémon (`shownAs` on the lines of that stay): its record says so until the
+    // disguise breaks or it leaves.
+    const disguise = () => {
+      if (!SIDES.includes(e.side)) return;
+      const name = e.type === 'switch' ? e.in : e.species;
+      if (e.type === 'switch' && e.out && roster[e.side].has(baseOf(e.out))) roster[e.side].get(baseOf(e.out)).shownAs = null;
+      if (!name || !roster[e.side].has(baseOf(name))) return;
+      const r = roster[e.side].get(baseOf(name));
+      if (e.type === 'reveal' && e.ability === 'Illusion') r.shownAs = null;
+      else if (e.type !== 'reveal') r.shownAs = disguisedName(e) === name ? e.shownAs : null;
+    };
     const slot = ['move', 'hp', 'faint', 'mega', 'stat'].includes(e.type) ? slotOf(e) : null;
     const mon = slot ? at(e.side, slot) : null;
     const ref = slot ? `${e.side}.${slot}` : null;
@@ -294,6 +314,7 @@ export function buildReplay(events, match = null) {
     } else if (e.type === 'end') {
       result = { winner: e.winner ?? null, forfeit: !!e.forfeit, draw: !!e.draw };
     }
+    if (e.type !== 'turn') disguise();
     const state = snapshot(started);
     steps.push({ index: steps.length, turn, turnIndex: turns.length - 1, event: e, focus, state });
   }

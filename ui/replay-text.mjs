@@ -1,6 +1,7 @@
 // The words the Battle page shows for a step and for a Pokémon's HP, in the page's language (ui/i18n.mjs). Kept apart from
 // the model (ui/replay-model.mjs), which gives structure and no wording. Pure, so the page and the tests share it.
 import { getLocale, listOf, nameOf, t } from './i18n.mjs';
+import { disguisedName } from './replay-model.mjs';
 
 const REF = /^(you|opp)\.(left|right)$/;
 export const hpText = (hp) => (hp == null ? '—' : hp.pct != null ? `${hp.pct}%` : hp.max != null ? `${hp.cur} / ${hp.max}` : `${hp.cur}`);
@@ -93,7 +94,8 @@ function hpWords(e) {
 // and `text` the rest of the line.
 function rowOf({ event: e, state }) {
   const name = (ref) => { const [side, slot] = ref.split('.'); const m = state.active[side]?.[slot]; return m ? mon(m.species) : ref; };
-  const row = (kind, who, text) => ({ kind, side: e.side === 'you' || e.side === 'opp' ? e.side : null, who, text });
+  // `as`: a disguised Zoroark's line, the tag for the Pokémon the game showed.
+  const row = (kind, who, text) => ({ kind, side: e.side === 'you' || e.side === 'opp' ? e.side : null, who, text, as: who && disguisedName(e) === (e.type === 'switch' ? e.in : e.species) ? shownAsText(e.shownAs) : null });
   switch (e.type) {
     case 'turn': return row('turn', null, t('Turn {n}', { n: e.n }));
     case 'end': return row('end', null, stepText({ event: e, state }));
@@ -106,13 +108,15 @@ function rowOf({ event: e, state }) {
     case 'mega': return row('action', mon(e.species), t('Mega Evolved into {form}', { form: mon(e.form) }));
     case 'hp': return row('result', mon(e.species), hpWords(e));
     case 'faint': return row('result', mon(e.species), t('fainted'));
-    case 'reveal': return row('result', mon(e.species), e.item != null ? t('holds {what}', { what: nameOf('item', e.item) }) : t('has {what}', { what: nameOf('ability', e.ability) }));
+    case 'reveal': return e.ability === 'Illusion' && e.item == null ? row('result', mon(e.species), t('lost its illusion')) : row('result', mon(e.species), e.item != null ? t('holds {what}', { what: nameOf('item', e.item) }) : t('has {what}', { what: nameOf('ability', e.ability) }));
     case 'stat': return row('result', mon(e.species), listOf(Object.entries(e.stages ?? {}).map(([k, v]) => `${t(STAT_LABEL_SHORT[k] ?? k)} ${v > 0 ? '+' : ''}${v}`)));
     case 'field': return row('result', null, fieldWords(e));
     default: return row('result', e.species ? mon(e.species) : null, e.type);
   }
 }
 const STAT_LABEL_SHORT = { atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' };
+// The tag on a disguised Zoroark: "as Kingambit".
+export const shownAsText = (name) => t('as {name}', { name: mon(name) });
 export function stepRows(steps) {
   let turnIndex = null, acted = false;
   return steps.map((step) => {
@@ -126,15 +130,17 @@ export function stepRows(steps) {
 }
 
 // The step list by turn, so that a turn can be folded to one line: its heading (none for what stands before the first
-// choose screen), the rows under it, and what the folded line still tells, the Pokémon that fainted in it.
+// choose screen), the rows under it, and what the folded line still tells: the Pokémon that fainted in it, and a
+// Zoroark whose disguise broke in it.
 export function turnGroups(rows) {
   const groups = [];
   for (const row of rows) {
     let g = groups.at(-1);
-    if (!g || g.turnIndex !== row.step.turnIndex) groups.push(g = { turnIndex: row.step.turnIndex, head: null, rows: [], fainted: [] });
+    if (!g || g.turnIndex !== row.step.turnIndex) groups.push(g = { turnIndex: row.step.turnIndex, head: null, rows: [], fainted: [], broke: [] });
     if (row.kind === 'turn' && !g.head && !g.rows.length) { g.head = row; continue; }
     g.rows.push(row);
     if (row.step.event.type === 'faint') g.fainted.push({ side: row.side, who: row.who });
+    if (row.step.event.type === 'reveal' && row.step.event.ability === 'Illusion') g.broke.push({ side: row.side, who: row.who });
   }
   return groups;
 }
@@ -155,7 +161,7 @@ export function turnsAfterMove(chosen, from, to) {
 export function eventLine(step) {
   const { event: e, focus, state } = step;
   const row = rowOf(step);
-  if (e.type !== 'hp') return { what: [row.who, row.text].filter(Boolean).join(getLocale() === 'en' ? ' ' : ''), result: null, loss: false };
+  if (e.type !== 'hp') return { what: [row.who, row.text].filter(Boolean).join(getLocale() === 'en' ? ' ' : ''), result: null, loss: false, ...(row.as ? { who: row.who, as: row.as, text: row.text } : {}) };
   const { loss } = hpChange(e);
   const [side, slot] = (focus.actor ?? '').split('.');
   // No hit is told where the parser only worked out that a move should have reached this Pokémon and no HP was read.

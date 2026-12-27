@@ -204,3 +204,80 @@ test('the review gives the credited stay to Zoroark and nothing to the Pokémon 
   const kingambit = r.verdicts.find((v) => v.species === 'Kingambit');
   assert.ok(!(kingambit?.checks ?? []).some((c) => /Shadow Ball/.test(c.text)));
 });
+
+// ---------- on the Battle page ----------
+import { buildReplay } from '../ui/replay-model.mjs';
+import { stepRows, turnGroups } from '../ui/replay-text.mjs';
+import { reviewView } from '../ui/review-view.mjs';
+import { setLocale } from '../ui/i18n.mjs';
+
+// Their "Kingambit" uses Shadow Ball in turn 1; your hit breaks the disguise in turn 2; Zoroark moves in turn 3.
+const turnLine = (n, opp, mine = 150) => event({ type: 'turn', n, field: {}, active: { you: { left: { species: 'Sneasler', hp: { cur: mine, max: 150 } } }, opp: { left: opp, right: { species: 'Glimmora', hp: { pct: 100 } } } } });
+const seen = () => [
+  event({ type: 'match', players: {}, yourTeam: '', oppPreview: [] }),
+  event({ type: 'lead', side: 'opp', slot: 'left', species: 'Zoroark-Hisui', shownAs: 'Kingambit' }), event({ type: 'lead', side: 'opp', slot: 'right', species: 'Glimmora' }),
+  event({ type: 'lead', side: 'you', slot: 'left', species: 'Sneasler' }),
+  turnLine(1, { species: 'Zoroark-Hisui', shownAs: 'Kingambit', hp: { pct: 100 } }),
+  event({ type: 'move', side: 'opp', slot: 'left', species: 'Zoroark-Hisui', shownAs: 'Kingambit', move: 'Shadow Ball', targets: ['you.left'] }),
+  event({ type: 'hp', side: 'you', slot: 'left', species: 'Sneasler', from: 150, to: 90, unit: 'hp', cause: 'move' }),
+  turnLine(2, { species: 'Zoroark-Hisui', shownAs: 'Kingambit', hp: { pct: 100 } }, 90),
+  event({ type: 'move', side: 'you', slot: 'left', species: 'Sneasler', move: 'Close Combat', targets: ['opp.left'] }),
+  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Zoroark-Hisui', shownAs: 'Kingambit', from: 100, to: 45, unit: 'pct', cause: 'move' }),
+  event({ type: 'reveal', side: 'opp', species: 'Zoroark-Hisui', ability: 'Illusion' }),
+  turnLine(3, { species: 'Zoroark-Hisui', hp: { pct: 45 } }, 90),
+  event({ type: 'move', side: 'opp', slot: 'left', species: 'Zoroark-Hisui', move: 'Bitter Malice', targets: ['you.left'] }),
+  event({ type: 'hp', side: 'you', slot: 'left', species: 'Sneasler', from: 90, to: 40, unit: 'hp', cause: 'move' }),
+];
+
+test('the Battle page tags a disguised Zoroark "as Kingambit" on its steps and on the board, until the disguise breaks', () => {
+  const log = seen(), replay = buildReplay(log.slice(1), log[0]);
+  const rows = stepRows(replay.steps);
+  const zoroark = rows.filter((r) => r.who === 'Zoroark-Hisui').map((r) => [r.step.event.type, r.as, r.text]);
+  assert.deepEqual(zoroark, [
+    ['lead', 'as Kingambit', 'came in'],
+    ['move', 'as Kingambit', 'used Shadow Ball on Sneasler'],
+    ['hp', 'as Kingambit', zoroark[2][2]],
+    ['reveal', null, 'lost its illusion'],
+    ['move', null, 'used Bitter Malice on Sneasler'],
+  ]);
+  assert.ok(rows.filter((r) => r.who !== 'Zoroark-Hisui').every((r) => r.as == null));
+  // The board: tagged from the first line to the hit, not at the break or after it.
+  const board = (type, nth = 0) => replay.steps.filter((s) => s.event.type === type)[nth].state.active.opp.left;
+  assert.deepEqual([board('lead').shownAs, board('turn').shownAs, board('move').shownAs, board('turn', 1).shownAs], ['Kingambit', 'Kingambit', 'Kingambit', 'Kingambit']);
+  assert.deepEqual([board('reveal').shownAs, board('turn', 2).shownAs, board('move', 2).shownAs], [null, null, null]);
+  assert.equal(replay.steps.at(-1).state.active.opp.right.shownAs, null);
+  // A folded turn still says that the disguise broke in it.
+  assert.deepEqual(turnGroups(rows).map((g) => g.broke), [[], [], [{ side: 'opp', who: 'Zoroark-Hisui' }], []]);
+});
+
+test('the tag and the break read in Chinese', () => {
+  setLocale('zh-TW');
+  try {
+    const log = seen(), rows = stepRows(buildReplay(log.slice(1), log[0]).steps);
+    assert.match(rows.find((r) => r.as).as, /^扮成/);
+    assert.equal(rows.find((r) => r.step.event.type === 'reveal').text, '的幻覺解除了');
+  } finally { setLocale('en'); }
+});
+
+test('a reading on Zoroark\'s card says which were read while it was shown as Kingambit', () => {
+  const log = seen(), ctx = loadContext();
+  const team = 'Sneasler @ Focus Sash\nAbility: Unburden\nSPs: 2 HP / 32 Atk / 32 Spe\nJolly Nature\n- Close Combat\n';
+  const view = reviewView(ctx, reviewLog(ctx, log, { teamPaste: team }), log);
+  const card = view.cards.find((c) => /^Zoroark/.test(c.species));
+  const marks = Object.fromEntries(card.readings.map((r) => [r.turn, r.shownAs]));
+  assert.ok(card.readings.length >= 2, JSON.stringify(card.readings.map((r) => r.text)));
+  assert.equal(marks[1], 'Kingambit');
+  assert.equal(marks[3], null);
+  assert.ok(view.cards.filter((c) => c !== card).every((c) => c.readings.every((r) => r.shownAs == null)));
+});
+
+test('a disguised Zoroark that leaves: the tag is its own, not the Pokémon\'s that comes in', () => {
+  const log = seen().slice(0, 7);
+  log.push(event({ type: 'switch', side: 'opp', slot: 'left', out: 'Zoroark-Hisui', in: 'Garchomp', shownAs: 'Kingambit' }), turnLine(2, { species: 'Garchomp', hp: { pct: 100 } }, 90));
+  const replay = buildReplay(log.slice(1), log[0]);
+  const row = stepRows(replay.steps).find((r) => r.step.event.type === 'switch');
+  assert.deepEqual([row.who, row.as], ['Garchomp', null]);
+  const after = replay.steps.find((s) => s.event.type === 'switch').state;
+  assert.deepEqual([after.active.opp.left.species, after.active.opp.left.shownAs], ['Garchomp', null]);
+  assert.ok(after.bench.opp.every((b) => !b.shownAs));
+});

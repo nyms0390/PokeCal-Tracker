@@ -157,6 +157,8 @@ function withFields(event, fields, { adding = false } = {}) {
     delete next.by;
     delete next.late;
   }
+  // Its Pokémon corrected, whom the game showed in its place no longer follows from the line.
+  if (['species', 'in', 'out'].some((k) => next[k] !== event[k])) delete next.shownAs;
   return { ...next, src: 'manual', conf: 'sure' };
 }
 
