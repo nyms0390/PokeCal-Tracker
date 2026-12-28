@@ -231,3 +231,13 @@ Every reveal, stat, turn (actives + HP %), switch, mega, move, faint and the end
 Runtime on this M2: decode + OCR 72 s for 29.4 min of 720p60 (105,900 frames decoded, 7,060 samples at 4 fps). Parse and compare take under 1 s. OCR calls: 2,071 (messages 661; banners 834, gated at 120 stroke pixels, where real banners have 129+; plates 48 reads × 12 = 576).
 
 Not done for the broadcast: player names (own name is in Japanese and reads as junk, opponent's comes from "Liam sent out"), team sheets (shown before each game; they could fill `yourTeam`/`oppSheet`), status/Tailwind/Toxic Spikes as events (matched as templates but not logged), and the game 1 tail has no ground truth.
+
+## Licence
+
+The tracker's own code and documents are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share them for any noncommercial purpose, and copies keep the licence and its `Required Notice` line. For commercial use, ask the owner (`nyms0390`).
+
+It does not cover what isn't the tracker's own:
+
+- **Pokémon names, icons and game pictures**, and the game's text in the templates and saved readings. Pokémon and its characters are trademarks of Nintendo, Creatures and GAME FREAK. This project is not affiliated with or endorsed by them.
+- **PokéCal**, a separate repository with its own terms.
+- **Third-party parts**: npm packages, the OCR model, ffmpeg and yt-dlp keep their own licences. [desktop/NOTICE.md](desktop/NOTICE.md) lists the main ones the desktop app carries.
