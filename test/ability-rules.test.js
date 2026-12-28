@@ -176,16 +176,16 @@ test('Gale Wings: a Flying move at full HP ahead of a faster Pokémon needs it; 
 
 test('Intimidate lowered its Attack: not Inner Focus, nor any other ability that stops it', () => {
   const lead = [match(), turn(1, 'Incineroar', 'Dragonite')];
-  const log = [...lead, drop('Dragonite', { atk: -1 }), mine('Incineroar', 'Fake Out'), theirs('Dragonite', 'Protect')];
+  const log = [...lead, drop('Dragonite', { atk: -1 }), mine('Incineroar', 'Fake Out'), theirs('Dragonite', 'Extreme Speed')];
   const v = verdict(log, 'Dragonite');
   assert.deepEqual(out(v), ['Inner Focus']);
   assert.equal(chances(v).Multiscale, 1);
   assert.match(text(log), /Dragonite's Attack fell to Intimidate, so its ability is not Inner Focus/);
   // A drop after a move was made is not known to be Intimidate's.
-  const later = [...lead, mine('Incineroar', 'Fake Out'), drop('Dragonite', { atk: -1 }), theirs('Dragonite', 'Protect')];
+  const later = [...lead, mine('Incineroar', 'Fake Out'), drop('Dragonite', { atk: -1 }), theirs('Dragonite', 'Extreme Speed')];
   assert.equal(verdict(later, 'Dragonite'), undefined);
   // Nobody on your side can have Intimidate.
-  const none = [match(), turn(1, 'Politoed', 'Dragonite'), drop('Dragonite', { atk: -1 }), mine('Politoed', 'Protect'), theirs('Dragonite', 'Protect')];
+  const none = [match(), turn(1, 'Politoed', 'Dragonite'), drop('Dragonite', { atk: -1 }), mine('Politoed', 'Protect'), theirs('Dragonite', 'Extreme Speed')];
   assert.deepEqual(out(verdict(none, 'Dragonite')), []);
 });
 
@@ -286,7 +286,7 @@ test('with a Zoroark on their team no ability is ruled out by what a Pokémon wa
 });
 
 test('the page shows what it showed before: sets are spread and item, and an ability rule is no reading on a card', () => {
-  const log = [match(), turn(1, 'Incineroar', 'Dragonite'), drop('Dragonite', { atk: -1 }), mine('Incineroar', 'Fake Out'), theirs('Dragonite', 'Protect')];
+  const log = [match(), turn(1, 'Incineroar', 'Dragonite'), drop('Dragonite', { atk: -1 }), mine('Incineroar', 'Fake Out'), theirs('Dragonite', 'Extreme Speed')];
   const review = reviewLog(ctx, log, { teamPaste: TEAM });
   const card = reviewView(ctx, review, log).cards.find((c) => c.species === 'Dragonite');
   assert.equal(card.total, opponentCandidates(ctx, 'Dragonite').length);
@@ -329,7 +329,10 @@ test('a Pokémon tested as two forms: while both forms fit, no ability of either
   const v = verdict(log, 'Arcanine');
   assert.ok(new Set(v.fitting.map((c) => c.form)).size > 1);
   assert.deepEqual(out(v), []);
-  assert.doesNotMatch(text(log), /Ruled out/);
+  // Its Protect rules out the sets with an Assault Vest, which the review also says; the line on abilities names none.
+  const abilities = text(log).split('\n').filter((l) => l.startsWith('Ability, '));
+  assert.equal(abilities.length, 1);
+  assert.doesNotMatch(abilities[0], /Ruled out/);
 });
 
 test('Gale Wings of your own: with your HP unread your Flying move is not known to have had priority', () => {

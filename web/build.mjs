@@ -80,6 +80,8 @@ export async function buildSite(out, { model = true, log = console.log } = {}) {
   for (const f of readdirSync(join(root, 'profiles')).filter((f) => f.endsWith('.json'))) add(join(root, 'profiles', f), `app/profiles/${f}`);
   add(join(root, 'choose-signature.json'), 'app/choose-signature.json');
   for (const folder of ['web', 'mcp-catalogs']) for (const name of ['pokemon', 'moves', 'items', 'abilities']) add(join(POKECAL_DIR, 'public', folder, `${name}.json`), `app/node_modules/pokecal/public/${folder}/${name}.json`);
+  // The notices that go with the catalogs' third-party data.
+  cpSync(join(POKECAL_DIR, 'THIRD_PARTY_NOTICES.md'), join(out, 'THIRD_PARTY_NOTICES.md'));
   // PokéCal's own modules that the app loads by path (names in Chinese, sprite ids): served, not read.
   cpSync(join(POKECAL_DIR, 'src'), join(out, 'app/node_modules/pokecal/src'), { recursive: true });
 

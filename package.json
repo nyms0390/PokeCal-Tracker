@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "onnxruntime-node": "^1.31.1",
-    "pokecal": "git+https://github.com/nyms0390/Poke-Cal.git#aed798b343c78642cfb381d251982cb337caeacf"
+    "pokecal": "git+https://github.com/nyms0390/Poke-Cal.git#ef8b84214de29c759f49eb55996231c098ec97e5"
   },
   "engines": {
     "node": ">=22.0.0"

@@ -603,4 +603,5 @@ The owner picked it for the now public repository: anyone may use, change and sh
 
 - `LICENSE.md` is the official text unchanged, below one `Required Notice` line that names `nyms0390`.
 - The README says what it does not cover: Pokémon names, icons and game pictures, PokéCal, and third-party parts.
-- **Open**: PokéCal has no licence file, so people who install the tracker get its engine without stated terms. The terms the desktop app is handed out under are not decided either.
+- PokéCal has the same licence since the same day (the owner: "Add the same license there."), and the tracker uses that version. Its `THIRD_PARTY_NOTICES.md` holds the notices of the projects whose data is in its catalogs (Pokémon Showdown, PokeAPI, the NCP calculator); the website publishes the file.
+- **Open**: the terms the desktop app is handed out under are not decided.
