@@ -559,7 +559,11 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   let seeded = false; // a Leech Seed was used this game: HP moves between the sides at the end of each turn
   let worn = false; // a Curse or a Salt Cure was used this game: HP goes at the end of each turn
   let cameIn = []; // [side, species] of whoever came in this turn
-  let roomed = false; // a Magic Room was used this game: items may be doing nothing
+  let roomed = false; // a Magic Room or an Embargo was used this game, by either side: items may be doing nothing
+  let noBerry = false; // a Heal Block or a Psychic Noise was used this game: a berry may not have been eaten
+  let abilityOdd = false; // a move changed or switched off an ability this turn
+  let broke = false; // one of yours that can break through abilities was on the field this turn
+  let stayed = new Set(); // their Pokémon on the field since this turn's choose screen, with no status on it
   const wished = new Set(); // the sides that used Wish this game: it heals a turn later, whoever stands there
   const lowAt = new Map(); // an opposing Pokémon -> the line of its first HP reading at three quarters or less (-1: its berry may be gone or stopped some other way). From there on a Sitrus Berry may be eaten already: half or less with a quarter back is at most that, also where the low point was not read
   const lastShare = new Map(); // an opposing Pokémon -> its HP as last read
@@ -592,7 +596,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       game += 1; turn = 0; field = {}; moves = []; turnMoves = []; lastMove = null; itemsTaken = [];
       for (const x of [active, stages, consumed, hitsReceived, hpShare, statuses, fieldAbility, picked, itemUnknown, itemMoved, landed, aimed, helped, enduring, called, fainted, evolved, abilityUnknown]) x.clear();
       bent = false; entered = [];
-      lasting.clear(); counted = true; quiet = null; seeded = false; roomed = false; worn = false; cameIn = []; wished.clear(); lowAt.clear(); lastShare.clear(); ended = [];
+      lasting.clear(); counted = true; quiet = null; seeded = false; roomed = false; noBerry = false; abilityOdd = false; broke = false; stayed = new Set(); worn = false; cameIn = []; wished.clear(); lowAt.clear(); lastShare.clear(); ended = [];
       history.clear();
       replayed = false;
       continue;
@@ -617,6 +621,10 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       if (quiet) checkQuiet(e);
       for (const x of ended) lasted(x.key, x.rec, x.total);
       ended = [];
+      // A status counts against an ability only where it came in the turn that just ended, with the Pokémon on the
+      // field from that turn's choose screen on, and nothing in that turn could have gone around the ability: a changed
+      // ability, or one of yours that breaks through.
+      const plain = e.n === turn + 1 && !abilityOdd && !broke, clean = stayed;
       cameIn = [];
       // An ability that came in with the leads set it, unless another lead could have: the log names the one it saw.
       if (e.n === 1) for (const [k, rec] of lasting) if (rec.ability && ['you', 'opp'].some((side) => Object.values(e.active?.[side] ?? {}).some((a) => a && !(side === rec.side && baseId(a.species) === baseId(rec.species)) && canHave(side, a.species, SETS_ON_ENTRY[rec.value] ?? [])))) lasting.delete(k);
@@ -637,6 +645,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       nextField = next?.field ?? null;
       coming = new Map(['you', 'opp'].flatMap((side) => Object.values(next?.active?.[side] ?? {}).filter((a) => STATUS[a?.status]).map((a) => [ref(side, a.species), STATUS[a.status]])));
       moves = [];
+      abilityOdd = false;
       turnMoves = [];
       lastMove = null;
       active.clear();
@@ -650,9 +659,11 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
           if (STATUS[a.status]) statuses.set(ref(side, a.species), STATUS[a.status]); else statuses.delete(ref(side, a.species));
           if (coming.get(ref(side, a.species)) === STATUS[a.status]) coming.delete(ref(side, a.species));
           fainted.delete(ref(side, a.species));
-          if (side === 'opp' && a.status) checkStatus(a);
+          if (side === 'opp' && a.status && plain && clean.has(ref(side, a.species))) checkStatus(a);
         }
       }
+      stayed = new Set(Object.values(e.active?.opp ?? {}).filter((a) => a && !a.status).map((a) => ref('opp', a.species)));
+      broke = Object.values(e.active?.you ?? {}).some((a) => a && breaks(a.species));
       aimed.clear();
       const there = [...active].map(([slot, species]) => ref(slot.split('.')[0], species));
       history.newTurn();
@@ -661,6 +672,8 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       continue;
     }
     if (e.type === 'switch') {
+      if (e.out) stayed.delete(ref(e.side, e.out));
+      if (e.side === 'you' && e.in && breaks(e.in)) broke = true;
       if (e.out) { history.leaves(ref(e.side, e.out)); abilityUnknown.delete(ref(e.side, e.out)); quiet?.swapped.add(ref(e.side, e.out)); }
       if (e.in) {
         quiet?.swapped.add(ref(e.side, e.in));
@@ -736,11 +749,13 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       if (move?.flags?.heal || move?.id === 'pollenpuff') quiet?.heals.add(m.side);
       if (move?.id === 'wish') wished.add(m.side);
       if (move?.id === 'leechseed') seeded = true;
-      if (move?.id === 'magicroom') roomed = true;
+      if (['magicroom', 'embargo'].includes(move?.id)) roomed = true;
+      if (['healblock', 'psychicnoise'].includes(move?.id)) noBerry = true;
       if (['curse', 'saltcure'].includes(move?.id)) worn = true;
-      if (m.side === 'you' && STOPS_BERRY.has(move?.id)) for (const [slot, species] of active) if (slot.startsWith('opp')) lowAt.set(ref('opp', species), -1);
+      if (STOPS_BERRY.has(move?.id)) for (const [slot, species] of active) if (slot.startsWith('opp')) lowAt.set(ref('opp', species), -1);
       if (BENDS_ORDER.has(move?.id)) bent = true;
       // From here on its user and whoever it was used on may have another ability, or none.
+      if (CHANGES_ABILITY.has(move?.id)) abilityOdd = true;
       if (CHANGES_ABILITY.has(move?.id)) for (const slot of [key(m.side, m.slot), ...(m.targets?.length ? m.targets : active.keys())]) if (active.has(slot)) abilityUnknown.add(ref(slot.split('.')[0], active.get(slot)));
       checkItem(m);
       if (move) changesField(m, move);
@@ -767,7 +782,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       else history.hurtOtherwise(ref(e.side, e.species), e);
       // A touch passes Mummy on (or swaps Wandering Spirit) between the two.
       if (e.cause === 'move' && lastMove?.moveEntry?.flags?.contact && [[e.side, e.species], [lastMove.side, lastMove.species]].some(([side, sp]) => canHave(side, sp, SPREADS_BY_CONTACT))) {
-        abilityUnknown.add(ref(e.side, e.species)); abilityUnknown.add(ref(lastMove.side, lastMove.species));
+        abilityUnknown.add(ref(e.side, e.species)); abilityUnknown.add(ref(lastMove.side, lastMove.species)); abilityOdd = true;
       }
     }
     if (e.type === 'hp' && e.cause === 'move' && lastMove && lastMove.side !== e.side) {
@@ -852,6 +867,8 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   function galeOpen(m) { return m.moveEntry?.type === 'Flying' && canHave(m.side, m.species, ['galewings']) && m.board.hp.get(ref(m.side, m.species)) == null; }
   // Your move goes through the target's ability.
   function mayBreak(species) { return canHave('you', species, BREAKS_ABILITIES); }
+  // The same, counting the Mega form it can become: that form's ability is its own.
+  function breaks(species) { return mayBreak(species) || (megaOf.get(`you:${baseId(species)}`)?.abilities ?? []).some((a) => BREAKS_ABILITIES.includes(normalizeId(a))); }
   // A side that may have a Zoroark on the field under another name: what its Pokémon are seen doing is not known to be theirs.
   function mayDisguise(side) {
     if (!disguises.has(side)) {
@@ -967,6 +984,8 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   function lasted(key, rec, total) {
     const item = extender(rec.what, rec.value);
     if (!item || !LASTS.includes(total) || !rec.known || (rec.side !== 'opp' && !joint)) return;
+    // Its item may be doing nothing, or the Pokémon the log names may be a Zoroark shown as it.
+    if (roomed || mayDisguise(rec.side)) return;
     const long = total === LASTS[1];
     const text = `The ${lastingWord(rec.what, rec.value)} ${rec.species} set lasted ${total} turns, so it holds ${long ? an(item) : `no ${item}`}`;
     itemRule(rec.side, rec.species, `lasts-${rec.what}`, text, (held) => (held === item) !== long, { what: rec.what, value: rec.value, turns: total, item, holds: long }, an);
@@ -1000,7 +1019,11 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   function checkTurnsLeft(e) {
     const rec = lasting.get('weather'), left = e.field?.weatherTurns;
     if (!rec || !counted || !Number.isInteger(left) || e.field?.weather !== rec.value) return;
-    lasted('weather', rec, left + e.n - 1 - rec.since);
+    // The digit is one small read: it counts once two choose screens count the same total.
+    const total = left + e.n - 1 - rec.since;
+    rec.shown = rec.shown ?? new Map();
+    rec.shown.set(total, (rec.shown.get(total) ?? 0) + 1);
+    if (rec.shown.get(total) >= 2 && rec.shown.size === 1) lasted('weather', rec, total);
   }
 
   // ---------- an item, from HP that was read ----------
@@ -1010,6 +1033,9 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   function checkQuiet(next) {
     const q = quiet;
     if (next.n !== q.n + 1) return;
+    // An ability that was changed or switched off (Skill Swap, Entrainment, Gastro Acid): the abilities these rules
+    // look for (Magic Guard, Long Reach, Unnerve) may stand where the catalog does not put them.
+    if (abilityOdd || abilityUnknown.size) return;
     const grassy = [q.field.terrain, next.field?.terrain].includes('grassy');
     const shown = (screen, side, species) => Object.values(screen?.[side] ?? {}).find((a) => a && baseId(a.species) === baseId(species));
     const share = (a) => (a?.hp?.pct ?? null);
@@ -1032,7 +1058,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
       }
       // Sitrus Berry: a hit took it from above half to below, and it has no more on the next choose screen.
       const hit = q.left.get(id);
-      if (hit && counted && !seeded && !roomed && !worn && lowAt.get(id) === hit.at && !STATUS[after.status] && !['sand'].includes(next.field?.weather) && ![...Object.values(q.active.you ?? {}), ...Object.values(next.active?.you ?? {}), ...cameIn.filter(([side]) => side === 'you').map(([, species]) => ({ species }))].some((x) => x && canHave('you', x.species, ['unnerve'])) && !canHave('opp', a.species, ['klutz'])) {
+      if (hit && counted && !seeded && !roomed && !noBerry && !worn && lowAt.get(id) === hit.at && !STATUS[after.status] && !['sand'].includes(next.field?.weather) && ![...Object.values(q.active.you ?? {}), ...Object.values(next.active?.you ?? {}), ...cameIn.filter(([side]) => side === 'you').map(([, species]) => ({ species }))].some((x) => x && canHave('you', x.species, ['unnerve'])) && !canHave('opp', a.species, ['klutz'])) {
         const later = events.filter((x) => x.at > hit.at);
         // An attack after the hit may have reached it, and a move of its own may have cost it HP, with the line unread.
         const paid = q.moves.some((m) => m.at > hit.at && (!m.moveEntry || m.moveEntry.category !== 'Status' || COSTS_HP.has(m.moveEntry.id)));
@@ -1063,7 +1089,9 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
     // Contact that the helmet answers: not through Long Reach, Protective Pads or a Punching Glove, nor felt with Magic Guard.
     const own = ownFor(m.species), held = normalizeId(own?.state.item?.name ?? '');
     const padded = held === 'protectivepads' || (held === 'punchingglove' && m.moveEntry.flags?.punch);
-    if (m.moveEntry.flags?.contact && !takes && !m.moveEntry.drain && !padded && !canHave('you', m.species, ['longreach', 'magicguard']) && !itemUnknown.has(target) && !megaOf.has(target) && !mayDisguise('opp')) {
+    // Your own item decides it too: so only with your set pasted and its item still its own; a Shell Bell gives HP back.
+    const mine = ref('you', m.species), sure = own?.source === 'paste' && !itemUnknown.has(mine) && !m.board.itemMoved.has(mine) && held !== 'shellbell';
+    if (sure && m.moveEntry.flags?.contact && !takes && !m.moveEntry.drain && !padded && !canHave('you', m.species, ['longreach', 'magicguard']) && !itemUnknown.has(target) && !megaOf.has(target) && !mayDisguise('opp')) {
       quiet.touched.push({ species: m.species, move: m.move, target: hp.species, at });
     }
   }

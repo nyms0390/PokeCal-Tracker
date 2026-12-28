@@ -203,12 +203,35 @@ test("your move lowered its stat: not Clear Body; its own move's drop, or anothe
 });
 
 test('a status the choose screen shows rules out the ability that keeps it off', () => {
-  const log = (status) => [match(), turn(1, 'Politoed', 'Dragonite'), mine('Politoed', 'Protect'), theirs('Dondozo', 'Protect', { slot: 'right' }),
+  // Dondozo is on the first screen without the status: it has to be seen coming.
+  const log = (status) => [match(), turn(1, 'Politoed', 'Dragonite', { oppPartner: 'Dondozo' }), mine('Politoed', 'Protect'), theirs('Dondozo', 'Protect', { slot: 'right' }),
     turn(2, 'Politoed', 'Dragonite', { oppPartner: mon('Dondozo', 100, status ? { status } : {}) }), mine('Politoed', 'Protect'), theirs('Dondozo', 'Protect', { slot: 'right' })];
   assert.deepEqual(out(verdict(log('brn'), 'Dondozo')), ['Water Veil']);
   assert.match(text(log('brn')), /Dondozo is burned, so its ability is not Water Veil/);
   assert.deepEqual(out(verdict(log('par'), 'Dondozo')), []);
   assert.deepEqual(out(verdict(log(null), 'Dondozo')), []);
+});
+
+test('a status that is not new, or that came past the ability, says nothing of it', () => {
+  const idle = [mine('Politoed', 'Protect'), theirs('Dondozo', 'Protect', { slot: 'right' })];
+  const screen = (n, status, you = 'Politoed') => turn(n, you, 'Dragonite', { oppPartner: mon('Dondozo', 100, status ? { status } : {}) });
+  const named = (log) => out(verdict(log, 'Dondozo'));
+  assert.deepEqual(named([match(), screen(1), ...idle, screen(2, 'brn'), ...idle]), ['Water Veil']);
+  // Its ability was switched off when the burn came: Gastro Acid in that turn, and the burn stays after a switch.
+  const acid = [match(), screen(1), mine('Politoed', 'Gastro Acid', { targets: ['opp.right'] }), screen(2, 'brn'), ...idle,
+    event({ type: 'switch', side: 'opp', slot: 'right', out: 'Dondozo', in: 'Pelipper' }), turn(3, 'Politoed', 'Dragonite', { oppPartner: 'Pelipper' }), mine('Politoed', 'Protect'),
+    event({ type: 'switch', side: 'opp', slot: 'right', out: 'Pelipper', in: 'Dondozo' }), screen(4, 'brn'), ...idle];
+  assert.deepEqual(named(acid), []);
+  // Your Mold Breaker Pokémon was on the field that turn: its Will-O-Wisp goes through Water Veil.
+  assert.deepEqual(named([match(), screen(1, null, 'Tinkaton'), mine('Tinkaton', 'Will-O-Wisp', { targets: ['opp.right'] }), screen(2, 'brn', 'Tinkaton'), ...idle]), []);
+  // The same where it was knocked out in that turn and another of yours stands there on the next screen.
+  assert.deepEqual(named([match(), screen(1, null, 'Tinkaton'), mine('Tinkaton', 'Will-O-Wisp', { targets: ['opp.right'] }), event({ type: 'faint', side: 'you', slot: 'left', species: 'Tinkaton' }), screen(2, 'brn'), ...idle]), []);
+  // It left the field in the turn the burn may have come, or a turn is missing from the log: what happened is not known.
+  const away = [match(), screen(1), event({ type: 'switch', side: 'opp', slot: 'right', out: 'Dondozo', in: 'Pelipper' }), turn(2, 'Politoed', 'Dragonite', { oppPartner: 'Pelipper' }), mine('Politoed', 'Protect'),
+    event({ type: 'switch', side: 'opp', slot: 'right', out: 'Pelipper', in: 'Dondozo' }), screen(3, 'brn'), ...idle];
+  assert.deepEqual(named(away), []);
+  assert.deepEqual(named([match(), screen(1), ...idle, screen(3, 'brn'), ...idle]), []);
+  assert.deepEqual(named([match(), screen(4, 'brn'), ...idle]), []);
 });
 
 test('a critical hit it took rules out Battle Armor, but only where the hit is that move\'s', () => {
