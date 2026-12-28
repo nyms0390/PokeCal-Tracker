@@ -82,6 +82,11 @@ test('the site holds every page and module the app serves, and each page starts 
   }
 });
 
+test('the site carries the notices of the projects whose data is in PokéCal\'s catalogs', () => {
+  const notices = readFileSync(join(site, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  for (const of of ['Guangcong Luo and other contributors', 'Paul Hallett and PokéAPI contributors', 'nerd-of-now, and other contributors']) assert.ok(notices.includes(of), of);
+});
+
 test('a saved OCR file is parsed in the browser into the battle the app makes of it', async () => {
   for (const name of ['ipad-ladder-1', 'floette-window2', 'live-1']) {
     const made = await both('POST', `/api/import/file?name=${name}.jsonl`, fixture(name));

@@ -236,25 +236,25 @@ test('Sturdy counts against a KO only where the ability is known, and explains a
   assert.ok(magnezone(0, 'Magnet Pull').fitting.length > 0);
 });
 
-// Your Kingambit hits Alakazam from 100% to `to`.
+// Your Kingambit hits Meowstic from 100% to `to`.
 const GAMBIT = 'Kingambit @ Black Glasses\nAbility: Defiant\nSPs: 32 Atk\nAdamant Nature\n- Knock Off\n';
-const alakazam = (move, to, ...first) => reviewLog(ctx, [
+const meowstic = (move, to, ...first) => reviewLog(ctx, [
   event({ type: 'match' }),
-  event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Kingambit', hp: { cur: 175, max: 175 } } }, opp: { left: { species: 'Alakazam', hp: { pct: 100 } } } } }),
+  event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Kingambit', hp: { cur: 175, max: 175 } } }, opp: { left: { species: 'Meowstic', hp: { pct: 100 } } } } }),
   ...first,
   event({ type: 'move', side: 'you', slot: 'left', species: 'Kingambit', move, targets: ['opp.left'] }),
-  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Alakazam', from: 100, to, unit: 'pct', cause: 'move' }),
+  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Meowstic', from: 100, to, unit: 'pct', cause: 'move' }),
 ], { teamPaste: GAMBIT }).verdicts[0];
 
 test('Knock Off meets the item it takes: a Focus Sash still holds against it', () => {
-  assert.deepEqual([...itemSet(alakazam('Knock Off', 1).fitting)], ['Focus Sash']);
-  const ko = itemSet(alakazam('Knock Off', 0).fitting);
+  assert.deepEqual([...itemSet(meowstic('Knock Off', 1).fitting)], ['Focus Sash']);
+  const ko = itemSet(meowstic('Knock Off', 0).fitting);
   assert.ok(ko.size > 0 && !ko.has('Focus Sash'));
 });
 
 test('a hit that Endure left at 1% says nothing of the set', () => {
-  const endure = event({ type: 'move', side: 'opp', slot: 'left', species: 'Alakazam', move: 'Endure', targets: [] });
-  assert.ok(!(alakazam('Knock Off', 1, endure)?.checks ?? []).some((c) => c.kind === 'defense'));
+  const endure = event({ type: 'move', side: 'opp', slot: 'left', species: 'Meowstic', move: 'Endure', targets: [] });
+  assert.ok(!(meowstic('Knock Off', 1, endure)?.checks ?? []).some((c) => c.kind === 'defense'));
 });
 
 test('before and after Mega Evolution it is one Pokémon: one verdict, one set with the stone', () => {

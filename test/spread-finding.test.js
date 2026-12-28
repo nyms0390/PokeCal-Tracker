@@ -174,16 +174,16 @@ test('an unsure reading never rules against a sure one, however many there are',
 });
 
 test('what its own play says of its item is never the reading that is set aside', () => {
-  // Every listed Krookodile holds a Choice Band; this one used two different moves, so it holds something nobody lists.
-  const all = opponentCandidates(ctx, 'Krookodile');
+  // Every listed Diggersby holds a Choice Band; this one used two different moves, so it holds something nobody lists.
+  const all = opponentCandidates(ctx, 'Diggersby');
   assert.ok(all.length > 0 && all.every((c) => /^Choice /.test(c.item)));
-  const v = verdict([match(), lead('Krookodile'), mine('Protect'), theirs('Krookodile', 'Protect'), lead('Krookodile', 2), mine('Protect'), theirs('Krookodile', 'Earthquake')], 'Krookodile');
+  const v = verdict([match(), lead('Diggersby'), mine('Protect'), theirs('Diggersby', 'Protect'), lead('Diggersby', 2), mine('Protect'), theirs('Diggersby', 'Earthquake')], 'Diggersby');
   const rule = v.checks.find((c) => c.rule === 'choice');
   assert.equal(rule.state, 'used');
   assert.equal(v.fitting.length, 0);
   assert.equal(v.unlisted, true);
   assert.equal(v.search, null); // an item nobody lists: nothing can be said of its stat points
-  assert.doesNotMatch(formatReview(review([match(), lead('Krookodile'), mine('Protect'), theirs('Krookodile', 'Protect'), lead('Krookodile', 2), mine('Protect'), theirs('Krookodile', 'Earthquake')])), /but a legal spread does/);
+  assert.doesNotMatch(formatReview(review([match(), lead('Diggersby'), mine('Protect'), theirs('Diggersby', 'Protect'), lead('Diggersby', 2), mine('Protect'), theirs('Diggersby', 'Earthquake')])), /but a legal spread does/);
 });
 
 test('an item rule stands against any number of other readings', () => {
@@ -220,19 +220,20 @@ test('"misses" counts the readings a set does not explain', () => {
 });
 
 test('on a broadcast a hit is worked out for each form by itself: Water on a Rotom says which Rotom it is', () => {
-  // Rotom-Wash, Rotom-Heat and Rotom-Mow have the same stats and ability and take a Water move differently.
-  const rotom = (to) => reviewLog(ctx, [
+  // Rotom's four listed forms have the same stats and ability and take a Water move differently.
+  const rotom = (to, move = 'Hydro Pump') => reviewLog(ctx, [
     event({ type: 'match', profile: 'broadcast-en', players: { you: 'A', opp: 'B' } }),
     event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { pct: 100 } } }, opp: { left: { species: 'Rotom', hp: { pct: 100 } } } } }),
-    event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move: 'Hydro Pump', targets: ['opp.left'] }),
+    event({ type: 'move', side: 'you', slot: 'left', species: 'Politoed', move, targets: ['opp.left'] }),
     event({ type: 'hp', side: 'opp', slot: 'left', species: 'Rotom', from: 100, to, unit: 'pct', cause: 'move' }),
   ]).verdicts.find((v) => v.species === 'Rotom');
   const formsLeft = (v) => [...new Set(v.fitting.map((c) => c.form))].sort();
   const all = [...new Set(rotom(60).candidates.map((c) => c.form))].sort();
-  assert.deepEqual(all, ['Rotom-Heat', 'Rotom-Mow', 'Rotom-Wash']);
+  assert.deepEqual(all, ['Rotom-Frost', 'Rotom-Heat', 'Rotom-Mow', 'Rotom-Wash']);
   assert.ok(!formsLeft(rotom(60)).includes('Rotom-Heat')); // 40% is too little for the one that is weak to Water
-  assert.deepEqual(formsLeft(rotom(20)), ['Rotom-Heat']);
-  assert.equal(rotom(20).form, 'Rotom-Heat');
+  // 90% from a weak Water move is too much for the others, a critical hit on Rotom-Frost included.
+  assert.deepEqual(formsLeft(rotom(10, 'Water Pulse')), ['Rotom-Heat']);
+  assert.equal(rotom(10, 'Water Pulse').form, 'Rotom-Heat');
 });
 
 // A fixed sequence of numbers in [0, 1), so that every run tests the same matches.

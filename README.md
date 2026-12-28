@@ -239,5 +239,5 @@ The tracker's own code and documents are under the [PolyForm Noncommercial Licen
 It does not cover what isn't the tracker's own:
 
 - **Pokémon names, icons and game pictures**, and the game's text in the templates and saved readings. Pokémon and its characters are trademarks of Nintendo, Creatures and GAME FREAK. This project is not affiliated with or endorsed by them.
-- **PokéCal**, a separate repository with its own terms.
+- **PokéCal**, a separate repository under the same licence. The third-party data in its catalogs keeps its own terms: see its `THIRD_PARTY_NOTICES.md`, which the website publishes too.
 - **Third-party parts**: npm packages, the OCR model, ffmpeg and yt-dlp keep their own licences. [desktop/NOTICE.md](desktop/NOTICE.md) lists the main ones the desktop app carries.

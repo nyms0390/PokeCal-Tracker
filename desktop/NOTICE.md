@@ -8,6 +8,6 @@
 | ONNX Runtime | github.com/microsoft/onnxruntime | MIT License |
 | Electron | github.com/electron/electron | MIT License; Chromium's licences are in `LICENSES.chromium.html` beside the app |
 | Pokémon icons | github.com/KevinToodlepoot/pokemon-champions-sprites at the commit `reader/icons.mjs` names | The pictures are the game's own. Pokémon and its characters are trademarks of Nintendo, Creatures and GAME FREAK; this app is not affiliated with them |
-| PokéCal's engine and catalogs | github.com/nyms0390/Poke-Cal | The owner's own |
+| PokéCal's engine and catalogs | github.com/nyms0390/Poke-Cal | PolyForm Noncommercial License 1.0.0, see `LICENSE.md` in the app's `node_modules/pokecal` folder; the notices for the catalogs' third-party data are in `THIRD_PARTY_NOTICES.md` there |
 
 ffmpeg and yt-dlp are separate programs that the app starts; they are not linked into it.
