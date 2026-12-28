@@ -8,6 +8,7 @@ name: Muse review mail
 #
 # A push to main and not pull_request_target, which GitHub blocks in public repositories. The file that runs is main's.
 # The secrets are the environment's and not the repository's: a workflow on any other branch gets none of them.
+# That holds only while the environment is limited to `main` and no repository secret has the same name.
 on:
   push:
     branches: [main]
@@ -54,6 +55,10 @@ jobs:
               if pr:
                   break
           else:
+              with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                  message = ((json.load(f).get("head_commit") or {}).get("message") or "").split("\n")[0]
+              if message.startswith("Merge pull request #"):
+                  sys.exit(f"::error::GitHub does not name the pull request of {sha[:7]}, so Muse was not mailed. Re-run this job.")
               print("This push merged no pull request, so there is nothing to mail.")
               sys.exit()
 

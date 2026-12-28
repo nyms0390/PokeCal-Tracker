@@ -37,7 +37,7 @@ const reveals = (log) => of(log, 'reveal').map((e) => `${e.side} ${e.species}: $
 const hps = (log, species) => of(log, 'hp').filter((e) => e.species === species).map((e) => [e.from, e.to, e.cause]);
 
 const START = { you_left: ['智揮猩', '197/197'], you_right: ['電肚蛙', '208/208'], opp_left: ['愛管侍', '100%'], opp_right: ['紅蓮鎧騎', '100%'] };
-const opening = (b, start = START, icons) => { b.say(1, 'DARIN49派出了', '愛管侍和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！電肚蛙！'); b.choose(10, start, icons); };
+const opening = (b, start = START, icons) => { b.say(1, 'RIVAL03派出了', '愛管侍和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！電肚蛙！'); b.choose(10, start, icons); };
 
 test("the pop-up on the right names the opponent's ability and item, also of a Pokémon you have too", () => {
   const log = parsed((b) => {
@@ -138,7 +138,7 @@ test('the icon tells the female from the male where they are two forms', () => {
 test('a hit before the Mega Evolution is on the Pokémon as it was then, one after it on the Mega', () => {
   const at = (hp) => ({ ...START, you_right: ['三首惡龍', '169/169'], opp_left: ['姆克鷹', hp] });
   const log = parsed((b) => {
-    b.say(1, 'Trick派出了', '姆克鷹和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！三首惡龍！');
+    b.say(1, 'Rival派出了', '姆克鷹和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！三首惡龍！');
     b.choose(10, at('100%'));
     b.say(20, '三首惡龍使出了', '大聲咆哮！');
     b.plate(22, 'opp_left', '姆克鷹', '100%', '85%', '71%', '71%', '71%');

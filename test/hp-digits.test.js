@@ -20,7 +20,7 @@ function parsed(build) {
     plate: (t, slot, name, ...hps) => hps.forEach((hp, i) => add(t + i / 4, false, { [slot]: lines(name), [`${slot}_hp`]: lines(hp) })),
     choose: (t, mons = {}) => { for (const at of [t, t + 0.25]) add(at, true, Object.fromEntries(Object.entries({ ...START, ...mons }).flatMap(([slot, [name, hp]]) => [[slot, lines(name)], [`${slot}_hp`, lines(hp)]]))); },
   };
-  b.say(1, 'DARIN49派出了', '愛管侍和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！巨金怪！'); b.choose(10);
+  b.say(1, 'RIVAL03派出了', '愛管侍和紅蓮鎧騎！'); b.say(4, '上吧！', '智揮猩！巨金怪！'); b.choose(10);
   build(b);
   const dir = mkdtempSync(join(tmpdir(), 'pokecal-tracker-'));
   try {
@@ -111,9 +111,9 @@ test('a hit and a way back to the same number that were really there stay', () =
   assert.deepEqual(losses(at((b) => { b.plate(44, 'opp_left', '愛管侍', '20%', '35%', '48%', '56%', '56%', '56%'); b.choose(60, back); })), ['100-56', '56-6', '6-56'], 'its number was seen running');
   const benched = at((b) => {
     b.choose(50, { opp_left: ['愛管侍', '6%'] });
-    b.say(55, 'DARIN49收回了', '愛管侍！'); b.say(57, 'DARIN49派出了', '智揮猩！');
+    b.say(55, 'RIVAL03收回了', '愛管侍！'); b.say(57, 'RIVAL03派出了', '智揮猩！');
     b.choose(70, { opp_left: ['智揮猩', '100%'] });
-    b.say(75, 'DARIN49收回了', '智揮猩！'); b.say(77, 'DARIN49派出了', '愛管侍！');
+    b.say(75, 'RIVAL03收回了', '智揮猩！'); b.say(77, 'RIVAL03派出了', '愛管侍！');
     b.choose(90, back);
   });
   assert.equal(benched.filter((e) => e.type === 'turn')[2].active.opp.left.hp.pct, 6, 'it healed on the bench (Regenerator)');
