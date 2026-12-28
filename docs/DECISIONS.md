@@ -568,3 +568,11 @@ From the readings of the owner's two captures of 27 December (28 and 54 minutes,
 - **Why.** On the website `parse.mjs` ran in the app's worker, the same thread that takes the shared window's pictures. A live capture is parsed again as a whole every 2 s, which takes longer with each game, and no picture got through meanwhile. The app on a computer is not affected: there the parser is a process of its own.
 - **Now** the parser has its own worker, kept for the next run. Measured in Chromium on the longer capture's reading: while it is parsed, a question to the app waited up to 2658 ms before and 35 ms now.
 - **Still so**: the whole capture is parsed each time, so the log falls further behind the game as a capture grows (about 3 s after an hour). Their sets, opened during a capture, is still worked out in the app's worker and holds up the pictures while it is.
+
+## A disguised Zoroark knocked out together with its partner (2026-12-28)
+
+First real games with a Zoroark (three videos from Fiske's channel, read on main): two were credited right, one was missed. In the missed one a single Eruption knocked out the Zoroark shown as Primarina and the real Corviknight beside it in turn 1.
+
+- **Why it was missed.** Both plates dropped at once with no cause read, and only hits tied to a move counted. The parser also made up a knock-out for the real Primarina in the place it had guessed for it, and that place was taken as the disguise's.
+- **Now.** Where no hit is tied to a move, a plate that dropped after the other side's last move counts. Of two places, the one whose Pokémon has a knock-out line under its own name is the real one. A made-up knock-out names the place only if that Pokémon stood there before the break. Zoroark's knock-out takes the place of its stay, and who comes in afterwards takes the place the next choose screen shows.
+- **Still so.** With both knocked out and no knock-out line read for the partner, nothing is credited. Your own Zoroark needs none of this: the game writes its real name on your side.

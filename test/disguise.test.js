@@ -281,3 +281,52 @@ test('a disguised Zoroark that leaves: the tag is its own, not the Pokémon\'s t
   assert.deepEqual([after.active.opp.left.species, after.active.opp.left.shownAs], ['Garchomp', null]);
   assert.ok(after.bench.opp.every((b) => !b.shownAs));
 });
+
+// From a real game (turn 1): one Eruption knocks out their Corviknight and the Zoroark beside it that was shown as
+// Primarina. Both plates drop at once with no cause read; the lines after the break say who the real one is.
+const both = () => [
+  event({ type: 'match', oppPreview: ['Primarina', 'Corviknight', 'Zoroark-Hisui', 'Rotom-Heat'] }),
+  event({ type: 'lead', side: 'opp', slot: 'right', species: 'Primarina' }), event({ type: 'lead', side: 'opp', slot: 'left', species: 'Corviknight' }),
+  event({ type: 'turn', n: 1, field: {}, active: { you: { right: { species: 'Typhlosion-Hisui', hp: { cur: 150, max: 150 } } }, opp: { left: { species: 'Corviknight', hp: { pct: 100 } }, right: { species: 'Primarina', hp: { pct: 100 } } } } }),
+  event({ type: 'move', side: 'you', slot: 'right', species: 'Typhlosion-Hisui', move: 'Eruption', targets: ['opp.left'] }),
+  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Corviknight', from: 100, to: 0, unit: 'pct', cause: 'unknown', raw: 'HP plate', conf: 'likely' }),
+  event({ type: 'hp', side: 'opp', slot: 'right', species: 'Primarina', from: 100, to: 0, unit: 'pct', cause: 'unknown', raw: 'HP plate', conf: 'likely' }),
+  event({ type: 'reveal', side: 'opp', species: 'Zoroark-Hisui', ability: 'Illusion' }),
+  event({ type: 'hp', side: 'opp', slot: null, species: 'Zoroark-Hisui', from: null, to: 0, unit: 'pct', cause: 'move', conf: 'likely' }),
+  event({ type: 'faint', side: 'opp', slot: 'left', species: 'Zoroark-Hisui' }),
+  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Corviknight', from: 0, to: 0, unit: 'pct', cause: 'move', conf: 'likely' }),
+  event({ type: 'faint', side: 'opp', slot: 'left', species: 'Corviknight' }),
+  event({ type: 'switch', side: 'opp', slot: 'left', out: null, in: 'Primarina', conf: 'likely' }),
+  // The parser put the real Primarina on the left, did not find it there on the next choose screen and made up its knock-out.
+  event({ type: 'hp', side: 'opp', slot: 'left', species: 'Primarina', from: 0, to: 0, unit: 'pct', cause: 'move', src: 'inferred', raw: 'not on the next choose screen', conf: 'likely' }),
+  event({ type: 'faint', side: 'opp', slot: 'left', species: 'Primarina', src: 'inferred', raw: 'not on the next choose screen', conf: 'likely' }),
+  event({ type: 'switch', side: 'opp', slot: 'left', out: null, in: 'Rotom-Heat', conf: 'likely' }),
+  event({ type: 'turn', n: 2, field: {}, active: { you: { right: { species: 'Typhlosion-Hisui', hp: { cur: 150, max: 150 } } }, opp: { left: { species: 'Rotom-Heat', hp: { pct: 100 } }, right: { species: 'Primarina', hp: { pct: 100 } } } } }),
+];
+
+test('one move knocks out Zoroark and its partner: the one with a knock-out line of its own is the real one', () => {
+  const { made, log } = credit(both());
+  assert.deepEqual(made, [{ side: 'opp', slot: 'right', species: 'Zoroark-Hisui', shownAs: 'Primarina', proof: 'broke' }]);
+  const first = log.find((e) => e.type === 'turn');
+  assert.deepEqual([first.active.opp.right.species, first.active.opp.right.shownAs, first.active.opp.left.species], ['Zoroark-Hisui', 'Primarina', 'Corviknight']);
+  // The plate that dropped on the right is Zoroark's hit, its knock-out is on the right and is said once.
+  assert.deepEqual(log.filter((e) => e.species === 'Zoroark-Hisui' && e.type !== 'reveal').map((e) => [e.type, e.slot, e.shownAs ?? null, e.to ?? null]),
+    [['lead', 'right', 'Primarina', null], ['hp', 'right', 'Primarina', 0], ['faint', 'right', null, null]]);
+  // Corviknight keeps its own lines, and the real Primarina comes in where the next choose screen shows it.
+  assert.deepEqual(log.filter((e) => e.type === 'faint').map((e) => [e.species, e.slot]), [['Zoroark-Hisui', 'right'], ['Corviknight', 'left']]);
+  assert.deepEqual(log.filter((e) => e.type === 'switch').map((e) => [e.in, e.slot, e.shownAs ?? null]), [['Primarina', 'right', null], ['Rotom-Heat', 'left', null]]);
+  assert.equal(log.at(-1).active.opp.right.shownAs, undefined);
+  // What the Pokémon that came in is read doing before the next choose screen moves with it.
+  const hazard = both(); hazard.splice(hazard.findIndex((e) => e.in === 'Rotom-Heat'), 0, event({ type: 'hp', side: 'opp', slot: 'left', species: 'Primarina', from: 100, to: 88, unit: 'pct', cause: 'hazard' }));
+  assert.equal(credit(hazard).log.find((e) => e.cause === 'hazard').slot, 'right');
+  // A plate of the partner that dropped before your move is not the hit that broke the disguise.
+  const chip = event({ type: 'hp', side: 'opp', slot: 'left', species: 'Corviknight', from: 100, to: 90, unit: 'pct', cause: 'unknown', raw: 'HP plate' });
+  const early = (cause) => { const log = both().filter((e) => !(e.species === 'Corviknight' && (e.type === 'faint' || e.type === 'hp'))); log.splice(log.findIndex((e) => e.type === 'move'), 0, chip); log.find((e) => e.species === 'Primarina' && e.type === 'hp' && e.raw === 'HP plate').cause = cause; return log; };
+  assert.deepEqual(credit(early('move')).made.map((c) => [c.slot, c.shownAs]), [['right', 'Primarina']]);
+  assert.deepEqual(credit(early('unknown')).made.map((c) => [c.slot, c.shownAs]), [['right', 'Primarina']]);
+  const only = early('unknown').filter((e) => !(e.species === 'Primarina' && e.raw === 'HP plate'));
+  assert.deepEqual(credit(only).made, []);
+  // With no knock-out line for either, the two places cannot be told apart: nothing is credited.
+  const open = both().filter((e) => !(e.species === 'Corviknight' && e.type === 'faint'));
+  assert.deepEqual(credit(open).made, []);
+});
