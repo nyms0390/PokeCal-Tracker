@@ -2,6 +2,7 @@
   "name": "poke-cal-tracker",
   "version": "0.1.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "description": "Reads Pokémon Champions battle recordings or a live capture into a turn log and reviews it with PokéCal's engine. Windows, Linux and macOS (ffmpeg + an open OCR model).",
   "scripts": {

@@ -596,3 +596,11 @@ The owner: "I'm making this repository public, mainly because standard GitHub Ac
 - **Hidden in the files**: ladder opponents' names in `fixtures/`, the tests and the docs are now made-up ones (`RivalOne`, `RivalTwo`, …; players on public broadcasts keep theirs), and three samples of `fixtures/live-2/ocr.jsonl` that had read another window on the Mac's screen are empty (the first game's `match` line in the saved log starts at 87.76 s instead of 85.01 s for it). The mail addresses are out of the workflow. The history still has all of these. The fixtures and the owner's address were already public in PokéCal's history, where this tracker began.
 - **Muse's mail runs on a push to `main`**, looks up the pull request that push merged, and takes its secrets from the environment `muse-mail`, which only `main` may use. GitHub blocks `pull_request_target` in public repositories by default since 2026-12-02, and environments limited to a branch are free in public ones, which closes the gap noted on 2026-12-22 (a pushed branch could read the secret) once the environment is limited to `main` and the old repository secret `GMAIL_APP_PASSWORD` is deleted. A pull request merged into another branch than `main` is no longer mailed by itself.
 - **To set on GitHub by the owner, not checked when this was written**: only collaborators open pull requests, workflows from outside need approval, and `main` changes only through a pull request whose tests passed.
+
+## Licence: PolyForm Noncommercial 1.0.0 (2026-12-28)
+
+The owner picked it for the now public repository: anyone may use, change and share the tracker, but not commercially. The owner keeps the right to sell it or to change the licence of later versions; copies already taken keep these terms. It is not an open source licence in the formal sense.
+
+- `LICENSE.md` is the official text unchanged, below one `Required Notice` line that names `nyms0390`.
+- The README says what it does not cover: Pokémon names, icons and game pictures, PokéCal, and third-party parts.
+- **Open**: PokéCal has no licence file, so people who install the tracker get its engine without stated terms. The terms the desktop app is handed out under are not decided either.
