@@ -249,19 +249,64 @@ test('how long it lasted says nothing where the count is not sure', () => {
   assert.ok(silent(gap));
 });
 
-test('the turns left that the choose screen shows prove the rock without waiting for the end', () => {
+test('the turns left that two choose screens agree on prove the rock without waiting for the end', () => {
   const drizzle = set('weather', 'rain', { species: 'Pelipper', ability: 'Drizzle' });
-  const shows = (left) => [match(), drizzle, turn(1, ['Kingambit'], ['Pelipper'], { field: { weather: 'rain', weatherTurns: left } }), mine('Kingambit', 'Protect', { targets: [] }), theirs('Pelipper', 'Protect', { targets: [] })];
+  const idle = [mine('Kingambit', 'Protect', { targets: [] }), theirs('Pelipper', 'Protect', { targets: [] })];
+  const screen = (n, left) => turn(n, ['Kingambit'], ['Pelipper'], { field: { weather: 'rain', weatherTurns: left } });
+  const shows = (left, then = left - 1) => [match(), drizzle, screen(1, left), ...idle, screen(2, then), ...idle];
   assert.deepEqual(outBy(shows(5), 'Pelipper', 'lasts-weather'), ['Damp Rock']);
   assert.ok(!outBy(shows(8), 'Pelipper', 'lasts-weather').includes('Damp Rock'));
   assert.ok(outBy(shows(8), 'Pelipper', 'lasts-weather').length > 0);
   assert.ok(verdict(shows(8), 'Pelipper').fitting.every((c) => c.item === 'Damp Rock'));
   assert.ok(!rule(shows(6), 'Pelipper', 'lasts-weather'));
+  // The digit is one small read: a single screen proves nothing, and neither do two that count differently.
+  assert.ok(!rule([match(), drizzle, screen(1, 5), ...idle], 'Pelipper', 'lasts-weather'));
+  assert.ok(!rule(shows(5, 7), 'Pelipper', 'lasts-weather'));
+  assert.ok(!rule(shows(8, 4), 'Pelipper', 'lasts-weather'));
   // After a Rain Dance in turn 1 the choose screen of turn 2 shows 4 turns, or 7 with the rock.
-  const danced = (left) => [...turns('Pelipper', 1, { 1: [set('weather', 'rain', { species: 'Pelipper', move: 'Rain Dance' })] }), turn(2, ['Kingambit'], ['Pelipper'], { field: { weather: 'rain', weatherTurns: left } })];
+  const danced = (left) => [...turns('Pelipper', 1, { 1: [set('weather', 'rain', { species: 'Pelipper', move: 'Rain Dance' })] }), screen(2, left), ...idle, screen(3, left - 1)];
   assert.deepEqual(outBy(danced(4), 'Pelipper', 'lasts-weather'), ['Damp Rock']);
   assert.ok(verdict(danced(7), 'Pelipper').fitting.every((c) => c.item === 'Damp Rock'));
   assert.ok(!rule(danced(5), 'Pelipper', 'lasts-weather'));
+});
+
+test('items that may be switched off, abilities that were moved and a possible Zoroark keep these rules silent', () => {
+  // Embargo and Magic Room, whoever used them: the item may be doing nothing.
+  assert.ok(rule(orb(), 'Kingambit', 'lifeorb'));
+  for (const move of ['Embargo', 'Magic Room']) {
+    assert.ok(!rule(orb({ before: [mine('Politoed', move)] }), 'Kingambit', 'lifeorb'), `Life Orb, your ${move}`);
+    assert.ok(!rule(orb({ before: [theirs('Kingambit', move, { slot: 'right' })] }), 'Kingambit', 'lifeorb'), `Life Orb, their ${move}`);
+    assert.ok(!rule(helmet({ after: [theirs('Indeedee-F', move)] }), 'Indeedee-F', 'helmet'), `Rocky Helmet, ${move}`);
+    assert.ok(!rule(berry({ after: [theirs('Indeedee-F', move)] }), 'Indeedee-F', 'sitrus'), `Sitrus Berry, ${move}`);
+    const rain = turns('Pelipper', 6, { 0: [set('weather', 'rain', { species: 'Pelipper', ability: 'Drizzle' })], 2: [theirs('Pelipper', move)], 5: [ends('weather', 'rain')] });
+    assert.ok(!rule(rain, 'Pelipper', 'lasts-weather'), `Damp Rock, ${move}`);
+  }
+  // A Heal Block or a Psychic Noise from its own side stops the berry as well.
+  for (const move of ['Heal Block', 'Psychic Noise']) {
+    const blocked = [match(), turn(1, ['Dragapult'], ['Indeedee-F'], { oppPartner: ['Pelipper'] }), theirs('Pelipper', move, { slot: 'right', targets: ['opp.left'] }), ...berry().slice(1).map((e) => (e.type === 'turn' ? { ...e, n: e.n + 1 } : e))];
+    assert.ok(!rule(blocked, 'Indeedee-F', 'sitrus'), move);
+  }
+  // A swapped or copied ability: Magic Guard, Long Reach or Unnerve may stand where the catalog does not put it.
+  for (const move of ['Skill Swap', 'Entrainment']) {
+    assert.ok(!rule(orb({ before: [theirs('Kingambit', move)] }), 'Kingambit', 'lifeorb'), move);
+    assert.ok(!rule(helmet({ after: [theirs('Indeedee-F', move)] }), 'Indeedee-F', 'helmet'), move);
+    assert.ok(!rule(berry({ after: [mine('Dragapult', move)] }), 'Indeedee-F', 'sitrus'), move);
+  }
+  // A Zoroark in their preview: the rain the log calls Pelipper's may be another's.
+  const five = (more) => [match(more), ...turns('Pelipper', 6, { 0: [set('weather', 'rain', { species: 'Pelipper', ability: 'Drizzle' })], 5: [ends('weather', 'rain')] }).slice(1)];
+  assert.ok(rule(five({ oppPreview: ['Pelipper', 'Kingambit'] }), 'Pelipper', 'lasts-weather'));
+  assert.ok(!rule(five({ oppPreview: ['Pelipper', 'Zoroark'] }), 'Pelipper', 'lasts-weather'));
+});
+
+test('Rocky Helmet is ruled out only where your own item is known to let the damage through', () => {
+  const by = (teamPaste) => Boolean(reviewLog(ctx, helmet(), teamPaste == null ? {} : { teamPaste }).verdicts.find((v) => v.species === 'Indeedee-F')?.checks.some((c) => c.rule === 'helmet'));
+  assert.ok(by(TEAM));
+  assert.ok(!by(null), 'no team: yours may hold Protective Pads');
+  assert.ok(!by(TEAM.replace('Kingambit @ Black Glasses', 'Kingambit @ Shell Bell')), 'a Shell Bell gives HP back');
+  // Your Pokémon's item was knocked off earlier in this game: what it holds now is not known.
+  const knocked = [match(), turn(1, ['Kingambit'], ['Indeedee-F'], { oppPartner: ['Pelipper'] }), theirs('Pelipper', 'Knock Off', { slot: 'right' }), hurtMine('Kingambit', 200, 180),
+    turn(2, ['Kingambit', 180], ['Indeedee-F'], { oppPartner: ['Pelipper'] }), mine('Kingambit', 'Iron Head'), hurt('Indeedee-F', 100, 55), turn(3, ['Kingambit', 180], ['Indeedee-F', 55], { oppPartner: ['Pelipper'] })];
+  assert.ok(!rule(knocked, 'Indeedee-F', 'helmet'));
 });
 
 test('a screen that lasted five turns was not set with Light Clay; one that was broken says nothing', () => {
