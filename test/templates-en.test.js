@@ -1,4 +1,4 @@
-// English message templates: the lines from the template audit of 2026-12-17 (workhub M-20261217-03)
+// English message templates: the lines from the template audit of 2026-12-17 (review M-20261217-03)
 // and the Las Vegas final (M-20261217-02) each match the intended kind, and a broadcast fixture with
 // some of them added logs the expected events.
 import { test } from 'node:test';

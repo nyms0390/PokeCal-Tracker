@@ -1,4 +1,4 @@
-// zh-TW message templates: lines from the template audit of 2026-12-17 (workhub M-20261217-03) and the
+// zh-TW message templates: lines from the template audit of 2026-12-17 (review M-20261217-03) and the
 // Chinese videos it ran each match the intended kind, and a live fixture with some of them added logs
 // the expected events.
 import { test } from 'node:test';
@@ -106,7 +106,7 @@ const CASES = [
   ['大狃拉飛向了高空！', 'charging'],
   // simplified forms are mapped before matching (see parse.mjs), the traditional ones match here
   ['烏賊王使出了巨龍威能！', 'move'],
-  ['成功戰勝了Sannoke！', 'win'],
+  ['成功戰勝了RivalTwo！', 'win'],
 ];
 
 test('every audited zh-TW line matches its kind', () => {

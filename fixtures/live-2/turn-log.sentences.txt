@@ -24,14 +24,14 @@
  765.0  lose          打敗了！
 # game 2
  819.0  wait          正在等待…
- 833.0  leads         Sannoke派出了雷丘和賽富豪！
+ 833.0  leads         RivalTwo派出了雷丘和賽富豪！
  837.0  sendout-you   上吧！不怕人的姆克鷹！
  837.0  ?             烏賊王！
  842.8  stat          對手的雷丘和對手的賽富豪的攻擊降低了！
- 882.3  withdraw-opp  Sannoke換下了賽富豪！
- 885.5  sendout-opp   Sannoke派出了轟擂金剛猩！
+ 882.3  withdraw-opp  RivalTwo換下了賽富豪！
+ 885.5  sendout-opp   RivalTwo派出了轟擂金剛猩！
  890.5  terrain       腳下青草如茵！
- 892.0  mega-trigger  對手的雷丘的雷丘進化石Y和Sannoke的全一環產生了反應！
+ 892.0  mega-trigger  對手的雷丘的雷丘進化石Y和RivalTwo的全一環產生了反應！
  901.5  mega          對手的雷丘超級進化成了超級雷丘！
  903.3  mega-trigger  烏賊王的烏賊王進化石和nyms的全一環產生了反應！
  912.5  mega          烏賊王超級進化成了超級烏賊王！
@@ -40,7 +40,7 @@
  926.3  faint         對手的雷丘倒下了！
  930.3  move          烏賊王使出了戲法空間！
  935.0  trick-room    烏賊王扭曲了時空！
- 950.3  sendout-opp   Sannoke派出了風速狗！
+ 950.3  sendout-opp   RivalTwo派出了風速狗！
  953.8  sendout-you   上吧！八爪武師！
  977.8  move          對手的轟擂金剛猩使出了擊掌奇襲！
  981.3  flinch        八爪武師畏縮了，無法使出招式！
@@ -59,7 +59,7 @@
 1070.7  move          對手的風速狗使出了閃焰衝鋒！
 1079.0  heal          八爪武師的體力回復了！
 1082.5  heal          烏賊王的體力回復了！
-1089.5  sendout-opp   Sannoke派出了賽富豪！
+1089.5  sendout-opp   RivalTwo派出了賽富豪！
 1100.2  move          對手的風速狗使出了守住！
 1103.5  protect-up    對手的風速狗擺出了防守的架勢！
 1105.5  move          八爪武師使出了山嵐摔！
@@ -71,4 +71,4 @@
 1123.2  heal          八爪武師的體力回復了！
 1126.7  heal          烏賊王的體力回復了！
 1129.7  forfeit       有一方選擇了投降。
-1131.7  win           成功戰勝了Sannoke！
+1131.7  win           成功戰勝了RivalTwo！

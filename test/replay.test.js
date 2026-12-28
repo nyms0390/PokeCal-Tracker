@@ -44,7 +44,7 @@ test("a live session splits into one log per match, ending on forfeits", () => {
   const matches = log.filter((e) => e.type === 'match');
   const ends = log.filter((e) => e.type === 'end');
   assert.deepEqual(matches.map((m) => [m.game, m.players.you]), [[1, 'nyms'], [2, 'nyms']]);
-  assert.equal(matches[1].players.opp, 'Sannoke');
+  assert.equal(matches[1].players.opp, 'RivalTwo');
   assert.deepEqual(ends.map((e) => [e.winner, e.forfeit]), [['opp', true], ['you', true]]);
   // Turns restart in each match and start after the leads are sent out.
   const turnsPerGame = matches.map((m, i) => log.slice(log.indexOf(m), matches[i + 1] ? log.indexOf(matches[i + 1]) : undefined).filter((e) => e.type === 'turn').map((e) => e.n));

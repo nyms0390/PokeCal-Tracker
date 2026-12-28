@@ -1,4 +1,4 @@
-{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":1,"players":{"you":"nyms","opp":null},"yourTeam":"","oppPreview":[],"t":85.01,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":1,"players":{"you":"nyms","opp":null},"yourTeam":"","oppPreview":[],"t":87.76,"src":"ocr","conf":"unsure","raw":""}
 {"t":650.27,"src":"ocr","raw":"派出了很早就醒來的暴飛龍和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Salamence"}
 {"t":650.27,"src":"ocr","raw":"派出了很早就醒來的暴飛龍和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
 {"t":654.27,"src":"ocr","raw":"上吧！八爪武師！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"left","species":"Grapploct"}
@@ -19,18 +19,18 @@
 {"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"hp","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","from":100,"to":null,"unit":"pct","cause":"item","item":"Life Orb"}
 {"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"reveal","conf":"likely","side":"opp","species":"Gholdengo","item":"Life Orb"}
 {"t":765.02,"src":"ocr","raw":"打敗了！","type":"end","conf":"likely","winner":"opp","forfeit":true}
-{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":2,"players":{"you":"nyms","opp":"Sannoke"},"yourTeam":"","oppPreview":[],"t":767.02,"src":"ocr","conf":"unsure","raw":""}
-{"t":833.02,"src":"ocr","raw":"Sannoke派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Raichu"}
-{"t":833.02,"src":"ocr","raw":"Sannoke派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","profile":"ipad-zh","game":2,"players":{"you":"nyms","opp":"RivalTwo"},"yourTeam":"","oppPreview":[],"t":767.02,"src":"ocr","conf":"unsure","raw":""}
+{"t":833.02,"src":"ocr","raw":"RivalTwo派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Raichu"}
+{"t":833.02,"src":"ocr","raw":"RivalTwo派出了雷丘和賽富豪！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
 {"t":837.02,"src":"ocr","raw":"上吧！不怕人的姆克鷹！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"left","species":"Staraptor"}
 {"t":837.02,"src":"ocr","raw":"上吧！不怕人的姆克鷹！烏賊王！","type":"lead","conf":"sure","side":"you","slot":"right","species":"Malamar"}
 {"type":"reveal","t":841.52,"src":"ocr","conf":"sure","raw":"姆克鷹的 / 威嚇","side":"you","species":"Staraptor","ability":"Intimidate"}
 {"t":842.77,"src":"ocr","raw":"對手的雷丘和對手的賽富豪的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Raichu","stages":{"atk":-1}}
 {"t":842.77,"src":"ocr","raw":"對手的雷丘和對手的賽富豪的攻擊降低了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","stages":{"atk":-1}}
 {"type":"turn","n":1,"t":846.02,"src":"ocr","conf":"likely","raw":" | you.left: 姆克鷹 1927192 | you.right: 烏賊王 1917191 | opp.left: 賽富京 100%* | opp.left: 賽富京 100% | opp.right: 雷丘 100% | opp.right: 雷丘 100%*","field":{},"active":{"you":{"left":{"species":"Staraptor","hp":{"cur":192,"max":192}},"right":{"species":"Malamar","hp":{"cur":191,"max":191}}},"opp":{"left":{"species":"Gholdengo","hp":{"pct":100}},"right":{"species":"Raichu","hp":{"pct":100}}}}}
-{"t":885.52,"src":"ocr","raw":"Sannoke派出了轟擂金剛猩！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Gholdengo","in":"Rillaboom"}
+{"t":885.52,"src":"ocr","raw":"RivalTwo派出了轟擂金剛猩！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Gholdengo","in":"Rillaboom"}
 {"t":890.52,"src":"ocr","raw":"腳下青草如茵！","type":"field","conf":"sure","what":"terrain","value":"grassy","on":true,"by":{"side":"opp","species":"Rillaboom","ability":"Grassy Surge"}}
-{"t":892.02,"src":"ocr","raw":"對手的雷丘的雷丘進化石Y和Sannoke的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Raichu","item":"Raichunite Y"}
+{"t":892.02,"src":"ocr","raw":"對手的雷丘的雷丘進化石Y和RivalTwo的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Raichu","item":"Raichunite Y"}
 {"t":901.52,"src":"ocr","raw":"對手的雷丘超級進化成了超級雷丘！","type":"mega","conf":"sure","side":"opp","slot":"right","species":"Raichu","form":"Raichu-Mega-Y"}
 {"t":903.27,"src":"ocr","raw":"烏賊王的烏賊王進化石和nyms的全一環產生了反應！","type":"reveal","conf":"sure","side":"you","species":"Malamar","item":"Malamarite"}
 {"t":912.52,"src":"ocr","raw":"烏賊王超級進化成了超級烏賊王！","type":"mega","conf":"sure","side":"you","slot":"right","species":"Malamar","form":"Malamar-Mega"}
@@ -41,7 +41,7 @@
 {"t":926.27,"src":"ocr","raw":"對手的雷丘倒下了","type":"faint","conf":"likely","side":"opp","slot":"right","species":"Raichu-Mega-Y"}
 {"t":930.27,"src":"ocr","raw":"烏賊王使出了戲法空間！","type":"move","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega","move":"Trick Room","targets":[]}
 {"t":935.02,"src":"ocr","raw":"烏賊王扭曲了時空！","type":"field","conf":"sure","what":"trickRoom","on":true,"by":{"side":"you","species":"Malamar-Mega","move":"Trick Room"}}
-{"t":950.27,"src":"ocr","raw":"Sannoke派出了風速狗！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Arcanine-Hisui"}
+{"t":950.27,"src":"ocr","raw":"RivalTwo派出了風速狗！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Arcanine-Hisui"}
 {"t":953.77,"src":"ocr","raw":"上吧！八爪武師！","type":"switch","conf":"likely","side":"you","slot":"left","out":null,"in":"Grapploct"}
 {"type":"turn","n":2,"t":958.52,"src":"ocr","conf":"likely","raw":" | you.left: 八川武師 179 7179 | you.right: 烏賊王 1917191 | opp.left: 壽擂金剛猩 100% | opp.left: 壽擂金刷猩 100% | opp.right: 風速狗 100%","field":{"terrain":"grassy","trickRoom":true,"trickRoomTurns":4},"active":{"you":{"left":{"species":"Grapploct","hp":{"cur":179,"max":179}},"right":{"species":"Malamar","hp":{"cur":191,"max":191},"mega":true}},"opp":{"left":{"species":"Rillaboom","hp":{"pct":100}},"right":{"species":"Arcanine-Hisui","hp":{"pct":100}}}}}
 {"t":977.77,"src":"ocr","raw":"對手的轟擂金剛猩使出了擊掌奇襲！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Rillaboom","move":"Fake Out","targets":[]}
@@ -67,7 +67,7 @@
 {"type":"hp","t":1070.71,"src":"inferred","conf":"unsure","raw":"choose-screen diff after Flare Blitz","side":"you","slot":"left","species":"Grapploct","from":163,"to":60,"unit":"hp","cause":"move"}
 {"t":1078.95,"src":"ocr","raw":"八爪武師的體力回復了！","type":"hp","conf":"likely","side":"you","slot":"left","species":"Grapploct","from":43,"to":54,"unit":"hp","cause":"terrain"}
 {"t":1082.45,"src":"ocr","raw":"烏賊王的體力回復了！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega","from":112,"to":123,"unit":"hp","cause":"terrain"}
-{"t":1089.45,"src":"ocr","raw":"Sannoke派出了賽富豪！","type":"switch","conf":"likely","side":"opp","slot":"left","out":null,"in":"Gholdengo"}
+{"t":1089.45,"src":"ocr","raw":"RivalTwo派出了賽富豪！","type":"switch","conf":"likely","side":"opp","slot":"left","out":null,"in":"Gholdengo"}
 {"type":"turn","n":4,"t":1093.45,"src":"ocr","conf":"likely","raw":" | you.left: 八川武師 54/179 | you.right: 烏賊王 123 /191 | you.right: 烏賊王 123/191 | opp.left: 賽富京 -100% | opp.right: 風速狗 100%* | opp.right: 風速狗 100%'","field":{"terrain":"grassy","trickRoom":true,"trickRoomTurns":2},"active":{"you":{"left":{"species":"Grapploct","hp":{"cur":54,"max":179}},"right":{"species":"Malamar","hp":{"cur":123,"max":191},"mega":true}},"opp":{"left":{"species":"Gholdengo","hp":{"pct":100}},"right":{"species":"Arcanine-Hisui","hp":{"pct":100}}}}}
 {"t":1100.2,"src":"ocr","raw":"對手的風速狗使出了守住！","type":"move","conf":"sure","side":"opp","slot":"right","species":"Arcanine-Hisui","move":"Protect","targets":[]}
 {"t":1105.45,"src":"ocr","raw":"八爪武師使出了山嵐摔！","type":"move","conf":"sure","side":"you","slot":"left","species":"Grapploct","move":"Storm Throw","targets":["opp.right"]}
@@ -77,4 +77,4 @@
 {"t":1119.7,"src":"ocr","raw":"烏賊王拍落了對手的賽富豪的生命寶珠！","type":"reveal","conf":"sure","side":"opp","species":"Gholdengo","item":"Life Orb"}
 {"t":1123.2,"src":"ocr","raw":"八爪武師的體力回復了！","type":"hp","conf":"sure","side":"you","slot":"left","species":"Grapploct","from":54,"to":null,"unit":"hp","cause":"terrain"}
 {"t":1126.7,"src":"ocr","raw":"烏賊王的體力回復了！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega","from":123,"to":null,"unit":"hp","cause":"terrain"}
-{"t":1131.7,"src":"ocr","raw":"成功戰勝了Sannoke！","type":"end","conf":"likely","winner":"you","forfeit":true}
+{"t":1131.7,"src":"ocr","raw":"成功戰勝了RivalTwo！","type":"end","conf":"likely","winner":"you","forfeit":true}

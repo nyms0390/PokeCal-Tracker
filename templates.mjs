@@ -1,5 +1,5 @@
 // zh-TW battle message templates (Pokémon Champions). Order matters: first match wins.
-// Collected from the iPad and live fixtures, and the template audit of 2026-12-17 (workhub M-20261217-03:
+// Collected from the iPad and live fixtures, and the template audit of 2026-12-17 (review M-20261217-03:
 // Showdown's zh-tw text, which follows the official text and the Champions ROM dump, checked against
 // Champions videos). Kinds are the same as templates-en.mjs; kinds with no case in parse.mjs are
 // recognised (not "unmatched") and help split turns, but log no event.

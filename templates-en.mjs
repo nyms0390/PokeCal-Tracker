@@ -1,6 +1,6 @@
 // English battle message templates (Pokémon Champions broadcast, spectator view from one player's side).
 // Same kinds as templates.mjs; order matters: first match wins. Collected from the OCR of the 2027 Gdańsk
-// Regional Top 8 broadcast (floette/window2.ts), the template audit of 2026-12-17 (workhub M-20261217-03:
+// Regional Top 8 broadcast (floette/window2.ts), the template audit of 2026-12-17 (review M-20261217-03:
 // main-series battle text checked against Champions broadcasts) and the Las Vegas final (M-20261217-02).
 // OCR noise tolerated: ' or ’, optional spaces, ! or . at the end where the game may use either.
 // `resolves`: the message only appears during turn resolution (used to split turns).
