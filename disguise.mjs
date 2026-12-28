@@ -65,11 +65,21 @@ export function creditDisguise(events, lex) {
       const sentIn = events.slice(began, until0).some((x) => x.type === 'switch' && x.side === side && x.slot === where && real1(x));
       if (isZoroark(a?.species) && was && !isZoroark(was) && !sentIn) said.add(`${where}|${was}`);
     }
+    // It stood in that place when the turn began or came in there since: a place the parser only guessed for a name
+    // that came in after the break does not count.
+    const stoodAt = (where, name) => before?.active?.[side]?.[where]?.species === name || events.slice(began, r).some((x) => x.type === 'switch' && x.side === side && x.slot === where && x.in === name && real1(x));
     // Knocked out in disguise: the shown Pokémon the parser found gone, with no knock-out line of its own.
-    if (!said.size) for (let k = r + 1; k < until0; k++) { const x = events[k]; if (x.side === side && x.type === 'faint' && madeUp(x) && x.slot && !isZoroark(x.species)) said.add(`${x.slot}|${x.species}`); }
-    // Else whoever of that side a move hit before the line, when that is one Pokémon only.
-    const hits = events.slice(began + 1, r).filter((x) => x.type === 'hp' && x.side === side && x.slot && x.cause === 'move');
+    if (!said.size) for (let k = r + 1; k < until0; k++) { const x = events[k]; if (x.side === side && x.type === 'faint' && madeUp(x) && x.slot && !isZoroark(x.species) && stoodAt(x.slot, x.species)) said.add(`${x.slot}|${x.species}`); }
+    // Else whoever of that side a move hit before the line, when that is one Pokémon only. Where no hit was tied to a
+    // move, a plate that dropped after the other side's last move counts, and to 0 if Zoroark is knocked out here.
+    const drops = events.slice(began + 1, r).filter((x) => x.type === 'hp' && x.side === side && x.slot);
+    const lastMove = events.slice(0, r).findLastIndex((x, k) => k > began && x.type === 'move' && x.side !== side);
+    const out = events.slice(r + 1, until0).some((x) => x.side === side && x.type === 'faint' && isZoroark(x.species));
+    const tied = drops.filter((x) => x.cause === 'move');
+    const hits = tied.length ? tied : drops.filter((x) => x.cause === 'unknown' && x.to < x.from && lastMove >= 0 && events.indexOf(x) > lastMove && (!out || x.to === 0));
     if (!said.size) for (const x of hits) { const was = isZoroark(x.species) ? before?.active?.[side]?.[x.slot]?.species : x.species; if (was && !isZoroark(was)) said.add(`${x.slot}|${was}`); }
+    // Hit together with its partner: one that has a knock-out line under its own name was not the disguise.
+    if (said.size > 1) for (const x of events.slice(r + 1, until0)) if (x.side === side && x.type === 'faint' && real1(x) && !isZoroark(x.species)) for (const where of ['left', 'right']) if (!x.slot || x.slot === where) said.delete(`${where}|${x.species}`);
     if (said.size !== 1) continue;
     const [slot, shown] = [...said][0].split('|');
     const hit = hits.filter((x) => x.slot === slot).at(-1) ?? null;
@@ -95,7 +105,19 @@ export function creditDisguise(events, lex) {
       if (found) stood = x;
       if (ofShown || cameIn || found || again) events.splice(k, 1);
       else if (isZoroark(x.species) && x.type === 'hp') others.push(x);
-      if (x.type === 'faint' && isZoroark(x.species) && !x.slot) x.slot = slot;
+      // Its knock-out is where it stood, whatever place the parser gave a name it had not seen come in.
+      if (x.type === 'faint' && isZoroark(x.species)) x.slot = slot;
+    }
+    // Who comes in after the knock-out was placed with Zoroark's line in the wrong place: the next choose screen says where.
+    const end = nextTurn(r);
+    if (!alive) for (let k = r + 1; k < end; k++) {
+      const x = events[k];
+      if (x.type !== 'switch' || x.side !== side || !x.in || !x.slot) continue;
+      const shownAt = Object.entries(events[end]?.active?.[side] ?? {}).filter(([, a]) => a?.species === x.in).map(([where]) => where);
+      if (shownAt.length !== 1 || shownAt[0] === x.slot) continue;
+      // Its lines up to that screen go with it.
+      for (let n = k + 1; n < end; n++) if (events[n].side === side && events[n].species === x.in && events[n].slot === x.slot) events[n].slot = shownAt[0];
+      x.slot = shownAt[0];
     }
     // The hit was written as a knock-out because the shown Pokémon was gone from the next choose screen.
     if (hit && hit.to === 0 && alive) {

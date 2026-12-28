@@ -579,3 +579,11 @@ Review findings M-20261227-02 and M-20261227-03 on the rules of 2026-12-26 and 2
 - **Turns counted**: silent with Embargo or Magic Room, and where the side may have a disguised Zoroark. The turns-left digit proves an item only once two choose screens agree on the total and none before them counted another: the parser takes the first digit it reads for a screen and does not vote on it.
 - **Not changed**: the finding that a Quick Claw or a Custap Berry explains a move that came before your priority move. Those put the holder first inside its own priority only, so a Tailwind before a Sucker Punch is still explained by Prankster alone.
 - **Left**: abilities not in the tables (Contrary, Keen Eye, Flower Veil, Sweet Veil for a partner, Leaf Guard), Dazzling and Pastel Veil in the tables, Pokémon that come in mid-turn for the Life Orb and berry rules, the turn count staying off after one missing choose screen.
+
+## A disguised Zoroark knocked out together with its partner (2026-12-28)
+
+First real games with a Zoroark (three videos from Fiske's channel, read on main): two were credited right, one was missed. In the missed one a single Eruption knocked out the Zoroark shown as Primarina and the real Corviknight beside it in turn 1.
+
+- **Why it was missed.** Both plates dropped at once with no cause read, and only hits tied to a move counted. The parser also made up a knock-out for the real Primarina in the place it had guessed for it, and that place was taken as the disguise's.
+- **Now.** Where no hit is tied to a move, a plate that dropped after the other side's last move counts. Of two places, the one whose Pokémon has a knock-out line under its own name is the real one. A made-up knock-out names the place only if that Pokémon stood there before the break. Zoroark's knock-out takes the place of its stay, and who comes in afterwards takes the place the next choose screen shows.
+- **Still so.** With both knocked out and no knock-out line read for the partner, nothing is credited. Your own Zoroark needs none of this: the game writes its real name on your side.
