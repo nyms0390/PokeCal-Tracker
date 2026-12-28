@@ -45,7 +45,7 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 
 - Whether the app is free (he called the web version free).
 - Signing. Unsigned, macOS says the app "cannot be opened" until it is allowed in System Settings (or `xattr -cr`), and Windows SmartScreen warns. An Apple Developer account and a Windows certificate cost money every year.
-- How the app is made public while the repository is private.
+- Where the app is offered for download.
 - An app icon; the build has Electron's.
 
 ## Known, not fixed

@@ -2,9 +2,8 @@ name: Desktop app
 
 # Builds the desktop app (desktop/) for macOS (Apple Silicon) and Windows, starts the built app and tries it
 # (desktop/check.mjs), and keeps the installers for three days. No secrets: nothing is signed with a certificate.
-# Runs only when started by hand (Actions, "Desktop app", "Run workflow"), on the branch picked there: a macOS minute
-# counts ten times and a Windows minute twice on a private repository's free minutes, and December 2026's were used
-# up by builds that ran for every push to a pull request.
+# Runs only when started by hand (Actions, "Desktop app", "Run workflow"), on the branch picked there. That was
+# decided while the repository was private and its free minutes had run out (docs/DECISIONS.md, 2026-12-26).
 on:
   workflow_dispatch:
 

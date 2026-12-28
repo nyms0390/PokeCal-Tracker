@@ -130,7 +130,7 @@ test('live, a turn is there as soon as its choose screen is, not only after the 
 });
 
 // A live run's lines: its first says it is a capture. Send-out lines, then the first choice of moves.
-const LEADS = [msg(140, '早刈派出了烈咬陸鯊和仆刀將軍！'), msg(142, '上吧！愛管侍！雷吉鐸拉戈！')];
+const LEADS = [msg(140, '小華派出了烈咬陸鯊和仆刀將軍！'), msg(142, '上吧！愛管侍！雷吉鐸拉戈！')];
 const leads = (events) => events.filter((e) => e.type === 'lead').map((e) => [e.t, e.side, e.slot, e.species]);
 
 test('a live game starts at the send-out lines, before its first choose screen, with who stands where', () => {
@@ -141,7 +141,7 @@ test('a live game starts at the send-out lines, before its first choose screen, 
   assert.deepEqual(leads(parse([msg(0.5, ''), LEADS[0]], live)), first);
   assert.deepEqual(leads(parse([msg(0.5, ''), ...LEADS], live)), [...first, [142, 'you', 'left', 'Indeedee'], [142, 'you', 'right', 'Regidrago']]);
   // So does the next game of the capture, while the one before keeps its own.
-  const next = [choose(150, PLATES), choose(150.25, PLATES), msg(160, '成功戰勝了早刈！'), msg(240, '早刈派出了仆刀將軍和烈咬陸鯊！')];
+  const next = [choose(150, PLATES), choose(150.25, PLATES), msg(160, '成功戰勝了小華！'), msg(240, '小華派出了仆刀將軍和烈咬陸鯊！')];
   const log = parse([msg(0.5, ''), ...LEADS, ...next], live);
   assert.deepEqual(log.filter((e) => e.type === 'match').map((e) => e.game), [1, 2]);
   assert.deepEqual(leads(log).slice(-2), [[240, 'opp', 'right', 'Kingambit'], [240, 'opp', 'left', 'Garchomp']]);
@@ -150,13 +150,13 @@ test('a live game starts at the send-out lines, before its first choose screen, 
 test('once the plates are read they say where a lead stands, and who it is when its name was not read', () => {
   const swapped = { ...PLATES, opp_left: PLATES.opp_right, opp_right: PLATES.opp_left };
   const after = (first, plates) => leads(parse([msg(0.5, ''), msg(140, first), choose(150, plates), choose(150.25, plates)])).map((l) => l.slice(2));
-  assert.deepEqual(after('早刈派出了烈咬陸鯊和仆刀將軍！', PLATES), [['left', 'Garchomp'], ['right', 'Kingambit']]);
-  assert.deepEqual(after('早刈派出了烈咬陸鯊和仆刀將軍！', swapped), [['right', 'Garchomp'], ['left', 'Kingambit']]);
-  assert.deepEqual(after('早刈派出了小可愛寶和仆刀將軍！', PLATES), [['left', 'Garchomp'], ['right', 'Kingambit']]);
+  assert.deepEqual(after('小華派出了烈咬陸鯊和仆刀將軍！', PLATES), [['left', 'Garchomp'], ['right', 'Kingambit']]);
+  assert.deepEqual(after('小華派出了烈咬陸鯊和仆刀將軍！', swapped), [['right', 'Garchomp'], ['left', 'Kingambit']]);
+  assert.deepEqual(after('小華派出了小可愛寶和仆刀將軍！', PLATES), [['left', 'Garchomp'], ['right', 'Kingambit']]);
 });
 
 test('two sent out at once later in a game are no leads', () => {
-  const both = [choose(150, PLATES), choose(150.25, PLATES), msg(160, '愛管侍使出了看我嘛！'), msg(170, '早刈派出了雷丘和賽富豪！')];
+  const both = [choose(150, PLATES), choose(150.25, PLATES), msg(160, '愛管侍使出了看我嘛！'), msg(170, '小華派出了雷丘和賽富豪！')];
   assert.equal(leads(parse([msg(0.5, ''), ...LEADS, ...both])).length, 4);
   // Also when that side's own leads line was never read.
   const on = [msg(172, ''), choose(180, PLATES), choose(180.25, PLATES)];
@@ -167,8 +167,8 @@ test('a video with send-out lines and no choose screen has no game; a stopped ca
   assert.deepEqual(parse([msg(0.5, ''), ...LEADS]), []);
   assert.equal(leads(parse([msg(0.5, ''), ...LEADS], { live: true, liveStart: 1 })).length, 4);
   // Only the newest game of a capture: an earlier stretch with send-out lines and no choose screen stays no game.
-  const later = [msg(300, '早刈派出了仆刀將軍和烈咬陸鯊！'), choose(310, PLATES), choose(310.25, PLATES)];
-  const log = parse([msg(0.5, ''), ...LEADS, msg(160, '成功戰勝了早刈！'), ...later], { live: true, liveStart: 1 });
+  const later = [msg(300, '小華派出了仆刀將軍和烈咬陸鯊！'), choose(310, PLATES), choose(310.25, PLATES)];
+  const log = parse([msg(0.5, ''), ...LEADS, msg(160, '成功戰勝了小華！'), ...later], { live: true, liveStart: 1 });
   assert.deepEqual(log.filter((e) => e.type === 'match').length, 1);
   assert.deepEqual(leads(log).map((l) => l[0]), [300, 300]);
 });
@@ -177,6 +177,6 @@ test('a lead whose name was read stands though the first plates read show anothe
   // Turn 1's choose screen was not read and Garchomp left in it: the first plates read have Raichu in its place.
   const later = { ...PLATES, opp_left: '雷丘' };
   const got = (line) => leads(parse([msg(0.5, ''), msg(140, line), choose(150, later), choose(150.25, later)])).map((l) => l[3]).sort();
-  assert.deepEqual(got('早刈派出了烈咬陸鯊和仆刀將軍！'), ['Garchomp', 'Kingambit']);
-  assert.deepEqual(got('早刈派出了烈咬陸沙和仆刀將軍！'), ['Garchomp', 'Kingambit'], 'one character off');
+  assert.deepEqual(got('小華派出了烈咬陸鯊和仆刀將軍！'), ['Garchomp', 'Kingambit']);
+  assert.deepEqual(got('小華派出了烈咬陸沙和仆刀將軍！'), ['Garchomp', 'Kingambit'], 'one character off');
 });

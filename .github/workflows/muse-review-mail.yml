@@ -1,50 +1,75 @@
 name: Muse review mail
 
-# Mails Muse from the owner's Gmail when a pull request is merged; the mail starts Muse's review of what was
-# merged. Needs the repository secret GMAIL_APP_PASSWORD: a Google app password for nyms0390@gmail.com
-# (https://myaccount.google.com/apppasswords), not the account's own password.
+# Mails Muse from the owner's Gmail when a pull request is merged into main; the mail starts Muse's review of what
+# was merged. Needs three secrets in the environment `muse-mail` (Settings, Environments), which only `main` may use:
+#   GMAIL_APP_PASSWORD  a Google app password (https://myaccount.google.com/apppasswords), not the account's own
+#   MAIL_FROM           the Gmail address it belongs to
+#   MAIL_TO             Muse's address: whoever has it can write to an agent, so it is not written here
 #
-# pull_request_target runs this file as it is on main, so a pull request's own version of it is not used.
-# A branch that sets another trigger can still read the secret. Never check out or run anything from the pull request here.
+# A push to main and not pull_request_target, which GitHub blocks in public repositories. The file that runs is main's.
+# The secrets are the environment's and not the repository's: a workflow on any other branch gets none of them.
+# That holds only while the environment is limited to `main` and no repository secret has the same name.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
 
-# Nothing is checked out and the GitHub token is not used.
-permissions: {}
+# The token only looks up which pull request a push merged. Nothing is checked out.
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   mail:
     name: Mail Muse
-    # GitHub has no event for a merge alone: closing without merging sends the same one, with `merged` false.
-    # Only the owner's branches: pull requests from forks and Dependabot should not send mail from the owner's account.
-    # With this trigger, runs for forks get the secret too, so this condition is what stops them.
-    # Dependabot is told by who opened the pull request, since the actor here is whoever merged it.
-    if: >-
-      github.event.pull_request.merged
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    environment:
+      name: muse-mail
+      deployment: false
     timeout-minutes: 5
     steps:
       - name: Send the mail
         shell: python
         env:
-          MAIL_FROM: nyms0390@gmail.com
-          MAIL_TO: nyms@muse.ai
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          import json, os, smtplib, ssl, sys
+          import json, os, smtplib, ssl, sys, time, urllib.request
           from email.message import EmailMessage
 
-          password = os.environ["GMAIL_APP_PASSWORD"]
-          if not password:
-              sys.exit("::error::The repository secret GMAIL_APP_PASSWORD is not set, so Muse was not mailed.")
+          repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
 
-          # The title and branch are read from the event file, never pasted into this script by the workflow.
-          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
-              event = json.load(f)
-          pr, repo = event["pull_request"], event["repository"]["full_name"]
+          def merged_as_this_commit():
+              request = urllib.request.Request(
+                  f"{os.environ['GITHUB_API_URL']}/repos/{repo}/commits/{sha}/pulls",
+                  headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(request, timeout=30) as answer:
+                  pulls = json.load(answer)
+              return next((p for p in pulls if p["merged_at"] and p["merge_commit_sha"] == sha), None)
+
+          # GitHub can take a moment to tie a new commit to its pull request.
+          for wait in (0, 5, 10, 20):
+              time.sleep(wait)
+              pr = merged_as_this_commit()
+              if pr:
+                  break
+          else:
+              with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                  message = ((json.load(f).get("head_commit") or {}).get("message") or "").split("\n")[0]
+              if message.startswith("Merge pull request #"):
+                  sys.exit(f"::error::GitHub does not name the pull request of {sha[:7]}, so Muse was not mailed. Re-run this job.")
+              print("This push merged no pull request, so there is nothing to mail.")
+              sys.exit()
+
+          # Only the owner's branches: a merged pull request from a fork or from Dependabot sends no mail from his account.
+          if (pr["head"]["repo"] or {}).get("full_name") != repo or pr["user"]["login"] == "dependabot[bot]":
+              print(f"PR #{pr['number']} is not from a branch of the owner's, so Muse is not mailed.")
+              sys.exit()
+
+          missing = [name for name in ("MAIL_FROM", "MAIL_TO", "GMAIL_APP_PASSWORD") if not os.environ[name]]
+          if missing:
+              sys.exit(f"::error::Not set in the environment muse-mail: {', '.join(missing)}. Muse was not mailed.")
 
           mail = EmailMessage()
           mail["From"] = os.environ["MAIL_FROM"]
@@ -62,6 +87,6 @@ jobs:
           )
 
           with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, context=ssl.create_default_context()) as smtp:
-              smtp.login(mail["From"], password)
+              smtp.login(mail["From"], os.environ["GMAIL_APP_PASSWORD"])
               smtp.send_message(mail)
-          print(f"Mailed {mail['To']} about PR #{pr['number']} (merged as {pr['merge_commit_sha'][:7]}).")
+          print(f"Mailed Muse about PR #{pr['number']} (merged as {sha[:7]}).")

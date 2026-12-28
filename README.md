@@ -14,7 +14,7 @@ npm run update-pokecal   # move the pin to PokéCal's latest main, then re-run n
 
 PokéCal is pinned to one commit, so its weekly data updates don't change review results until the pin moves. Node 22 or newer. PokéCal is public, so the install needs no login: npm downloads the pinned commit as a tarball.
 
-Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR; a private repository on GitHub's free plan can't make a check required, so it doesn't block a merge.
+Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR.
 
 ## App (Import and Battle)
 
@@ -90,7 +90,7 @@ Speed, 29-minute broadcast at 4 fps (7,060 samples): 113 s with 2 ONNX threads (
 
 ## Paths
 
-The parser started as the prototype in `~/Documents/poke-cal-review-trial/prototype/` (that folder is the private repo `nyms0390/poke-cal-review-trial`, without its videos). Recordings, frame dumps and `out*/` folders are not in git (see `.gitignore`); the videos stay in the trial folder on the Mac.
+The parser started as the prototype in `~/Documents/poke-cal-review-trial/prototype/` (a folder on the owner's Mac, not public). Recordings, frame dumps and `out*/` folders are not in git (see `.gitignore`); the videos stay in the trial folder on the Mac.
 
 - Catalogs: `lexicon.mjs` reads `public/web/*.json` and `review.mjs` reads `public/mcp-catalogs/*.json` from the pinned PokéCal (`parse.mjs --repo <dir>` overrides).
 - Trial data: `~/Documents/poke-cal-review-trial` on the owner's Mac. Paths below like `../ladder-1/` and `../floette/` mean that trial folder.
@@ -172,9 +172,9 @@ See `out/compare.md`. The ground truth is `ladder-1/turn-log.md` written out as 
 
 All 9 moves are in the right order, with the right slots and targets. The 3 inexact events are all Politoed's turn 2 chain, 197 → 22 (Water Spout) → 71 (Sitrus) → 0 (Expanding Force). That chain has two unknown hits, so the log has `from 197` on the first and `to 0` on the last, and nulls for 22 and 71.
 
-The match line is right: you = nyms, opponent = DeeObaweea, all 6 own species + items from team preview (51 frames, unanimous). `oppPreview` is empty: **sprite matching for the opponent preview is not done**, as agreed.
+The match line is right: you = nyms, opponent = RivalOne, all 6 own species + items from team preview (51 frames, unanimous). `oppPreview` is empty: **sprite matching for the opponent preview is not done**, as agreed.
 
-Turns 4–5 and the end (`成功戰勝了DeeObaweea！` → `winner: you`) are also logged, but there is no ground truth for them. I checked a few by eye and they look plausible: Muddy Water hit both with crits, Life Orb recoil, and both KOs.
+Turns 4–5 and the end (`成功戰勝了RivalOne！` → `winner: you`) are also logged, but there is no ground truth for them. I checked a few by eye and they look plausible: Muddy Water hit both with crits, Life Orb recoil, and both KOs.
 
 **Caveat:** I tuned the templates and rules on this same video, so these numbers measure fit, not generalisation. The next match is the real test.
 

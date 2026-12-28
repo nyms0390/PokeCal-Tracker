@@ -1,6 +1,6 @@
-{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","video":"1030_2005.mov","players":{"you":"nyms","opp":"DeeObaweea"},"yourTeam":"Raichu @ Raichunite Y\n\nBasculegion @ Life Orb\n\nGolisopod @ Golisopite\n\nRillaboom @ Miracle Seed\n\nPolitoed @ Sitrus Berry\n\nSableye @ Wide Lens","oppPreview":[],"t":12.25,"src":"ocr","conf":"likely","raw":"Raichu: Raichunite Y×4 | Basculegion: Life Orb×4 | Golisopod: Golisopite×4 | Rillaboom: Miracle Seed×4 | Politoed: Sitrus Berry×4 | Sableye: Wide Lens×4"}
-{"t":96.75,"src":"ocr","raw":"DeeObaweea派出了一家鼠和水箭龜！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Maushold"}
-{"t":96.75,"src":"ocr","raw":"DeeObaweea派出了一家鼠和水箭龜！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Blastoise"}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","video":"1030_2005.mov","players":{"you":"nyms","opp":"RivalOne"},"yourTeam":"Raichu @ Raichunite Y\n\nBasculegion @ Life Orb\n\nGolisopod @ Golisopite\n\nRillaboom @ Miracle Seed\n\nPolitoed @ Sitrus Berry\n\nSableye @ Wide Lens","oppPreview":[],"t":12.25,"src":"ocr","conf":"likely","raw":"Raichu: Raichunite Y×4 | Basculegion: Life Orb×4 | Golisopod: Golisopite×4 | Rillaboom: Miracle Seed×4 | Politoed: Sitrus Berry×4 | Sableye: Wide Lens×4"}
+{"t":96.75,"src":"ocr","raw":"RivalOne派出了一家鼠和水箭龜！","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Maushold"}
+{"t":96.75,"src":"ocr","raw":"RivalOne派出了一家鼠和水箭龜！","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Blastoise"}
 {"type":"reveal","t":104.75,"src":"ocr","conf":"sure","raw":"蚊香蛙皇的 / 降雨","side":"you","species":"Politoed","ability":"Drizzle"}
 {"t":105,"src":"ocr","raw":"開始下雨了！","type":"field","conf":"sure","what":"weather","value":"rain","on":true,"by":{"side":"you","species":"Politoed","ability":"Drizzle"}}
 {"type":"turn","n":1,"t":108.25,"src":"ocr","conf":"likely","raw":"5/5下雨狀態 | you.left: 蚊香蛙皇 1977197 | you.right: 具甲武者 182 7182 | you.right: 具甲武者 1827182 | opp.left: 水箭羅 100% | opp.left: 水箭羅 100%* | opp.right: 一家鼠 100%","field":{"weather":"rain","weatherTurns":5},"active":{"you":{"left":{"species":"Politoed","hp":{"cur":197,"max":197}},"right":{"species":"Golisopod","hp":{"cur":182,"max":182}}},"opp":{"left":{"species":"Blastoise","hp":{"pct":100}},"right":{"species":"Maushold","hp":{"pct":100}}}}}
@@ -15,12 +15,12 @@
 {"t":173,"src":"ocr","raw":"對手的一家鼠倒下了！","type":"faint","conf":"sure","side":"opp","slot":"right","species":"Maushold"}
 {"t":177,"src":"ocr","raw":"對手的水箭龜使出了破殼！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Blastoise","move":"Shell Smash","targets":[]}
 {"t":182,"src":"ocr","raw":"對手的水箭龜的防禦、特防降低了！ 對手的水箭龜的攻擊、特攻、速度大幅提高了！","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Blastoise","stages":{"def":-1,"spd":-1,"atk":2,"spa":2,"spe":2}}
-{"t":190,"src":"ocr","raw":"DeeObaweea派出了愛管侍！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Indeedee"}
+{"t":190,"src":"ocr","raw":"RivalOne派出了愛管侍！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Indeedee"}
 {"t":194.25,"src":"ocr","raw":"腳下傳來了奇妙的感覺！","type":"field","conf":"sure","what":"terrain","value":"psychic","on":true,"by":{"side":"opp","species":"Indeedee","ability":"Psychic Surge"}}
 {"t":194.25,"src":"ocr","raw":"腳下傳來了奇妙的感覺！","type":"reveal","conf":"likely","side":"opp","species":"Indeedee","ability":"Psychic Surge"}
 {"type":"turn","n":2,"t":203.25,"src":"ocr","conf":"likely","raw":"4/5下雨狀態 | you.left: 轟擂金剛猩 2071207 | you.left: 壽擂金剛猩 2071207 | you.right: 具甲武者 182 7182 | opp.left: 水箭盔 100%* | opp.left: 水箭盔 100% | opp.right: 愛管待 100%","field":{"weather":"rain","weatherTurns":4,"terrain":"psychic"},"active":{"you":{"left":{"species":"Rillaboom","hp":{"cur":207,"max":207}},"right":{"species":"Golisopod","hp":{"cur":182,"max":182},"mega":true}},"opp":{"left":{"species":"Blastoise","hp":{"pct":100}},"right":{"species":"Indeedee","hp":{"pct":100}}}}}
 {"t":211,"src":"ocr","raw":"上吧！蚊香蛙皇！","type":"switch","conf":"sure","side":"you","slot":"left","out":"Rillaboom","in":"Politoed"}
-{"t":214.25,"src":"ocr","raw":"對手的水箭龜的水箭龜進化石和DeeObaweea的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Blastoise","item":"Blastoisinite"}
+{"t":214.25,"src":"ocr","raw":"對手的水箭龜的水箭龜進化石和RivalOne的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Blastoise","item":"Blastoisinite"}
 {"t":223.5,"src":"ocr","raw":"對手的水箭龜超級進化成了超級水箭龜！","type":"mega","conf":"sure","side":"opp","slot":"left","species":"Blastoise","form":"Blastoise-Mega"}
 {"t":225.75,"src":"ocr","raw":"具甲武者使出了守住！","type":"move","conf":"sure","side":"you","slot":"right","species":"Golisopod-Mega","move":"Protect","targets":[]}
 {"t":231.75,"src":"ocr","raw":"對手的水箭龜使出了噴水！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Blastoise-Mega","move":"Water Spout","targets":["you.right","you.left"]}
@@ -33,7 +33,7 @@
 {"t":267,"src":"ocr","raw":"上吧！轟擂金剛猩！","type":"switch","conf":"likely","side":"you","slot":"left","out":null,"in":"Rillaboom"}
 {"t":271.25,"src":"ocr","raw":"腳下青草如茵！","type":"field","conf":"sure","what":"terrain","value":"grassy","on":true,"by":{"side":"you","species":"Rillaboom","ability":"Grassy Surge"}}
 {"type":"turn","n":3,"t":281.75,"src":"ocr","conf":"likely","raw":"下雨狀態3/5 | you.left: 轟 金剧猩 2071207 | you.left: 轟擂金剛猩 2071207 | you.right: 具甲武者 1827182 | you.right: 具甲武者 182 7182 | opp.left: 水箭盔 100% | opp.left: 水箭盛 100%) | opp.left: 水箭盛 100% | opp.right: 愛管待 100%","field":{"weather":"rain","weatherTurns":3,"terrain":"grassy"},"active":{"you":{"left":{"species":"Rillaboom","hp":{"cur":207,"max":207}},"right":{"species":"Golisopod","hp":{"cur":182,"max":182},"mega":true}},"opp":{"left":{"species":"Blastoise","hp":{"pct":100},"mega":true},"right":{"species":"Indeedee","hp":{"pct":100}}}}}
-{"t":304.25,"src":"ocr","raw":"DeeObaweea派出了大狃拉！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Blastoise-Mega","in":"Sneasler"}
+{"t":304.25,"src":"ocr","raw":"RivalOne派出了大狃拉！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Blastoise-Mega","in":"Sneasler"}
 {"t":308.25,"src":"ocr","raw":"轟擂金剛猩使出了青草滑梯！","type":"move","conf":"sure","side":"you","slot":"left","species":"Rillaboom","move":"Grassy Glide","targets":["opp.left"]}
 {"t":311.25,"src":"ocr","raw":"對對手的大狃拉效果不好。","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Sneasler","from":100,"to":61,"unit":"pct","cause":"move","effect":"resisted"}
 {"t":314,"src":"ocr","raw":"對手的愛管侍使出了廣域戰力！","type":"move","conf":"sure","side":"opp","slot":"right","species":"Indeedee","move":"Expanding Force","targets":["you.left"]}
@@ -44,7 +44,7 @@
 {"t":339,"src":"ocr","raw":"上吧！幽尾玄魚！","type":"switch","conf":"sure","side":"you","slot":"right","out":"Golisopod-Mega","in":"Basculegion"}
 {"t":345,"src":"ocr","raw":"對手的大狃拉的體力回復了！","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Sneasler","from":61,"to":67,"unit":"pct","cause":"terrain"}
 {"t":348.75,"src":"ocr","raw":"轟擂金剛猩的體力回復了！","type":"hp","conf":"likely","side":"you","slot":"left","species":"Rillaboom","from":89,"to":101,"unit":"hp","cause":"terrain"}
-{"t":354.25,"src":"ocr","raw":"DeeObaweea派出了水箭龜！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Blastoise-Mega"}
+{"t":354.25,"src":"ocr","raw":"RivalOne派出了水箭龜！","type":"switch","conf":"likely","side":"opp","slot":"right","out":null,"in":"Blastoise-Mega"}
 {"type":"turn","n":4,"t":359.25,"src":"ocr","conf":"likely","raw":"2/5下雨狀態 | you.left: 壽擂金剛猩 101 /207 | you.left: 轟福金剛猩 101 /207 | you.left: 轟擂金剛猩 101 /207 | you.right: 幽尾玄魚 1957195 | opp.left: 大扭拉 67% | opp.left: 大扭拉 67 % | opp.right: 水箭 100% | opp.right: 水箭龜 100%","field":{"weather":"rain","weatherTurns":2,"terrain":"grassy"},"active":{"you":{"left":{"species":"Rillaboom","hp":{"cur":101,"max":207}},"right":{"species":"Basculegion","hp":{"cur":195,"max":195}}},"opp":{"left":{"species":"Sneasler","hp":{"pct":67}},"right":{"species":"Blastoise","hp":{"pct":100},"mega":true}}}}
 {"t":399.5,"src":"ocr","raw":"對手的大狃拉使出了守住！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Sneasler","move":"Protect","targets":[]}
 {"t":404.75,"src":"ocr","raw":"轟擂金剛猩使出了青草滑梯！","type":"move","conf":"sure","side":"you","slot":"left","species":"Rillaboom","move":"Grassy Glide","targets":["opp.right"]}
@@ -68,4 +68,4 @@
 {"t":482.75,"src":"ocr","raw":"對手的大狃拉倒下了！","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Sneasler"}
 {"type":"reveal","t":486.5,"src":"ocr","conf":"sure","raw":"幽尾玄魚使用了 / 生命寶珠！","side":"you","species":"Basculegion","item":"Life Orb"}
 {"t":488.5,"src":"ocr","raw":"幽尾玄魚的生命被削減了一些！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Basculegion","from":114,"to":null,"unit":"hp","cause":"item","item":"Life Orb"}
-{"t":491.25,"src":"ocr","raw":"成功戰勝了DeeObaweea！","type":"end","conf":"likely","winner":"you"}
+{"t":491.25,"src":"ocr","raw":"成功戰勝了RivalOne！","type":"end","conf":"likely","winner":"you"}
