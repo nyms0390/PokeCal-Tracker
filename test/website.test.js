@@ -42,17 +42,25 @@ async function both(method, url, body) {
 // given to it before it starts.
 const IN_WORKER = `const { parentPort, workerData } = require('node:worker_threads'), { readFileSync } = require('node:fs'), { fileURLToPath } = require('node:url');
 globalThis.self = globalThis;
+globalThis.addEventListener = () => {}; // for a promise nobody caught, which Node reports itself
+globalThis.indexedDB = require('fake-indexeddb').indexedDB; globalThis.IDBKeyRange = require('fake-indexeddb').IDBKeyRange;
 globalThis.postMessage = (m, moved) => parentPort.postMessage(m, moved);
 globalThis.fetch = async (url) => new Response(readFileSync(fileURLToPath(url)));
 import(workerData).then(() => parentPort.on('message', (data) => self.onmessage({ data })));`;
 const parsers = [];
-function startParser() {
-  const thread = new Worker(IN_WORKER, { eval: true, workerData: pathToFileURL(join(site, 'parser.worker.js')).href });
+function startWorker(file) {
+  const thread = new Worker(IN_WORKER, { eval: true, workerData: pathToFileURL(join(site, file)).href });
   const worker = { postMessage: (m, moved) => thread.postMessage(m, moved), terminate: () => thread.terminate() };
   thread.on('message', (data) => worker.onmessage({ data })).on('error', (e) => worker.onerror(e));
+  return { thread, worker };
+}
+function startParser() {
+  const { thread, worker } = startWorker('parser.worker.js');
   parsers.push(thread);
   return worker;
 }
+// The app starts its other workers itself, as a browser's app does.
+globalThis.Worker = class { constructor(url) { return startWorker(new URL(url).pathname.split('/').at(-1)).worker; } };
 const open = async () => startApp({ base: pathToFileURL(`${site}/`).href, startParser, load: async (url) => readFileSync(fileURLToPath(url)) });
 
 before(async () => {
@@ -149,6 +157,18 @@ test('Their sets says of each game what the app says, for a ladder match with a 
     const sets = await both('GET', `/api/logs/${cast.json.id}/review?game=${game}`);
     assert.equal(sets.json.sides.length, 2, 'a broadcast has both sides');
   }
+});
+
+test('the app answers while Their sets is worked out: a capture goes on giving its pictures', async () => {
+  const cast = await asWeb('POST', '/api/import/file?name=cast-beat.jsonl', fixture('floette-window2'));
+  const url = `/api/logs/${cast.json.id}/review?game=${cast.json.games.length}`, answered = [];
+  await asWeb('GET', url.replace(/\d+$/, '1')); // everything is loaded: from here on it is the review alone
+  const sets = asWeb('GET', url).then((r) => { answered.push('sets'); return r; });
+  // Ten questions one after the other, each a turn of the app's own thread, against seconds of work.
+  for (let i = 0; i < 10; i++) { await new Promise((res) => { setTimeout(res, 1); }); await asWeb('GET', '/api/profiles'); }
+  answered.push('others');
+  assert.equal((await sets).status, 200);
+  assert.deepEqual(answered, ['others', 'sets']);
 });
 
 test('a correction, undoing it and a new name are kept as the app keeps them', async () => {

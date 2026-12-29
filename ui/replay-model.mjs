@@ -3,6 +3,8 @@
 //
 //   splitGames(events)  -> [{ match, events, first }]    one entry per `match` event; `first` is the line of
 //                                                        the game's first event in the whole log
+//   isPlaying(events), liveVersion(games)               of a capture still running: whether its newest game goes on, and
+//                                                        what stays the same until a turn of it has ended
 //   buildReplay(events) -> { match, steps, turns: [{ index, n }], result } for ONE game's events
 //   gameSummary(replay) -> { result, turns, seen: { you: [{ species, fainted }], opp: […] } }
 //
@@ -26,6 +28,12 @@ const SIDES = ['you', 'opp'];
 const SLOTS = ['left', 'right'];
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const baseOf = (species) => String(species ?? '').replace(/-Mega(-[XYZ])?$/, '');
+
+export const isPlaying = (events) => !events.some((e) => e.type === 'end');
+export function liveVersion(games) {
+  const events = games.at(-1)?.events ?? [], turns = events.filter((e) => e.type === 'turn').length;
+  return `${games.length} ${turns && isPlaying(events) ? `turn ${turns}` : events.length}`;
+}
 
 export function splitGames(events) {
   const games = [];

@@ -71,7 +71,7 @@ export async function buildSite(out, { model = true, log = console.log } = {}) {
     b.onLoad({ filter: /.*/, namespace: 'script' }, (a) => ({ contents: scripts[a.path], loader: 'js' }));
   } };
   await build({ ...common, plugins: [withScripts, standIns], outdir: out, minify: true,
-    entryPoints: { app: join(web, 'app.mjs'), 'app.worker': join(web, 'app.worker.js'), 'parser.worker': join(web, 'parser.worker.js'), 'reader.worker': join(web, 'reader.worker.js'), 'locate.worker': join(web, 'locate.worker.js') } });
+    entryPoints: { app: join(web, 'app.mjs'), 'app.worker': join(web, 'app.worker.js'), 'parser.worker': join(web, 'parser.worker.js'), 'reader.worker': join(web, 'reader.worker.js'), 'locate.worker': join(web, 'locate.worker.js'), 'review.worker': join(web, 'review.worker.js') } });
 
   // ---------- the files the code reads from disk, under app/ ----------
   const files = [];

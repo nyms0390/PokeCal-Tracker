@@ -98,7 +98,7 @@ export const MESSAGES = {
   'Their sets': '對手配置', Nature: '性格', any: '任意', 'raised by nature': '因性格提升', 'lowered by nature': '因性格降低', seen: '已看到', listed: '常見',
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
   'Auto · from the readings': '自動 · 依讀數判斷', 'Form of {name}': '{name}的型態',
-  'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', '% = chance, by ladder usage and how often each hit rolls the damage seen': '% = 機率，依天梯使用率與每次傷害擲出該數值的頻率計算',
+  'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', 'After turn {n}': '第 {n} 回合後', 'After turn {n} of game {g}': '第 {g} 場第 {n} 回合後', 'new': '有更新', '% = chance, by ladder usage and how often each hit rolls the damage seen': '% = 機率，依天梯使用率與每次傷害擲出該數值的頻率計算',
   'No opposing Pokémon was read in this game.': '這一場沒有讀到對手的寶可夢。', 'Change your team': '更換我的隊伍', 'Your stat points are needed': '需要你的能力點數', 'Check their sets': '分析對手配置',
   'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍',
   'Damage and Speed are worked out from your own sets. Not known: {names}.': '傷害與速度是依你自己的配置計算的。尚缺：{names}。',
@@ -209,6 +209,7 @@ export const TOLD = {
   'A game already starts here.': '這裡已經是一場的開頭。', 'This is the first game, so there is no game before it to join with.': '這是第一場，前面沒有可合併的對戰。',
 
   // the review
+  'The review could not be worked out: {why:any}': '無法分析配置：{why}',
   'There is no such game in this turn log.': '這份回合紀錄沒有這一場。', 'That is not a form this Pokémon can be.': '這隻寶可夢沒有這個型態。', 'No set with stat points was found.': '找不到含能力點數的配置。', 'Paste the team as PokéCal or Showdown exports it, with its "SPs:" lines.': '請貼上 PokéCal 或 Showdown 匯出的隊伍，需包含「SPs:」的內容。',
   'Your {name:pokemon}: paste gives {hp:number} HP but the game showed {shown:number}': '你的{name}：貼上的配置算出 {hp} HP，但遊戲顯示 {shown}',
   'Moved before your {name:pokemon}': '比我方{name}先行動', 'Moved after your {name:pokemon}': '比我方{name}後行動', 'Moved before your {name:pokemon} in Trick Room': '在戲法空間中比我方{name}先行動', 'Moved after your {name:pokemon} in Trick Room': '在戲法空間中比我方{name}後行動',

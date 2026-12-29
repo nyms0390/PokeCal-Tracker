@@ -12,11 +12,12 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
-import { baseOf, splitGames } from './replay-model.mjs';
+import { baseOf, isPlaying, splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { createJobs } from './jobs.mjs';
 import { createLocator } from './locator.mjs';
+import { createReviewer } from './reviewer.mjs';
 import { aspectOf } from '../reader/gates.mjs';
 import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
@@ -83,16 +84,11 @@ const chineseNames = () => (chinese ??= (async () => {
   };
 })().catch((e) => { chinese = undefined; throw e; }));
 
-// The review (review.mjs) and its catalogs, loaded when a page first asks for them.
+// The review's catalogs and what it knows of forms and pastes (review.mjs), loaded when a page first sends one. The
+// review itself runs in a process of its own (ui/reviewer.mjs).
 let reviewer;
-const loadReviewer = () => (reviewer ??= (async () => {
-  const [review, { reviewView }] = await Promise.all([import('../review.mjs'), import('./review-view.mjs')]);
-  const { itemSpritePosition } = await import(pathToFileURL(join(POKECAL_DIR, 'src/ui/components.js')));
-  // Only the web catalog has the items' places in the sprite sheet.
-  const json = JSON.parse(readFileSync(join(POKECAL_DIR, 'public/web/items.json'), 'utf8'));
-  const icons = new Map((Array.isArray(json) ? json : Object.values(json)[0]).filter((i) => Number.isInteger(i.spritenum)).map((i) => [i.name, itemSpritePosition(i)]));
-  return { ...review, reviewView, ctx: review.loadContext(), icons };
-})().catch((e) => { reviewer = undefined; throw e; }));
+const loadReviewer = () => (reviewer ??= import('../review.mjs').then((review) => ({ ...review, ctx: review.loadContext() }))
+  .catch((e) => { reviewer = undefined; throw e; }));
 
 // Every Pokémon name a turn log mentions, for the pictures and types the Replay page asks for.
 function speciesIn(events) {
@@ -115,7 +111,8 @@ const body = async (req) => (await bytes(req, MAX_BODY)).toString('utf8');
 // captures: where live captures come from, as { list, args } (ui/captures.mjs).
 // ytDlp: the command that runs yt-dlp, as [program, ...first arguments] (default: yt-dlp on the PATH).
 // locator: what finds the game in a shared picture, as { locate, close } (ui/locator.mjs).
-export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures, locator = createLocator() } = {}) {
+// reviews: what works out Their sets, as { review, close } (ui/reviewer.mjs).
+export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs, captures = defaultCaptures, locator = createLocator(), reviews = createReviewer() } = {}) {
   const sessions = createSessions(sessionsDir);
   const jobs = createJobs({ sessions, maxUploadBytes, ytDlp, downloadStallMs, sharePausedMs, shareGoneMs });
 
@@ -343,6 +340,19 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (status(id).state !== 'done') throw new HttpError(409, 'This turn log is not finished yet.');
   };
 
+  // What the review can be asked of: a finished log, or that of a capture still running once it has text.
+  const reviewable = (id) => {
+    if (sessions.exists(id) && status(id).state === 'live' && sessions.hasLog(id)) return;
+    finished(id);
+  };
+  const eventsOf = (g) => [g.match, ...g.events].filter(Boolean);
+  // The session's games, and the one asked for by its number on the Battle page, from 1.
+  function gameOf(id, game) {
+    const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length), index = Number(game ?? 1) - 1;
+    if (!games[index]) throw new HttpError(404, 'There is no such game in this turn log.');
+    return { games: games.map(eventsOf), index };
+  }
+
   // One correction from the Replay page (ui/log-edit.mjs says what a correction can be).
   function edit(id, data) {
     finished(id);
@@ -362,45 +372,29 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return full(id);
   }
 
-  let reviewed = null; // the last review worked out: { asked, view }
-  // What one game says of the opposing sets (ui/review-view.mjs). game: its number on the Battle page, from 1.
+  // What one game says of the opposing sets (ui/review-view.mjs). Of a game still being played: up to its newest turn.
   async function review(id, game) {
-    finished(id);
-    const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
-    const g = games[Number(game ?? 1) - 1];
-    if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
-    const { ctx, reviewLog, reviewView, sameMatch, icons } = await loadReviewer();
-    const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
-    // A broadcast's best-of-three is read together.
-    const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g));
-    const events = together.flatMap((i) => eventsOf(games[i])), teamPaste = sessions.team(id);
-    // Forms chosen by hand are kept by match: another match of the session can have the other form.
-    const forms = Object.fromEntries(Object.entries(sessions.forms(id)).flatMap(([k, form]) => { const [first, side, species] = k.split('|'); return Number(first) === together[0] ? [[`${side}:${species}`, form]] : []; }));
-    // Reading both sides of a broadcast takes seconds when no team sheet was shown, and its games share the answer.
-    const asked = JSON.stringify([id, sessions.rev(id), together, teamPaste, forms]);
-    if (reviewed?.asked !== asked) reviewed = { asked, view: reviewView(ctx, reviewLog(ctx, events, { teamPaste, forms }), events, { numbers: together.map((i) => i + 1), names: together.map((i) => games[i].match?.game ?? i + 1) }) };
-    const { view } = reviewed;
+    reviewable(id);
+    const { games, index } = gameOf(id, game), teamPaste = sessions.team(id);
+    const playing = status(id).state === 'live' && isPlaying(games.at(-1));
+    const view = await reviews.review({ games, index, teamPaste, forms: sessions.forms(id), playing });
     const cards = view.sides?.flatMap((s) => s.cards) ?? view.cards;
-    for (const card of cards) for (const item of card.items) item.icon = icons.get(item.name) ?? null;
     return { ...view, team: Boolean(teamPaste), pokemon: await pokemonInfo(cards.flatMap((c) => [c.species, c.form])) };
   }
 
   // The form of a Pokémon whose name does not tell it, chosen on the Battle page; form null lets the readings decide
   // again. Kept beside the turn log, for the match the game belongs to.
   async function saveForm(id, { game, side, species, form }) {
-    finished(id);
-    const games = splitGames(sessions.readLog(id)).filter((g) => g.events.length);
-    const g = games[Number(game ?? 1) - 1];
-    if (!g) throw new HttpError(404, 'There is no such game in this turn log.');
+    reviewable(id);
+    const { games, index } = gameOf(id, game);
     const { ctx, formsOf, sameMatch } = await loadReviewer();
-    const eventsOf = (x) => [x.match, ...x.events].filter(Boolean);
-    const together = sameMatch(ctx, games.map(eventsOf), games.indexOf(g)), [first] = together;
+    const together = sameMatch(ctx, games, index), [first] = together;
     const entry = ctx.pokemonLookup.get(String(species ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''));
     const choices = formsOf(ctx, entry).map((f) => f.name);
     if (!['you', 'opp'].includes(side) || choices.length < 2 || (form != null && !choices.includes(form))) throw new HttpError(400, 'That is not a form this Pokémon can be.');
     // Only for a Pokémon that side has in this match.
     const baseOf = (name) => { const x = ctx.pokemonLookup.get(String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')); return x?.baseSpecies ?? x?.name; };
-    const there = together.flatMap((i) => games[i].events).some((e) => (e.type === 'turn' ? ['left', 'right'].map((slot) => e.active?.[side]?.[slot]?.species) : e.side === side ? [e.species, e.in, e.out, e.form] : []).some((name) => name && baseOf(name) === entry.name));
+    const there = together.flatMap((i) => games[i]).some((e) => (e.type === 'turn' ? ['left', 'right'].map((slot) => e.active?.[side]?.[slot]?.species) : e.side === side ? [e.species, e.in, e.out, e.form] : []).some((name) => name && baseOf(name) === entry.name));
     if (!there) throw new HttpError(400, 'That is not a form this Pokémon can be.');
     const forms = sessions.forms(id), key = `${first}|${side}|${entry.name}`;
     if (form == null) delete forms[key]; else forms[key] = form;
@@ -410,7 +404,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
 
   // Your team, pasted because the recording does not show its stat points. Kept with the turn log, for all its games.
   async function saveTeam(id, text) {
-    finished(id);
+    reviewable(id);
     const { ctx, parseTeamPaste } = await loadReviewer();
     // A set without stat points would be taken as exact with a usual spread, so only those that have them are kept.
     const known = text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter((set) => /^\s*(SPs|EVs):/mi.test(set)).join('\n\n');
@@ -516,7 +510,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     }
   });
   server.stopJobs = () => jobs.stopAll();
-  server.on('close', () => { server.stopJobs(); locator.close(); });
+  server.on('close', () => { server.stopJobs(); locator.close(); reviews.close(); });
   return server;
 }
 

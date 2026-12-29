@@ -68,6 +68,13 @@ test('a live capture can be watched while it runs, and stopping it keeps the tur
   assert.equal(later.state, 'live');
   assert.equal((await get('/api/logs')).find((s) => s.id === id).games.length, 1);
 
+  // What the battle says of their sets so far, with a team pasted meanwhile.
+  const sets = await get(`/api/logs/${id}/review?game=1`);
+  assert.ok(sets.cards.length > 0, sets.error);
+  assert.equal(sets.team, false);
+  assert.equal((await fetch(`${base}/api/logs/${id}/team`, { method: 'POST', body: readFileSync(join(root, 'fixtures', 'live-1', 'team.txt')) })).status, 200);
+  assert.equal((await get(`/api/logs/${id}/review?game=1`)).team, true);
+
   // Neither a second capture nor a correction while it runs.
   const second = await post('/api/import/live', { source: 'device:Webcam' });
   assert.equal(second.status, 409);

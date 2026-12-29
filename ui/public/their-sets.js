@@ -60,10 +60,13 @@ const SAYS = {
 };
 
 // theirSets({ host, sprite, go }): sprite(species, info, side) gives a picture, go(step) moves the field.
+// show({ id, rev, game, step, live }): rev names what is reviewed; it is asked for again when that changes. live: of a
+// capture still running, where a turn that ends brings new numbers into the cards as they stand.
 export function theirSets({ host, sprite, go }) {
   // A broadcast has no side of yours: both players' cards, in the order the field has them.
   const cardsShown = () => data.sides?.flatMap((s) => s.cards.map((c) => ({ ...c, side: s.side }))) ?? data.cards;
-  let key = null, data = null, error = null, selected = null, allSpreads = false, step = 0, pasting = false, draft = '', refused = null; // refused: why the pasted team was not taken
+  const keyOf = (c) => `${c.side ?? 'opp'}:${c.species}`;
+  let key = null, data = null, error = null, selected = null /* the opened card's key */, allSpreads = false, step = 0, pasting = false, draft = '', refused = null; // refused: why the pasted team was not taken
   let drawn = null, about = null;
 
   async function load() {
@@ -83,9 +86,10 @@ export function theirSets({ host, sprite, go }) {
       draw(true);
       return;
     }
+    const goesOn = data && about.live && about.id === next.id && about.game === next.game;
     about = next; step = next.step;
     const nextKey = `${next.id} ${next.rev} ${next.game}`;
-    if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; refused = null; draw(true); load(); } else draw(false);
+    if (nextKey !== key && goesOn) { key = drawn = nextKey; load(); } else if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; refused = null; draw(true); load(); } else draw(false);
   }
 
   // Built again only when what it shows changed; a step only moves the mark on the readings.
@@ -94,14 +98,26 @@ export function theirSets({ host, sprite, go }) {
       const top = host.querySelector('.set-cards')?.scrollTop ?? 0;
       const typing = host.contains(document.activeElement) && document.activeElement.matches('textarea') ? document.activeElement : null;
       const caret = typing && [typing.selectionStart, typing.selectionEnd];
+      const opened = host.querySelector('.set-card.on'), at = opened?.offsetTop, focused = focusIn();
       host.replaceChildren(...build());
       drawn = key;
       const box = typing && host.querySelector('textarea');
       if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(...caret); }
       const cards = host.querySelector('.set-cards');
-      if (cards) cards.scrollTop = top;
+      const still = host.querySelector('.set-card.on');
+      // The opened card stays where it is, also when others changed places above it.
+      if (cards) cards.scrollTop = top + (opened && still?.dataset.card === opened.dataset.card ? still.offsetTop - at : 0);
+      focused?.()?.focus({ preventScroll: true });
     }
     for (const b of host.querySelectorAll('[data-step]')) { if (Number(b.dataset.step) === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); }
+  }
+
+  // The keyboard's place, found again in the cards built anew: the same button of the same card.
+  function focusIn() {
+    const node = document.activeElement, on = host.contains(node) && node.closest('.set-card');
+    if (!on) return null;
+    const card = on.dataset.card, nth = [...on.querySelectorAll('button, select')].indexOf(node), { className } = node;
+    return () => { const again = [...host.querySelectorAll('.set-card')].find((c) => c.dataset.card === card)?.querySelectorAll('button, select')[nth]; return again?.className === className ? again : null; };
   }
 
   // An opened card that reaches below the list starts at the list's top. Scrolls the list, not the page.
@@ -114,8 +130,13 @@ export function theirSets({ host, sprite, go }) {
   function build() {
     if (error) return [el('p', { className: 'supporting', textContent: told(error) })];
     if (!data) return [el('p', { className: 'supporting', textContent: t('Checking their sets…') })];
-    const parts = [];
+    const parts = [], { after } = data;
     if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage and how often each hit rolls the damage seen') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
+    if (after) {
+      if (!parts.length) parts.push(el('p', { className: 'sets-legend' }));
+      const upTo = el('strong', { textContent: after.game == null ? t('After turn {n}', { n: after.turn }) : t('After turn {n} of game {g}', { n: after.turn, g: after.game }) });
+      parts[0].prepend(upTo, ...(parts[0].textContent ? [' · '] : []));
+    }
     const cards = cardsShown().map(card);
     if (data.broadcast) {
       let first = 0;
@@ -157,8 +178,8 @@ export function theirSets({ host, sprite, go }) {
       el('button', { type: 'button', className: 'link', textContent: t('Cancel'), onclick: () => { pasting = false; draft = ''; refused = null; draw(true); } }));
   }
 
-  function card(c, index) {
-    const on = selected === index, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && selected != null && !on;
+  function card(c) {
+    const id = keyOf(c), on = selected === id, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && !on && cardsShown().some((x) => keyOf(x) === selected);
     const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
     const choose = c.forms.length > 1;
     // Only a card with a chooser goes by the form: the others keep the name they always had.
@@ -167,7 +188,7 @@ export function theirSets({ host, sprite, go }) {
     const meta = SAYS[c.state](c, Boolean(data.broadcast));
     // Its name does not tell its form: the title is the form the readings point to, marked unsure until somebody
     // chooses it. A card with a chooser cannot be one button, so its title is the button that opens it.
-    const toggle = () => { selected = on ? null : index; allSpreads = false; draw(true); reveal(host.querySelectorAll('.set-card')[index]); };
+    const toggle = () => { selected = on ? null : id; allSpreads = false; draw(true); reveal([...host.querySelectorAll('.set-card')].find((x) => x.dataset.card === id)); };
     const name = el('strong', { textContent: nameOf('pokemon', shownAs) });
     let title = name;
     if (choose) {
@@ -191,12 +212,14 @@ export function theirSets({ host, sprite, go }) {
     const head = el(whole ? 'button' : 'div', { className: `set-head${choose ? ' pick' : ''}${opens && choose ? ' opens' : ''}` }, picture,
       el('span', { className: 'set-name' }, title,
         // One "unsure" a card: beside the name it is about the form, here about the readings.
-        el('span', { className: 'set-meta' }, meta, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
+        el('span', { className: 'set-meta' }, meta, c.changed ? span('pill good', t('new')) : null, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
       c.state === 'waiting' ? span('pill warning', t('Waiting for your team'))
         : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
     if (whole) { head.type = 'button'; head.setAttribute('aria-expanded', String(on)); }
     if (opens) head.addEventListener('click', toggle);
-    return el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
+    const node = el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
+    node.dataset.card = id;
+    return node;
   }
 
   // At rest: the likeliest listed spread, or what is possible when none of them fits.

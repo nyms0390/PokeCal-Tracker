@@ -16,6 +16,7 @@
 //             bounds some stat; null when no legal spread fits either; [] when nothing is bounded
 //             (unsure readings limit nothing here)
 //   skipped   counted readings the search could not use
+//   changed   only in a game still being played (markChanged): the turn that just ended narrowed it, or showed its item
 //   readings  those that rule out a listed set: { step, shownAs (a disguised Zoroark's: the Pokémon the game showed), turn, kind, text, unsure, aside, fits, total }; aside: an unsure one that
 //             left no listed set, so it was not counted, or on a broadcast one no best explanation holds; disputed: on a
 //             broadcast, one that disagrees with another reading; step: index in the game's
@@ -156,4 +157,18 @@ export function reviewView(ctx, review, events, { numbers = null, names = number
     notes: review.own.filter((o) => o.note).map((o) => `${o.species}: ${o.note}`),
     cards: cards.map((c, i) => [c, i]).sort(([a, i], [b, j]) => rank[a.state] - rank[b.state] || i - j).map(([c]) => c),
   };
+}
+
+// A view with the cards marked that say more than in `before`, the view a turn earlier: other sets, items or stat
+// points left, or an item shown. A Pokémon that only came in, or whose shares alone moved, is not marked.
+export function markChanged(view, before) {
+  const cardsIn = (v) => v.sides?.flatMap((s) => s.cards.map((c) => [`${s.side}:${c.species}`, c])) ?? v.cards.map((c) => [`opp:${c.species}`, c]);
+  const was = new Map(cardsIn(before));
+  const limits = (c) => (c.state === 'narrowed' || c.state === 'none' || c.any?.length ? JSON.stringify([c.state, c.fits, c.total, c.items.map((i) => i.name), c.any?.map((n) => [n.nature, n.stats])]) : null);
+  const shown = (c) => c?.items.find((i) => i.seen)?.name;
+  const mark = (side) => (c) => {
+    const old = was.get(`${side}:${c.species}`), now = limits(c);
+    return { ...c, changed: (now != null && now !== (old && limits(old))) || (shown(c) != null && shown(c) !== shown(old)) };
+  };
+  return view.sides ? { ...view, sides: view.sides.map((s) => ({ ...s, cards: s.cards.map(mark(s.side)) })) } : { ...view, cards: view.cards.map(mark('opp')) };
 }
