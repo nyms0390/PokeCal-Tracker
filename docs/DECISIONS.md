@@ -605,3 +605,14 @@ The owner picked it for the now public repository: anyone may use, change and sh
 - The README says what it does not cover: Pokémon names, icons and game pictures, PokéCal, and third-party parts.
 - PokéCal has the same licence since the same day (the owner: "Add the same license there."), and the tracker uses that version. Its `THIRD_PARTY_NOTICES.md` holds the notices of the projects whose data is in its catalogs (Pokémon Showdown, PokeAPI, the NCP calculator); the website publishes the file.
 - **Open**: the terms the desktop app is handed out under are not decided.
+
+## The review is rebuilt on a game loop (2026-12-29)
+
+The owner, after the check of the tracker against the loop: "Build the loop. Rewrite reviewer from scratch, based on the loop." Before that he had asked whether a simplified game simulator improves the review; the answer was no to one that plays a turn forward, yes to one battle state that the log drives.
+
+- **The loop** (`battle-loop.mjs`) follows the battle: choose screen, the turn's lines in order, the end of the turn, the next choose screen. It never picks a move and never rolls. It holds everything the review used to keep in about 55 variables of one function.
+- **The review** (`review.mjs`) is the rules the loop calls (a move, a hit, a stat that fell, a turn's end). The sets, the weighing of the readings and the report moved to `review-sets.mjs`, `review-verdicts.mjs` and `review-text.mjs` with their logic unchanged: the bar was the same review as before on every saved log.
+- **The end of a turn** is a step of the loop with a table of the main games' amounts. Each row is unconfirmed for Champions, and nothing is concluded from an unconfirmed row. `end-of-turn.mjs` reports what was read against the table, which is how rows get confirmed and how missed texts are found.
+- **One difference on purpose**: on a broadcast, whether a Focus Sash may have changed hands is taken as it stood at the hit, not as it stood when the log ended. No saved log changes by it.
+- **Not decided**: writing a worked-out cause into the turn log, item findings from the table (Leftovers, Black Sludge, Sitrus Berry), and marking a turn with a gap as unsure.
+- **Checked against Pokémon Showdown** (the owner: "Do you check smongo for validation?"; 2026-12-29, `data/mods/champions` over its base data): the table's amounts and exemptions agree with its Champions rules except Salt Cure, which is 1/16 there (1/8 for Water and Steel) and is now so here. Black Sludge and Safety Goggles are not in Champions, so they left the table. Showdown is other players' reading of the game: a row still counts as confirmed only by a recording.
