@@ -19,6 +19,7 @@ function parsed(build, profile = 'ipad-zh') {
   build({
     say: (t, ...msg) => add(t, { msg: lines(...msg) }),
     popup: (t, side, ...text) => add(t, { [side === 'opp' ? 'ability_opp' : 'ability']: lines(...text) }),
+    popupIn: (t, region, ...text) => add(t, { [region]: lines(...text) }),
     plate: (t, slot, name, ...hps) => hps.forEach((hp, i) => add(t + i / 4, { [slot]: lines(name), [`${slot}_hp`]: lines(hp) })),
     choose: (t, mons, icons) => { for (const at of [t, t + 0.25]) add(at, Object.fromEntries(Object.entries(mons).flatMap(([slot, [name, hp]]) => [[slot, lines(name)], [`${slot}_hp`, lines(hp)]])), { choose: true, ...(icons ? { icons } : {}) }); },
   });
@@ -297,16 +298,32 @@ test("the iPad reads both sides' pop-ups, each from its own place", () => {
   }
 });
 
-test("the Switch player view reads both sides' pop-ups, each from its own place", () => {
+test("the Switch player view reads the pop-ups of all four places, each from its own box", () => {
   const P = loadProfile(`${root}profiles/player-zh.json`);
-  // The text of a pop-up as measured on a 1080p player-view video: two lines beside the picture of the item or Pokémon,
-  // left-aligned on the own side and right-aligned on the opponent's. The third has as few strokes as the shortest seen,
-  // an ability of two characters (about 130, under the iPad's limit of 300).
-  for (const [name, box] of [['ability', [105, 266, 150, 50]], ['ability_opp', [1100, 267, 73, 53]], ['ability_opp', [1130, 300, 43, 20]]]) {
+  // The text of a pop-up as measured on 1080p player-view videos, here at 1280×720: two lines beside the picture of the
+  // item or Pokémon, left-aligned on the own side and right-aligned on the opponent's. A side's two Pokémon have their
+  // pop-ups at two heights, 96 px apart: the upper one is your left Pokémon's and the opponent's right one's. The
+  // third box has as few strokes as the shortest seen, an ability of two characters (about 130, under the iPad's
+  // limit of 300).
+  const places = [
+    ['ability', [105, 268, 106, 48]], ['ability_opp', [1045, 267, 127, 50]], ['ability_opp', [1130, 300, 43, 20]],
+    ['ability_low', [106, 364, 126, 49]], ['ability_low_opp', [1089, 364, 85, 49]], ['ability_low_opp', [1130, 396, 43, 20]],
+  ];
+  for (const [name, box] of places) {
     const s = new Sampler(P), f = strokes(P, box);
     const read = [0, 0.25, 0.5].flatMap((t) => s.next(f, t, false).jobs.map((j) => j[0])).filter((r) => r.startsWith('ability'));
     assert.deepEqual([...new Set(read)], [name]);
   }
+});
+
+test("on the Switch player view a pop-up in a side's lower place is that side's too", () => {
+  const log = parsed((b) => {
+    opening(b);
+    b.popupIn(20, 'ability_low', '電肚蛙使用了', '吃剩的東西！');
+    b.popupIn(24, 'ability_low_opp', '愛管侍的', '精神製造者');
+    b.choose(40, START);
+  }, 'player-zh');
+  assert.deepEqual(reveals(log), ['you Bellibolt: Leftovers', 'opp Indeedee: Psychic Surge']);
 });
 
 // The message box and the pop-ups are read until what was read stands still, then left alone until their strokes change.
