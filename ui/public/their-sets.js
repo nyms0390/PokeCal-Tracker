@@ -67,26 +67,28 @@ export function theirSets({ host, sprite, go }) {
   const cardsShown = () => data.sides?.flatMap((s) => s.cards.map((c) => ({ ...c, side: s.side }))) ?? data.cards;
   const keyOf = (c) => `${c.side ?? 'opp'}:${c.species}`;
   let key = null, data = null, error = null, selected = null /* the opened card's key */, allSpreads = false, step = 0, pasting = false, draft = '', refused = null; // refused: why the pasted team was not taken
-  let drawn = null, about = null;
+  let drawn = null, about = null, loaded = null; // loaded: the rev `data` was asked for
 
   async function load() {
-    const asked = key;
+    const asked = key, { rev } = about;
     try {
       const got = await api(`/api/logs/${encodeURIComponent(about.id)}/review?game=${about.game}`);
       if (asked !== key) return;
-      data = got; error = null;
+      data = got; error = null; loaded = rev;
     } catch (e) { if (asked !== key) return; error = e.message; }
     draw(true);
   }
 
   function show(next) {
     // Games read together show the same sets: going from one to the other keeps the cards as they are.
-    if (data?.games?.includes(next.game) && about.id === next.id && about.rev === next.rev && about.game !== next.game) {
+    if (data?.games?.includes(next.game) && about.id === next.id && loaded === next.rev && about.game !== next.game) {
       about = next; step = next.step; drawn = key = `${next.id} ${next.rev} ${next.game}`;
       draw(true);
       return;
     }
-    const goesOn = data && about.live && about.id === next.id && about.game === next.game;
+    // The cards stay while the next numbers are worked out: a turn or the capture ended, or a team is being typed, which
+    // goes for every game of the capture.
+    const goesOn = data && about.live && about.id === next.id && (about.game === next.game || data.games?.includes(next.game) || pasting);
     about = next; step = next.step;
     const nextKey = `${next.id} ${next.rev} ${next.game}`;
     if (nextKey !== key && goesOn) { key = drawn = nextKey; load(); } else if (nextKey !== key) { key = nextKey; data = error = selected = null; allSpreads = pasting = false; draft = ''; refused = null; draw(true); load(); } else draw(false);
@@ -112,12 +114,12 @@ export function theirSets({ host, sprite, go }) {
     for (const b of host.querySelectorAll('[data-step]')) { if (Number(b.dataset.step) === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); }
   }
 
-  // The keyboard's place, found again in the cards built anew: the same button of the same card.
+  // The keyboard's place, found again in what is built anew: the same button of the same card, or of the team's form.
   function focusIn() {
-    const node = document.activeElement, on = host.contains(node) && node.closest('.set-card');
+    const node = document.activeElement, on = host.contains(node) && node.closest('.set-card, .team-form');
     if (!on) return null;
     const card = on.dataset.card, nth = [...on.querySelectorAll('button, select')].indexOf(node), { className } = node;
-    return () => { const again = [...host.querySelectorAll('.set-card')].find((c) => c.dataset.card === card)?.querySelectorAll('button, select')[nth]; return again?.className === className ? again : null; };
+    return () => { const again = [...host.querySelectorAll('.set-card, .team-form')].find((c) => c.dataset.card === card)?.querySelectorAll('button, select')[nth]; return again?.className === className ? again : null; };
   }
 
   // An opened card that reaches below the list starts at the list's top. Scrolls the list, not the page.
@@ -168,7 +170,11 @@ export function theirSets({ host, sprite, go }) {
         await api(`/api/logs/${encodeURIComponent(about.id)}/team`, { method: 'POST', body: box.value });
         pasting = false; draft = ''; refused = null;
         await load();
-      } catch (e) { refused = e.message; problem.textContent = told(refused); problem.hidden = false; } finally { send.disabled = false; }
+      } catch (e) { // the form may have been built anew meanwhile
+        refused = e.message;
+        draw(true);
+        host.querySelector('textarea')?.focus({ preventScroll: true });
+      }
     });
     const why = data.missing.length ? t('Damage and Speed are worked out from your own sets. Not known: {names}.', { names: listOf(data.missing.map((x) => nameOf('pokemon', x))) }) : t('Damage and Speed are worked out from your own sets. A set pasted here replaces the one of the same Pokémon.');
     return el('div', { className: 'team-form' },

@@ -160,7 +160,9 @@ test('Their sets says of each game what the app says, for a ladder match with a 
 });
 
 test('the app answers while Their sets is worked out: a capture goes on giving its pictures', async () => {
-  const cast = await asWeb('POST', '/api/import/file?name=cast-beat.jsonl', fixture('floette-window2'));
+  // A second later than in the test before, whose reviews are still known.
+  const later = fixture('floette-window2', 'turn-log.jsonl').toString('utf8').trim().split('\n').map((l) => { const e = JSON.parse(l); return JSON.stringify(e.t == null ? e : { ...e, t: e.t + 1 }); });
+  const cast = await asWeb('POST', '/api/import/file?name=cast-beat.jsonl', Buffer.from(later.join('\n')));
   const url = `/api/logs/${cast.json.id}/review?game=${cast.json.games.length}`, answered = [];
   await asWeb('GET', url.replace(/\d+$/, '1')); // everything is loaded: from here on it is the review alone
   const sets = asWeb('GET', url).then((r) => { answered.push('sets'); return r; });

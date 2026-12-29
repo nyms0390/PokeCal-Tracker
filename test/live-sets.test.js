@@ -50,7 +50,7 @@ test('a Pokémon that only came in, or whose chances alone moved, is not marked;
   const card = (species, more) => ({ species, state: 'open', fits: 6, total: 6, any: [], items: [{ name: 'Leftovers', share: 0.6, seen: false }, { name: 'Life Orb', share: 0.4, seen: false }], ...more });
   const items = (a, b) => [{ name: 'Leftovers', share: a, seen: false }, { name: 'Life Orb', share: b, seen: false }];
   const before = { cards: [card('Pelipper'), card('Rillaboom', { state: 'narrowed', fits: 3 }), card('Swampert')] };
-  const now = { cards: [card('Pelipper', { items: [{ name: 'Damp Rock', share: 1, seen: true }] }), card('Rillaboom', { state: 'narrowed', fits: 3, items: items(0.9, 0.1) }), card('Swampert'), card('Dragonite')] };
+  const now = { cards: [card('Pelipper', { items: [{ name: 'Damp Rock', share: 1, seen: true }] }), card('Rillaboom', { state: 'narrowed', fits: 3, items: items(0.1, 0.9).reverse() }), card('Swampert'), card('Dragonite')] };
   assert.deepEqual(markChanged(now, before).cards.map((c) => [c.species, c.changed]), [['Pelipper', true], ['Rillaboom', false], ['Swampert', false], ['Dragonite', false]]);
 });
 

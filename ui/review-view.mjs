@@ -164,7 +164,8 @@ export function reviewView(ctx, review, events, { numbers = null, names = number
 export function markChanged(view, before) {
   const cardsIn = (v) => v.sides?.flatMap((s) => s.cards.map((c) => [`${s.side}:${c.species}`, c])) ?? v.cards.map((c) => [`opp:${c.species}`, c]);
   const was = new Map(cardsIn(before));
-  const limits = (c) => (c.state === 'narrowed' || c.state === 'none' || c.any?.length ? JSON.stringify([c.state, c.fits, c.total, c.items.map((i) => i.name), c.any?.map((n) => [n.nature, n.stats])]) : null);
+  // By name: what is likeliest comes first in a card, and that order is chances.
+  const limits = (c) => (c.state === 'narrowed' || c.state === 'none' || c.any?.length ? JSON.stringify([c.state, c.fits, c.total, c.items.map((i) => i.name).sort(), c.any?.map((n) => JSON.stringify([n.nature, n.stats])).sort()]) : null);
   const shown = (c) => c?.items.find((i) => i.seen)?.name;
   const mark = (side) => (c) => {
     const old = was.get(`${side}:${c.species}`), now = limits(c);
