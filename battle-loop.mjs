@@ -99,7 +99,7 @@ const namedAs = (row, e) => (e.cause ?? 'unknown') === 'unknown' || (e.cause ===
 // full HP or at none may be smaller than the row says. In HP the game rounds the share down. A percent is the
 // difference of two whole numbers, each up to one off, of a share that was rounded down in HP first: up to 2 under
 // the share and 1 over it (a sixteenth reads as 5, 6 or 7, an eighth as 11, 12 or 13).
-function sizeFits(row, { from, to }, max, unit) {
+export function sizeFits(row, { from, to }, max, unit) {
   const change = to - from;
   if (!change || Math.sign(change) !== Math.sign(row.share)) return false;
   if (row.loose) return true;
@@ -438,7 +438,11 @@ export class Battle {
     // Those that Mega Evolve in one turn do so before any move, the faster first: each with the board it met, under
     // the name it had before (pre).
     const pre = this.know.entryOf(this.know.entryOf(e.form)?.baseSpecies)?.name ?? e.species;
-    const m = { ...e, at: this.at, pre, board: this.snapshot(), late: this.turnMoves.length > 0 };
+    // Showdown's rules fix the order when the turn starts: weather or terrain that a Pokémon coming in set before
+    // this line (shifted) did not count for it.
+    const start = this.record?.field ?? {};
+    const shifted = (this.field.weather ?? null) !== (start.weather ?? null) || (this.field.terrain ?? null) !== (start.terrain ?? null);
+    const m = { ...e, at: this.at, pre, board: this.snapshot(), late: this.turnMoves.length > 0, shifted };
     if (this.turn > 0 && !this.replayed) for (const earlier of this.megas) rules.megaOrder?.(earlier, m);
     this.megas.push(m);
     this.active.set(slotKey(e.side, e.slot), e.form);
@@ -492,7 +496,7 @@ export class Battle {
       const id = this.ref(e.side, e.species);
       if (this.record) {
         if (!this.record.hp.has(id)) this.record.hp.set(id, []);
-        this.record.hp.get(id).push({ at: this.at, e, by: e.cause === 'move' ? m : null });
+        this.record.hp.get(id).push({ at: this.at, e, by: e.cause === 'move' ? m : null, board: e.cause === 'move' ? null : this.snapshot() });
       }
       if (e.side === 'opp' && e.to != null) {
         if (e.to <= 75 && !this.lowAt.has(id)) this.lowAt.set(id, this.at);

@@ -57,7 +57,7 @@ function sharesBy(sets, field) {
 }
 
 // What went in Speed order: a move, or what the reading names (said.seen).
-const WENT = { mega: 'Mega Evolved', terrain: 'Healed by Grassy Terrain' };
+const WENT = { mega: 'Mega Evolved', terrain: 'Healed by Grassy Terrain', leftovers: 'Healed by Leftovers', sand: 'Hurt by the sandstorm', burn: 'Hurt by its burn', poison: 'Hurt by poison' };
 const went = (said) => WENT[said.seen] ?? 'Moved';
 
 // A broadcast's reading, on the card of one of its two Pokémon (v).

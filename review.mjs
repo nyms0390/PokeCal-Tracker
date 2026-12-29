@@ -21,11 +21,11 @@ import { effectivePriority } from 'pokecal/src/engine/battle-order.js';
 import { finalSpeed } from 'pokecal/src/engine/speed.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
-import { Battle, CHANGES_TARGET_ITEM, slotKey, STATUS } from './battle-loop.mjs';
+import { Battle, CHANGES_TARGET_ITEM, END_OF_TURN, sizeFits, slotKey, STATUS } from './battle-loop.mjs';
 import { isBroadcast } from './broadcast.mjs';
 import { AFTER_A_FAILURE, historyOptions, mayHaveFailed, openEffect, unknownTypes } from './review-history.mjs';
 import { entryOf, formInGame, formsOf, isMega, loadContext, maxHp, megaStone, opponentCandidates, ownState, parseTeamPaste, pasteBlocks, sheetSets, teamNicknames, withSpecies } from './review-sets.mjs';
-import { an, formatReview, listed } from './review-text.mjs';
+import { an, formatReview, listed, SEEN } from './review-text.mjs';
 import { hitReading, POWER_BY_SPEED, verdictsOf } from './review-verdicts.mjs';
 import { SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
@@ -453,7 +453,24 @@ function orderReadings(r) {
   // ability is not known, what else goes in Speed order says nothing.
   const SPEED_ABILITIES = ['swiftswim', 'chlorophyll', 'sandrush', 'slushrush', 'surgesurfer', 'quickfeet', 'unburden', 'slowstart'];
   const speedOpen = (side, species, t) => !t?.open && battle.canHave(side, species, SPEED_ABILITIES) && !(battle.abilityOn(side, species) && battle.abilityStands(side, species));
-  const SEEN = { mega: 'Mega Evolved', terrain: 'was healed by Grassy Terrain' };
+  // What the end of a turn does to each Active Pokémon in Speed order, as the log names it. One effect is compared
+  // with itself only: Showdown's rules put Grassy Terrain and Leftovers at one step and each other effect at its own.
+  const EFFECTS = [
+    { by: 'terrain', is: (e, board) => e.cause === 'terrain' && board.field.terrain === 'grassy' && !(e.to < e.from) },
+    { by: 'leftovers', is: (e) => e.cause === 'item' && normalizeId(e.item ?? '') === 'leftovers' },
+    { by: 'sand', is: (e) => e.cause === 'weather' && e.weather === 'sand' },
+    { by: 'burn', is: (e) => e.cause === 'status' && e.status === 'brn' && !(e.to > e.from) },
+    { by: 'poison', is: (e) => e.cause === 'status' && ['psn', 'tox'].includes(e.status) && !(e.to > e.from) },
+  ];
+  // Grassy Terrain's heal has the game's plain "HP was restored" text, which a Wish, Aqua Ring, Ingrain or a healing
+  // move prints too: the line counts only where none of those can be it, and where a read size is a sixteenth.
+  const GRASSY_ROW = END_OF_TURN.find((row) => row.id === 'grassy-terrain');
+  const grassyHeal = (record, e) => {
+    if (battle.wished.has(e.side) || record.heals.has(e.side) || ['aquaring', 'ingrain'].some((id) => battle.used.has(id))) return false;
+    if (e.from == null || e.to == null) return true;
+    const max = e.unit === 'hp' ? battle.know.fullHp(e.species) : 100;
+    return max ? sizeFits(GRASSY_ROW, e, max, e.unit) : false;
+  };
   // Two Pokémon did something that goes in Speed order and by nothing else (no priority, no Quick Claw): the first
   // is the faster, or the slower in Trick Room. first, second: { side, species, at }; by: a key of SEEN.
   const wentFirst = (first, second, board, by) => {
@@ -492,25 +509,33 @@ function orderReadings(r) {
     // Two Mega Evolutions in one turn: the faster goes first, by the Speed each had before it. A line read after a
     // move of that turn was read late, and says nothing.
     megaOrder(first, second) {
-      if (first.late || second.late) return;
+      if (first.late || second.late || first.shifted) return;
       wentFirst({ side: first.side, species: first.pre, at: first.at }, { side: second.side, species: second.pre, at: second.at }, first.board, 'mega');
     },
 
-    // The turn's end: Grassy Terrain heals the faster Pokémon first. Only lines read for sure after the turn's last
-    // move count, and only where Trick Room and each Tailwind are the same on the next choose screen: one that ended
-    // or began at this turn's end may or may not have counted.
+    // The turn's end: each effect comes to the Active Pokémon in Speed order (EFFECTS). Only lines read for sure after
+    // the turn's last move count, with the board as it stood at the first of them: what came after (a Speed Boost, a
+    // replacement's weather) did not order them. Nothing is said where Trick Room or a Tailwind on that board is not
+    // on the next choose screen: one that ran out at this turn's end may or may not have counted.
     turnEnds(record, next) {
-      const last = record.moves.at(-1)?.at ?? record.at, heals = [];
-      for (const [id, lines] of record.hp) {
-        const x = lines.find((l) => l.at > last && l.e.cause === 'terrain' && l.e.conf === 'sure' && l.e.src !== 'inferred');
-        if (x) heals.push({ id, side: x.e.side, species: x.e.species, at: x.at });
+      if (battle.abilityOdd) return;
+      const last = record.moves.at(-1)?.at ?? record.at, seen = new Map();
+      for (const lines of record.hp.values()) {
+        for (const x of lines) {
+          const by = x.at > last && x.e.conf === 'sure' && x.e.src !== 'inferred' && EFFECTS.find((f) => f.is(x.e, x.board))?.by;
+          if (!by || (by === 'terrain' && !grassyHeal(record, x.e))) continue;
+          if (!seen.has(by)) seen.set(by, []);
+          if (!seen.get(by).some((h) => h.side === x.e.side && h.species === x.e.species)) seen.get(by).push({ side: x.e.side, species: x.e.species, at: x.at, board: x.board });
+        }
       }
-      if (heals.length < 2 || battle.abilityOdd) return;
-      const now = battle.field, then = next.field ?? {};
+      const all = [...seen.values()].flat().sort((a, b) => a.at - b.at);
+      if (!all.length) return;
+      const { board } = all[0], now = board.field, then = next.field ?? {};
       if (Boolean(now.trickRoom) !== Boolean(then.trickRoom) || ['you', 'opp'].some((side) => Boolean(now.tailwind?.[side]) !== Boolean(then.tailwind?.[side]))) return;
-      heals.sort((a, b) => a.at - b.at);
-      const board = battle.snapshot();
-      for (const [i, first] of heals.entries()) for (const second of heals.slice(i + 1)) wentFirst(first, second, board, 'terrain');
+      for (const [by, lines] of seen) {
+        lines.sort((a, b) => a.at - b.at);
+        for (const [i, first] of lines.entries()) for (const second of lines.slice(i + 1)) wentFirst(first, second, board, by);
+      }
     },
 
     order(first, second) {

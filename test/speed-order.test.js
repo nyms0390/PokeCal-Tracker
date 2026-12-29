@@ -1,5 +1,5 @@
-// What goes in Speed order besides moves: two Mega Evolutions in one turn, and Grassy Terrain's healing at a turn's
-// end. Each is a Speed reading like "moved before", with no priority and no Quick Claw in it.
+// What goes in Speed order besides moves: two Mega Evolutions in one turn, and each end-of-turn effect (Grassy
+// Terrain, Leftovers, sandstorm, burn, poison) on the Pokémon it comes to. Each is a Speed reading like "moved before", with no priority and no Quick Claw in it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatReview, loadContext, reviewLog } from '../review.mjs';
@@ -58,6 +58,59 @@ test('the healing order says nothing where it may not be the Speed order', () =>
   assert.deepEqual(speedReadings(grassyTurn('opp', 'you').slice(0, -1)), []);
 });
 
+test('what is read after the heals did not order them', () => {
+  const plain = grassyTurn('opp', 'you'), [reading] = speedReadings(plain);
+  // A Speed that rose after the heals (Speed Boost comes later in a turn's end) is not the Speed that ordered them.
+  const boosted = [...plain.slice(0, -1), event({ type: 'stat', side: 'opp', slot: 'left', species: 'Incineroar', stages: { spe: 1 } }), plain.at(-1)];
+  assert.deepEqual(speedReadings(boosted).map((c) => c.fits), [reading.fits]);
+});
+
+test('a Trick Room or Tailwind move read in the turn counts for its end', () => {
+  const mineOf = (move) => { const log = grassyTurn('opp', 'you', { next: move === 'Tailwind' ? { terrain: 'grassy', tailwind: { you: true } } : { terrain: 'grassy', trickRoom: true } }); log[2] = mine('Politoed', move); return speedReadings(log); };
+  const [wind] = mineOf('Tailwind'), [room] = mineOf('Trick Room');
+  assert.match(wind.text, /Speed 180\)$/);
+  for (const f of wind.fits) assert.equal(f.ok, f.speed >= 180);
+  assert.equal(room.said.trickRoom, true);
+  for (const f of room.fits) assert.equal(f.ok, f.speed <= 90);
+});
+
+test('a heal that may not be Grassy Terrain\'s says nothing', () => {
+  const wish = grassyTurn('opp', 'you');
+  wish.splice(2, 0, event({ type: 'move', side: 'opp', slot: 'left', species: 'Incineroar', move: 'Wish', targets: [] }));
+  assert.deepEqual(speedReadings(wish), [], 'their side used Wish');
+  const recover = grassyTurn('opp', 'you');
+  recover[2] = mine('Politoed', 'Recover');
+  assert.deepEqual(speedReadings(recover), [], 'your side used a healing move this turn');
+  const big = grassyTurn('opp', 'you');
+  big[3] = healed('opp', 'Incineroar', 40, 90);
+  assert.deepEqual(speedReadings(big), [], 'half its HP is no Grassy Terrain heal');
+});
+
+test('each end-of-turn effect orders the two it comes to, and only with itself', () => {
+  const end = (cause, more, side, species, from, to) => event({ type: 'hp', side, slot: 'left', species, from, to, unit: side === 'you' ? 'hp' : 'pct', cause, src: 'ocr', ...more });
+  const turnOf = (lines, field = {}) => [match(), turn(1, ['Politoed'], ['Incineroar'], field), mine('Politoed', 'Protect'), ...lines, turn(2, ['Politoed'], ['Incineroar'], field)];
+  const cases = {
+    leftovers: [['item', { item: 'Leftovers' }, 12, 6], /was healed by Leftovers before your Politoed/, 'Healed by Leftovers before your Politoed'],
+    sand: [['weather', { weather: 'sand' }, -12, -6], /was hurt by the sandstorm before your Politoed/, 'Hurt by the sandstorm before your Politoed'],
+    burn: [['status', { status: 'brn' }, -12, -6], /was hurt by its burn before your Politoed/, 'Hurt by its burn before your Politoed'],
+    poison: [['status', { status: 'psn' }, -25, -12], /was hurt by poison before your Politoed/, 'Hurt by poison before your Politoed'],
+  };
+  for (const [seen, [[cause, more, mineBy, theirsBy], text, onPage]] of Object.entries(cases)) {
+    const log = turnOf([end(cause, more, 'opp', 'Incineroar', 80, 80 + theirsBy), end(cause, more, 'you', 'Politoed', 150, 150 + mineBy)], seen === 'sand' ? { weather: 'sand' } : {});
+    const [reading, ...rest] = speedReadings(log);
+    assert.deepEqual(rest, [], seen);
+    assert.equal(reading.said.seen, seen);
+    assert.match(reading.text, text);
+    for (const f of reading.fits) assert.equal(f.ok, f.speed >= 90, seen);
+    assert.deepEqual(reviewView(ctx, review(log), log).cards.flatMap((c) => c.readings.map((r) => r.text)), [onPage]);
+    setLocale('zh-TW');
+    try { assert.doesNotMatch(told(onPage), /Healed|Hurt|before|your/, onPage); assert.doesNotMatch(told(onPage.replace('before your', 'after')), /Healed|Hurt|after/, onPage); } finally { setLocale('en'); }
+  }
+  // Their Leftovers before your Grassy Terrain heal: two effects, no reading (and theirs alone is no pair).
+  const mixed = turnOf([end('item', { item: 'Leftovers' }, 'opp', 'Incineroar', 80, 86), healed('you', 'Politoed', 150, 162)], GRASSY);
+  assert.deepEqual(speedReadings(mixed), []);
+});
+
 test('two Mega Evolutions in one turn: the faster goes first, by the Speed it had before', () => {
   const megas = (first, second) => [match(), turn(1, ['Gengar'], ['Froslass']), first, second, mine('Gengar-Mega', 'Shadow Ball'), turn(2, ['Gengar-Mega'], ['Froslass-Mega'])];
   const [before] = speedReadings(megas(mega('opp', 'Froslass'), mega('you', 'Gengar')));
@@ -72,6 +125,14 @@ test('two Mega Evolutions in one turn: the faster goes first, by the Speed it ha
 
 test('a Mega Evolution line read after a move of the turn was read late and says nothing', () => {
   const log = [match(), turn(1, ['Gengar'], ['Froslass']), mega('opp', 'Froslass'), mine('Gengar', 'Shadow Ball'), mega('you', 'Gengar'), turn(2, ['Gengar-Mega'], ['Froslass-Mega'])];
+  assert.deepEqual(speedReadings(log), []);
+});
+
+test('weather that came up in the turn before the Mega Evolutions leaves them unread', () => {
+  // Showdown's rules fix the order of Mega Evolutions when the turn starts: a replacement's weather is too late.
+  const both = (n) => { const t = turn(n, ['Gengar'], ['Froslass']); t.active.opp.right = { species: 'Pelipper', hp: { pct: 100 } }; return t; };
+  const log = [match(), both(1), event({ type: 'reveal', side: 'opp', species: 'Pelipper', ability: 'Drizzle' }), mega('opp', 'Froslass'), mega('you', 'Gengar'), both(2)];
+  assert.equal(speedReadings(log.filter((e) => e.type !== 'reveal')).length, 1);
   assert.deepEqual(speedReadings(log), []);
 });
 
