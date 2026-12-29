@@ -188,7 +188,7 @@ test("a result is read whatever the other player's name is made of", () => {
     const log = parse([msg(0.5, ''), ...LEADS, choose(150, PLATES), choose(150.25, PLATES), msg(158, '有一方選擇了投降。'), said, { ...said, t: 160.25 }]);
     return log.filter((e) => e.type === 'end').map((e) => [e.winner, e.forfeit]);
   };
-  for (const name of ['5678', 'A1', '7', '明', 'Ken']) {
+  for (const name of ['5678', 'A1', '7', '明', 'ハル', '56!', '56 ', 'Ken']) {
     assert.deepEqual(end('成功戰勝了', `${name}！`), [['you', true]], name);
     assert.deepEqual(end('輸給了', `${name}！`), [['opp', true]], name);
   }
