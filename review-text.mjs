@@ -2,6 +2,8 @@
 import { spreadLabel } from './review-sets.mjs';
 import { SP_MAX, STAT_KEYS } from './spread-search.mjs';
 
+// What two Pokémon were seen to do in Speed order, besides moving.
+export const SEEN = { mega: 'Mega Evolved', terrain: 'was healed by Grassy Terrain', leftovers: 'was healed by Leftovers', sand: 'was hurt by the sandstorm', burn: 'was hurt by its burn', poison: 'was hurt by poison' };
 export const an = (name) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
 export function fmtRange([lo, hi], f) {
@@ -23,6 +25,7 @@ function linkText(review, c) {
   const turn = `${review.games ? `G${review.games[c.game]} ` : ''}T${c.turn}`;
   const d = c.said;
   const text = c.kind === 'item' ? c.text
+    : c.kind === 'speed' && d.seen ? `${who(d.first)} ${SEEN[d.seen]} before ${who(d.second)}${d.trickRoom ? ' in Trick Room' : ''}`
     : c.kind === 'speed' ? `${who(d.first)} (${d.moves[0]}) moved before ${who(d.second)} (${d.moves[1]})${d.trickRoom ? ' in Trick Room' : ''}`
     : `${who(d.by)}: ${d.move} did ${d.amount}% to ${who(d.to)} (${d.from}%→${d.left}%${d.ko ? ', KO' : ''}${d.crit ? ', crit' : ''})`;
   const why = c.unsure ? ' (HP reading unsure)' : '';

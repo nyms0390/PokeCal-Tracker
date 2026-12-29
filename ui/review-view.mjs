@@ -56,17 +56,21 @@ function sharesBy(sets, field) {
   return [...sums].map(([name, sum]) => ({ name, share: total ? sum / total : 0 })).sort((a, b) => b.share - a.share);
 }
 
+// What went in Speed order: a move, or what the reading names (said.seen).
+const WENT = { mega: 'Mega Evolved', terrain: 'Healed by Grassy Terrain', leftovers: 'Healed by Leftovers', sand: 'Hurt by the sandstorm', burn: 'Hurt by its burn', poison: 'Hurt by poison' };
+const went = (said) => WENT[said.seen] ?? 'Moved';
+
 // A broadcast's reading, on the card of one of its two Pokémon (v).
 function pairText({ kind, said }, v) {
   const other = (t) => t.species;
-  if (kind === 'speed') return `Moved ${said.first === v.unit ? `before ${other(said.second)}` : `after ${other(said.first)}`}${said.trickRoom ? ' in Trick Room' : ''}`;
+  if (kind === 'speed') return `${went(said)} ${said.first === v.unit ? `before ${other(said.second)}` : `after ${other(said.first)}`}${said.trickRoom ? ' in Trick Room' : ''}`;
   const crit = said.crit ? ' (critical hit)' : '';
   if (said.by === v.unit) return `${said.move} ${said.ko ? `knocked out ${other(said.to)} from ${said.from}%` : `did ${said.amount}% to ${other(said.to)}`}${crit}`;
   return said.ko ? `Knocked out from ${said.from}% by ${other(said.by)}’s ${said.move}${crit}` : `Took ${said.amount}% from ${other(said.by)}’s ${said.move}${crit}`;
 }
 
 function readingText({ kind, rule, said }) {
-  if (kind === 'speed') return `Moved ${said.before ? 'before' : 'after'} your ${said.other}${said.trickRoom ? ' in Trick Room' : ''}`;
+  if (kind === 'speed') return `${went(said)} ${said.before ? 'before' : 'after'} your ${said.other}${said.trickRoom ? ' in Trick Room' : ''}`;
   if (rule === 'choice') return `Used ${said.moves.join(' and ')} without leaving`;
   if (rule === 'vest') return `Used ${said.moves[0]}, a status move`;
   if (rule === 'lifeorb') return `Dealt damage with ${said.move} and lost no HP`;
