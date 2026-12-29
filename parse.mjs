@@ -329,8 +329,11 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // One row of the box holds one line. Two read at one place (a line caught while it is drawn can split in two) are
   // one row: the surer read is the line.
   const rows = (ls) => ls.filter((l) => !ls.some((o) => o !== l && Math.abs(o.x - l.x) < 0.05 && Math.abs(o.y - l.y) < 0.1 && (o.conf > l.conf || (o.conf === l.conf && ls.indexOf(o) < ls.indexOf(l)))));
+  // The other player's name is the second row of a result ("成功戰勝了" / "5678！"), and a name can be anything.
+  const RESULT = /^(?:成功[戰战][勝胜]了|[輸输敗败][給给]了)$/;
+  const endsResult = (l, before) => !EN && before != null && RESULT.test(before.text.replace(/\s+/g, '')) && /[^！!\s][！!]\s*$/.test(l.text);
   const frameLines = (f) => rows(lines(f, 'msg'))
-    .filter((l) => !JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text)))
+    .filter((l, i, all) => endsResult(l, all[i - 1]) || (!JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text))))
     .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, ''))));
   // The recogniser can return Simplified forms of the template keywords: map those characters only.
   const toTraditional = (t) => t.replace(/复制/g, '複製').replace(/./gu, (c) => SIMPLIFIED[c] ?? c);
