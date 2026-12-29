@@ -58,17 +58,22 @@ const holds = (mon, name) => (mon.item === null ? 'maybe' : normalizeId(mon.item
 const has = (battle, mon, ...ids) => (mon.ability ? ids.includes(mon.ability) : battle.canHave(mon.side, mon.species, ids) ? 'maybe' : false);
 const both = (a, b) => (a === false || b === false ? false : a === true && b === true ? true : 'maybe');
 const not = (x) => (x === 'maybe' ? 'maybe' : !x);
+// A weather, a terrain or a status is sure at the end of a turn where the choose screens before and after both have
+// it; on one of them only (or set during the turn), it may have begun or ended before the turn's end.
+const lasts = (mon, what, ...values) => (values.includes(mon.before[what]) && values.includes(mon.after[what]) ? true : [mon.before[what], mon.after[what], mon.during[what]].some((v) => values.includes(v)) ? 'maybe' : false);
+// detail: what the turn log names on a change of this row ({ item } | { status } | { weather }): a change that names
+// another is not this row's.
 export const END_OF_TURN = [
-  { id: 'sandstorm', cause: 'weather', share: -1 / 16, confirmed: false, on: (b, mon) => both(mon.field.weather === 'sand' && !typed(mon, 'Rock', 'Ground', 'Steel'), not(has(b, mon, 'sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard'))) },
-  { id: 'grassy-terrain', cause: 'terrain', share: 1 / 16, confirmed: false, on: (b, mon) => both(mon.field.terrain === 'grassy', typed(mon, 'Flying') ? false : not(has(b, mon, 'levitate'))) },
-  { id: 'leftovers', cause: 'item', share: 1 / 16, confirmed: false, on: (b, mon) => holds(mon, 'Leftovers') },
-  { id: 'black-sludge', cause: 'item', share: 1 / 16, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), typed(mon, 'Poison')) },
-  { id: 'black-sludge-hurts', cause: 'item', share: -1 / 8, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), !typed(mon, 'Poison')) },
-  { id: 'burn', cause: 'status', share: -1 / 16, confirmed: false, on: (b, mon) => both(mon.status === 'burn', not(has(b, mon, 'magicguard'))) },
-  { id: 'poison', cause: 'status', share: -1 / 8, confirmed: false, on: (b, mon) => both(mon.status === 'poison', not(has(b, mon, 'magicguard', 'poisonheal'))) },
-  { id: 'poison-heal', cause: 'ability', share: 1 / 8, confirmed: false, on: (b, mon) => both(['poison', 'toxic'].includes(mon.status), has(b, mon, 'poisonheal')) },
+  { id: 'sandstorm', cause: 'weather', detail: { weather: 'sand' }, share: -1 / 16, confirmed: false, on: (b, mon) => both(both(lasts(mon, 'weather', 'sand'), !typed(mon, 'Rock', 'Ground', 'Steel')), both(not(has(b, mon, 'sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard')), not(holds(mon, 'Safety Goggles')))) },
+  { id: 'grassy-terrain', cause: 'terrain', share: 1 / 16, confirmed: false, on: (b, mon) => both(both(lasts(mon, 'terrain', 'grassy'), !typed(mon, 'Flying')), both(not(has(b, mon, 'levitate')), not(holds(mon, 'Air Balloon')))) },
+  { id: 'leftovers', cause: 'item', detail: { item: 'Leftovers' }, share: 1 / 16, confirmed: false, on: (b, mon) => holds(mon, 'Leftovers') },
+  { id: 'black-sludge', cause: 'item', detail: { item: 'Black Sludge' }, share: 1 / 16, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), typed(mon, 'Poison')) },
+  { id: 'black-sludge-hurts', cause: 'item', detail: { item: 'Black Sludge' }, share: -1 / 8, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), !typed(mon, 'Poison')) },
+  { id: 'burn', cause: 'status', detail: { status: 'brn' }, share: -1 / 16, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'brn'), not(has(b, mon, 'magicguard'))) },
+  { id: 'poison', cause: 'status', detail: { status: 'psn' }, share: -1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'psn'), not(has(b, mon, 'magicguard', 'poisonheal'))) },
+  { id: 'poison-heal', cause: 'ability', share: 1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'psn', 'tox'), has(b, mon, 'poisonheal')) },
   // Badly poisoned: 1/16 more each turn it stays in. The log does not count those turns, so any step up to 15/16 fits.
-  { id: 'toxic', cause: 'status', share: -1 / 16, steps: 15, confirmed: false, on: (b, mon) => both(mon.status === 'toxic', not(has(b, mon, 'magicguard', 'poisonheal'))) },
+  { id: 'toxic', cause: 'status', detail: { status: 'tox' }, share: -1 / 16, steps: 15, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'tox'), not(has(b, mon, 'magicguard', 'poisonheal'))) },
   { id: 'leech-seed', cause: 'leech-seed', share: -1 / 8, confirmed: false, on: (b) => (b.seeded ? 'maybe' : false) },
   { id: 'leech-seed-heals', cause: 'leech-seed', share: 1 / 8, loose: true, confirmed: false, on: (b) => (b.seeded ? 'maybe' : false) },
   { id: 'salt-cure', cause: 'salt-cure', share: -1 / 8, confirmed: false, on: (b, mon) => (b.used.has('saltcure') ? both('maybe', !typed(mon, 'Water', 'Steel')) : false) },
@@ -77,25 +82,30 @@ export const END_OF_TURN = [
   { id: 'bound', cause: 'bound', share: -1 / 8, confirmed: false, on: (b) => (b.used.has('bind') ? 'maybe' : false) },
   { id: 'aqua-ring', cause: 'heal', share: 1 / 16, confirmed: false, on: (b) => (b.used.has('aquaring') ? 'maybe' : false) },
   { id: 'ingrain', cause: 'heal', share: 1 / 16, confirmed: false, on: (b) => (b.used.has('ingrain') ? 'maybe' : false) },
-  { id: 'rain-dish', cause: 'ability', share: 1 / 16, confirmed: false, on: (b, mon) => both(mon.field.weather === 'rain', has(b, mon, 'raindish')) },
-  { id: 'ice-body', cause: 'ability', share: 1 / 16, confirmed: false, on: (b, mon) => both(mon.field.weather === 'snow', has(b, mon, 'icebody')) },
-  { id: 'dry-skin-rain', cause: 'ability', share: 1 / 8, confirmed: false, on: (b, mon) => both(mon.field.weather === 'rain', has(b, mon, 'dryskin')) },
-  { id: 'dry-skin-sun', cause: 'ability', share: -1 / 8, confirmed: false, on: (b, mon) => both(mon.field.weather === 'sun', has(b, mon, 'dryskin', 'solarpower')) },
+  { id: 'rain-dish', cause: 'ability', share: 1 / 16, confirmed: false, on: (b, mon) => both(lasts(mon, 'weather', 'rain'), has(b, mon, 'raindish')) },
+  { id: 'ice-body', cause: 'ability', share: 1 / 16, confirmed: false, on: (b, mon) => both(lasts(mon, 'weather', 'snow'), has(b, mon, 'icebody')) },
+  { id: 'dry-skin-rain', cause: 'ability', share: 1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'weather', 'rain'), has(b, mon, 'dryskin')) },
+  { id: 'dry-skin-sun', cause: 'ability', share: -1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'weather', 'sun'), has(b, mon, 'dryskin', 'solarpower')) },
 ];
 const BINDS = new Set(['bind', 'wrap', 'firespin', 'whirlpool', 'sandtomb', 'clamp', 'infestation', 'magmastorm', 'snaptrap', 'thundercage']);
 // A Sitrus Berry is no end-of-turn effect, but it is the other change that comes with a text of its own.
-const SITRUS = { id: 'sitrus-berry', cause: 'item', share: 1 / 4 };
+const SITRUS = { id: 'sitrus-berry', cause: 'item', detail: { item: 'Sitrus Berry' }, share: 1 / 4 };
+// Whether a change the log names (its cause, and with it an item, a status or a weather) can be this row's.
+const namedAs = (row, e) => (e.cause ?? 'unknown') === 'unknown' || (e.cause === row.cause && Object.entries(row.detail ?? {}).every(([k, v]) => e[k] == null || normalizeId(e[k]) === normalizeId(v)));
 
 // Whether an HP change (from, to; max: the full HP, 100 for a percent) has the size of a row. A change that ends at
-// full HP or at none may be smaller than the row says. A percent is a whole number of a share that is not.
+// full HP or at none may be smaller than the row says. In HP the game rounds the share down. A percent is the
+// difference of two whole numbers, each up to one off, of a share that was rounded down in HP first: up to 2 under
+// the share and 1 over it (a sixteenth reads as 5, 6 or 7, an eighth as 11, 12 or 13).
 function sizeFits(row, { from, to }, max, unit) {
   const change = to - from;
   if (!change || Math.sign(change) !== Math.sign(row.share)) return false;
-  const capped = to >= max || to <= 0;
+  if (row.loose) return true;
+  const capped = to >= max || to <= 0, by = Math.abs(change);
   for (let n = 1; n <= (row.steps ?? 1); n++) {
     const size = Math.abs(row.share) * n * max;
-    const fits = unit === 'hp' ? Math.abs(change) === Math.max(1, Math.floor(size)) : Math.abs(Math.abs(change) - size) <= 1.3;
-    if (fits || row.loose || (capped && Math.abs(change) < size)) return true;
+    const fits = unit === 'hp' ? by === Math.max(1, Math.floor(size)) : by >= size - 2 && by <= size + 1;
+    if (fits || (capped && by < size)) return true;
   }
   return false;
 }
@@ -651,14 +661,25 @@ export class Battle {
       // Your own HP is read in points with its full HP; the other side's, and both sides of a broadcast, in percent.
       const unit = after.hp?.max ? 'hp' : 'pct', max = unit === 'hp' ? after.hp.max : 100;
       if (unit === 'pct' && after.hp?.pct == null) continue;
-      const mon = { side, species: this.nameNow(side, a.species), entry: this.know.entryOf(this.nameNow(side, a.species)) ?? entry, status: this.statuses.get(id) ?? '', field: this.field, item: this.itemOn(side, a.species), ability: this.abilityStands(side, a.species) ? this.abilityOn(side, a.species) : '' };
+      const name = this.nameNow(side, a.species);
+      const mon = {
+        side, species: name, entry: this.know.entryOf(name) ?? entry, item: this.itemOn(side, a.species), ability: this.abilityStands(side, a.species) ? this.abilityOn(side, a.species) : '',
+        before: { weather: record.field.weather ?? '', terrain: record.field.terrain ?? '', status: a.status ?? '' },
+        after: { weather: next.field?.weather ?? '', terrain: next.field?.terrain ?? '', status: after.status ?? '' },
+        during: { weather: this.field.weather ?? '', terrain: this.field.terrain ?? '' },
+      };
       const rows = END_OF_TURN.map((row) => ({ row, on: row.on(this, mon) })).filter((x) => x.on);
-      const changes = (record.hp.get(id) ?? []).filter((x) => x.at > lastMove && x.e.cause !== 'move' && x.e.from != null && x.e.to != null && x.e.to !== x.e.from)
-        .map((x) => ({ at: x.at, cause: x.e.cause ?? 'unknown', from: x.e.from, to: x.e.to, sure: x.e.conf !== 'unsure' && x.e.src !== 'inferred', fits: [...rows.map((r) => r.row), SITRUS].filter((row) => sizeFits(row, x.e, max, unit)).map((row) => row.id) }));
+      // The lines after the turn's last move that are no hit and can be an end-of-turn row's: a change the log names
+      // as something else (recoil, a Life Orb, a Rocky Helmet) belongs to that move.
+      const late = (record.hp.get(id) ?? []).filter((x) => x.at > lastMove && x.e.cause !== 'move' && [...END_OF_TURN, SITRUS].some((row) => namedAs(row, x.e)));
+      const changes = late.filter((x) => x.e.from != null && x.e.to != null && x.e.to !== x.e.from)
+        .map((x) => ({ at: x.at, cause: x.e.cause ?? 'unknown', from: x.e.from, to: x.e.to, sure: x.e.conf !== 'unsure' && x.e.src !== 'inferred', named: rows.filter((r) => (x.e.cause ?? 'unknown') !== 'unknown' && namedAs(r.row, x.e)).map((r) => r.row.id), fits: [...rows.map((r) => r.row), SITRUS].filter((row) => namedAs(row, x.e) && sizeFits(row, x.e, max, unit)).map((row) => row.id) }));
       const expected = rows.map(({ row, on }) => ({ id: row.id, cause: row.cause, share: row.share, sure: on === true }));
-      // A sure row with no change of its cause: not when the HP had nowhere to go (full for a gain, none for a loss).
+      // A sure row with no line of its own: not when the HP had nowhere to go (full for a gain, none for a loss). A
+      // line that names the row counts whatever was read of the HP; one with no cause counts by its size.
       const end = unit === 'pct' ? after.hp?.pct : after.hp?.cur;
-      const unread = expected.filter((x) => x.sure && !changes.some((c) => c.fits.includes(x.id)) && !(x.share > 0 ? end >= max : end <= 0)).map((x) => x.id);
+      const told = (row) => late.some((x) => (x.e.cause ?? 'unknown') !== 'unknown' && namedAs(row, x.e));
+      const unread = rows.filter(({ row, on }) => on === true && !told(row) && !changes.some((c) => c.fits.includes(row.id)) && !(row.share > 0 ? end >= max : end <= 0)).map(({ row }) => row.id);
       if (changes.length || expected.length) record.close.push({ side, species: mon.species, unit, changes, expected, unread });
     }
     this.turns.push(record);
@@ -676,11 +697,9 @@ export function endOfTurnReport(battle) {
     const where = { game: record.game, turn: record.n, side: mon.side, species: mon.species };
     for (const c of mon.changes) {
       if (c.cause === 'unknown') { unnamed.push({ ...where, from: c.from, to: c.to, unit: mon.unit, fits: c.fits }); continue; }
-      const mine = mon.expected.filter((x) => x.cause === c.cause);
-      if (!c.sure || !mine.length) continue;
-      const hit = mine.filter((x) => c.fits.includes(x.id));
-      if (hit.length) for (const x of hit) rows.get(x.id).agrees += 1;
-      else if (mine.length === 1) rows.get(mine[0].id).differs += 1;
+      // Only a change the log names as one row counts for or against that row's amount.
+      if (!c.sure || c.named.length !== 1) continue;
+      rows.get(c.named[0])[c.fits.includes(c.named[0]) ? 'agrees' : 'differs'] += 1;
     }
     for (const id of mon.unread) unread.push({ ...where, row: id });
   }
@@ -692,8 +711,8 @@ export function formatEndOfTurn(report) {
   const lines = ['End of turn: what was read against the table', ''];
   lines.push(report.rows.length ? 'Changes read with their text, by the table row of that cause:' : 'No end-of-turn change was read with a text the table has a row for.');
   for (const r of report.rows) lines.push(`  ${r.id}: ${r.agrees} of the row's size, ${r.differs} of another`);
-  lines.push('', `Changes with no text read (${report.unnamed.length}):`);
-  for (const x of report.unnamed) lines.push(`  ${who(x)}: ${x.from} to ${x.to}${x.unit === 'pct' ? '%' : ''}, ${x.fits.length ? `the size of ${x.fits.join(' or ')}` : 'the size of no row'}`);
+  lines.push('', `Changes after the turn's last move with no text read (${report.unnamed.length}):`);
+  for (const x of report.unnamed) lines.push(`  ${who(x)}: ${x.from} to ${x.to}${x.unit === 'pct' ? '%' : ''}, ${x.fits.length ? `the size of ${x.fits.join(' or ')}` : 'the size of no row (it may belong to that move: recoil, a hit)'}`);
   lines.push('', `Sure by the state, with no change read (${report.unread.length}):`);
   for (const x of report.unread) lines.push(`  ${who(x)}: ${x.row}`);
   return `${lines.join('\n')}\n`;

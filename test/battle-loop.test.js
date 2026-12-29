@@ -2,7 +2,7 @@
 // about its end-of-turn step: the HP changes read at the end of a turn set beside what the table expects there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { END_OF_TURN, endOfTurnReport, formatEndOfTurn } from '../battle-loop.mjs';
+import { endOfTurnReport, formatEndOfTurn } from '../battle-loop.mjs';
 import { battleOf, loadContext, reviewLog } from '../review.mjs';
 
 const ctx = loadContext();
@@ -43,7 +43,29 @@ test('a change of another size fits no row', () => {
 
 test('a hit is no end-of-turn change, nor is a change before the last move', () => {
   const log = [match(), turn(1, ['Politoed', 100], ['Kingambit']), hp('you', 'Politoed', 100, 112, 'unknown'), theirs('Kingambit', 'Sucker Punch'), hp('you', 'Politoed', 112, 100, 'move'), turn(2, ['Politoed', 100], ['Kingambit'])];
-  assert.deepEqual(report(log, TEAM).unnamed, []);
+  assert.deepEqual(played(log, TEAM).turns[0].close.flatMap((mon) => mon.changes), []);
+});
+
+test('a change the log names as something else belongs to the last move, not to the end of the turn', () => {
+  // A Rocky Helmet after your last move, then the Leftovers: only the second is the Leftovers row's.
+  const log = [match(), turn(1, ['Politoed', 180], ['Kingambit']), mine('Politoed', 'Waterfall'), hp('you', 'Politoed', 180, 147, 'item', { item: 'Rocky Helmet' }), hp('you', 'Politoed', 147, 142, 'recoil'), hp('you', 'Politoed', 142, 154, 'item', { item: 'Leftovers' }), turn(2, ['Politoed', 154], ['Kingambit'])];
+  assert.deepEqual(report(log, TEAM).rows, [{ id: 'leftovers', agrees: 1, differs: 0 }]);
+  assert.deepEqual(played(log, TEAM).turns[0].close[0].changes.map((c) => c.to), [154]);
+});
+
+test('a weather or a status counts as sure only where the choose screens before and after both show it', () => {
+  const at = (field1, field2, status1, status2) => [match(), turn(1, ['Politoed'], ['Dragapult', 80, status1 ? { status: status1 } : {}], field1), mine('Politoed', 'Protect'), turn(2, ['Politoed'], ['Dragapult', 80, status2 ? { status: status2 } : {}], field2)];
+  assert.deepEqual(report(at({ weather: 'sand' }, {}), TEAM).unread, [], 'the sandstorm ended this turn');
+  assert.deepEqual(report(at({}, { terrain: 'grassy' }), TEAM).unread, [], 'the terrain came with a replacement after the turn');
+  assert.deepEqual(report(at({}, {}, 'brn', '')), { rows: [], unnamed: [], unread: [] }, 'the burn is gone on the next screen');
+  assert.deepEqual(report(at({ weather: 'sand' }, { weather: 'sand' }), TEAM).unread.map((x) => x.side), ['you'], 'their item is not known: Safety Goggles');
+});
+
+test('a row whose text was read counts as read, whatever was read of the HP', () => {
+  // At full HP the Leftovers have nothing to give back, so only the sandstorm is expected.
+  const log = (line) => [match(), turn(1, ['Politoed'], ['Kingambit'], { weather: 'sand' }), mine('Politoed', 'Protect'), ...line, turn(2, ['Politoed'], ['Kingambit'], { weather: 'sand' })];
+  assert.deepEqual(report(log([]), TEAM).unread.map((x) => x.row), ['sandstorm']);
+  assert.deepEqual(report(log([hp('you', 'Politoed', null, null, 'weather', { weather: 'sand' })]), TEAM).unread, []);
 });
 
 test('a change read with its text counts for or against the row of that cause', () => {
@@ -55,12 +77,15 @@ test('a change read with its text counts for or against the row of that cause', 
 test('their HP is a whole percent: a sixteenth reads as 5, 6 or 7', () => {
   const sand = (to) => [match(), turn(1, ['Politoed'], ['Dragapult', 80], { weather: 'sand' }), mine('Politoed', 'Protect'), hp('opp', 'Dragapult', 80, to, 'unknown', { src: 'inferred' }), turn(2, ['Politoed'], ['Dragapult', to], { weather: 'sand' })];
   for (const to of [75, 74, 73]) assert.ok(report(sand(to)).unnamed[0].fits.includes('sandstorm'), `80 to ${to}`);
-  assert.ok(!report(sand(71)).unnamed[0].fits.includes('sandstorm'));
+  for (const to of [76, 72]) assert.ok(!report(sand(to)).unnamed[0].fits.includes('sandstorm'), `80 to ${to}`);
+  // An eighth of a full HP that 8 does not divide is under 12.5%: poison read as 50 to 39 is still an eighth.
+  const poison = [match(), turn(1, ['Politoed'], ['Dragapult', 50, { status: 'psn' }]), mine('Politoed', 'Protect'), hp('opp', 'Dragapult', 50, 39, 'status', { status: 'psn' }), turn(2, ['Politoed'], ['Dragapult', 39, { status: 'psn' }])];
+  assert.deepEqual(report(poison).rows, [{ id: 'poison', agrees: 1, differs: 0 }]);
 });
 
 test('what the state makes sure and no change was read for is listed, where the types allow it', () => {
   const sand = (opp) => [match(), turn(1, ['Politoed'], [opp, 80], { weather: 'sand' }), mine('Politoed', 'Protect'), turn(2, ['Politoed'], [opp, 80], { weather: 'sand' })];
-  // Kingambit is Steel: the sandstorm does nothing to it. Politoed (Water) loses HP to it whatever its ability.
+  // Kingambit is Steel: the sandstorm does nothing to it. Politoed (Water, holding Leftovers) loses HP to it.
   assert.deepEqual(report(sand('Kingambit'), TEAM).unread.map((x) => `${x.side} ${x.row}`), ['you sandstorm']);
   // A burn on a Pokémon that may have Magic Guard is not sure.
   const burned = (opp) => [match(), turn(1, ['Politoed'], [opp, 80, { status: 'brn' }]), mine('Politoed', 'Protect'), turn(2, ['Politoed'], [opp, 80, { status: 'brn' }])];
@@ -68,8 +93,7 @@ test('what the state makes sure and no change was read for is listed, where the 
   assert.deepEqual(report(burned('Clefable')).unread, []);
 });
 
-test('no row of the table is confirmed yet, and the review concludes nothing from it', () => {
-  assert.ok(END_OF_TURN.every((row) => row.confirmed === false));
+test('the review concludes nothing from the table: a change the size of Leftovers is no reading', () => {
   const log = [match(), turn(1, ['Politoed'], ['Dragapult', 80]), mine('Politoed', 'Protect'), hp('opp', 'Dragapult', 80, 86, 'unknown', { src: 'inferred' }), turn(2, ['Politoed'], ['Dragapult', 86])];
   assert.deepEqual(reviewLog(ctx, log, { teamPaste: TEAM }).verdicts, []);
 });
