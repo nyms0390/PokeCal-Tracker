@@ -10,6 +10,8 @@
 //             readings says which form it is
 //   state     'narrowed' | 'open' (every listed set fits) | 'none' (no listed set fits) | 'waiting' (every reading depends
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)
+//   usual     only on an 'unread' card: its items and spreads have their use on the ladder as share, not a chance worked
+//             out; total counts its listed sets. Without it the ladder lists none, and the card has at most an item it showed
 //   items     [{ name, share, seen }]; share: chance by ladder use among the listed sets that fit
 //   spreads   [{ nature, sp, share }], likeliest first, the same way
 //   any       [{ nature, share, stats: { hp: [low, high], ... } }] what every legal spread leaves possible, only when it
@@ -25,6 +27,7 @@ import { parseUsageSpread } from 'pokecal/src/data/usage-defaults.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { SP_MAX } from '../spread-search.mjs';
 import { megaStone, sheetSets } from '../review.mjs';
+import { usageOf } from '../review-sets.mjs';
 import { baseOf, disguisedName } from './replay-model.mjs';
 
 const KIND = { hit: 'Damage', attack: 'Damage', defense: 'Damage', speed: 'Speed', item: 'Item' };
@@ -107,13 +110,13 @@ function card(v, shown, stepOf) {
   const state = v.exact ? 'known' : !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
   const any = !v.search ? [] : !natures.length ? null : natures.some(bounded) ? natures.map(({ name, share, stats }) => ({ nature: name, share, stats })) : [];
-  let items = sharesBy(v.fitting, 'item');
+  let items = itemsOf(v.fitting);
   // No listed set fits: the items some legal spread still allows, by nothing but their own ladder use.
-  if (state === 'none') items = sharesBy(v.candidates.filter((c) => v.search?.items.includes(c.item)), 'item');
+  if (state === 'none') items = itemsOf(v.candidates.filter((c) => v.search?.items.includes(c.item)));
   return {
     species: v.species, form: v.form ?? v.species, forms: v.choices ?? [], base: v.base ?? v.species, picked: v.picked ?? null, formUnsure: (v.choices ?? []).length > 1 && !v.picked && !v.named, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed),
-    items: shown ? [{ name: shown, share: 1, seen: true }] : items.filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false })),
-    spreads: sharesBy(v.fitting, 'spread').map(({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; }),
+    items: shown ? [{ name: shown, share: 1, seen: true }] : items,
+    spreads: spreadsOf(v.fitting),
     any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,
   };
 }
@@ -132,13 +135,42 @@ function broadcastView(ctx, review, events, numbers, names) {
       const mine = review.verdicts.filter((v) => v.side === side);
       const cards = mine.map((v) => card(v, all.get(v.species)?.item ?? null, stepOf));
       const done = new Set(mine.map((v) => baseOf(v.species)));
-      for (const o of all.values()) if (!done.has(o.species)) cards.push(unread(o));
+      for (const o of all.values()) if (!done.has(o.species)) cards.push(usual(ctx, review, side, o));
       return { side, name: review.match.players?.[side] ?? null, cards: cards.sort((a, b) => rank[a.state] - rank[b.state] || a.fits / a.total - b.fits / b.total) };
     }),
   };
 }
 
 const unread = (o) => ({ species: o.species, form: o.species, forms: [], base: o.species, picked: null, formUnsure: false, state: 'unread', fits: 0, total: 0, unsure: false, items: o.item ? [{ name: o.item, share: 1, seen: true }] : [], spreads: [], any: [], skipped: 0, crit: false, readings: [], counted: 0 });
+
+const asSpread = ({ name, share }) => { const p = parseUsageSpread(name); return { nature: p.nature, sp: p.sp, share }; };
+const spreadsOf = (sets) => sharesBy(sets, 'spread').map(asSpread);
+const itemsOf = (sets) => sharesBy(sets, 'item').filter((i) => i.name !== 'none').map((i) => ({ ...i, seen: false }));
+
+// Nothing was read that says anything of its set: the sets the review would start from, each item and spread with its
+// use on the ladder as it is (the listed ones are not all of it, so the shares add up to less than 1). Not where the
+// ladder lists none of its spreads, or where your team gives the one it is. A name that can be several forms has them
+// weighed by how much each is played, as in the review.
+function usual(ctx, review, side, o) {
+  const card = unread(o), unit = review.setsOf(side, o.species);
+  if (!unit || unit.exact) return card;
+  const listed = unit.candidates.filter((c) => c.source === 'Smogon');
+  if (!listed.length) return card;
+  const played = unit.forms.reduce((n, f) => n + (f.champions?.usageCount || 1), 0);
+  const use = (field, list) => {
+    const sums = new Map(), names = new Set(listed.map((c) => `${c.form}|${c[field]}`));
+    for (const f of unit.forms) for (const u of usageOf(ctx, f).usage?.[list] ?? []) {
+      if (names.has(`${f.name}|${u.name}`)) sums.set(u.name, (sums.get(u.name) ?? 0) + (u.usagePercent / 100) * (f.champions?.usageCount || 1) / played);
+    }
+    return [...sums].map(([name, share]) => ({ name, share })).sort((x, y) => y.share - x.share);
+  };
+  const several = unit.choices.length > 1;
+  return {
+    ...card, usual: true, total: new Set(unit.candidates.map((c) => c.set ?? c.id)).size,
+    ...(several ? { form: sharesBy(unit.candidates, 'form')[0].name, forms: unit.choices, base: unit.base, picked: unit.picked, formUnsure: !unit.picked && unit.forms.length > 1 } : {}),
+    items: o.item ? card.items : use('item', 'items').map((i) => ({ ...i, seen: false })), spreads: use('spread', 'spreads').map(asSpread),
+  };
+}
 
 // For a broadcast's games read together: numbers, each one's place in the log from 1, and names, its number as shown.
 export function reviewView(ctx, review, events, { numbers = null, names = numbers } = {}) {
@@ -149,7 +181,7 @@ export function reviewView(ctx, review, events, { numbers = null, names = number
   const cards = review.verdicts.map((v) => card(v, all.get(v.species)?.item ?? null, stepOf));
   const done = new Set(review.verdicts.map((v) => baseOf(v.species)));
   for (const o of all.values()) {
-    if (!done.has(o.species)) cards.push(unread(o));
+    if (!done.has(o.species)) cards.push(usual(ctx, review, 'opp', o));
   }
   const rank = { narrowed: 0, none: 0, open: 2, unread: 1, waiting: 1 };
   return {

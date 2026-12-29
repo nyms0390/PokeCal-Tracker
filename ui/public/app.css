@@ -550,3 +550,7 @@ button.reading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
 /* Their sets asking for your team: one line until the box is wanted. */
 .team-ask { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid #e6cf94; border-radius: var(--radius-card); background: #fbf1d9; font-size: var(--text-sm); }
 .team-ask button { min-height: 34px; flex: none; }
+/* A card nothing was read of: its shares are ladder usage, so they stay grey; the green is kept for a worked-out chance. */
+.sets-legend:has(+ .usage-key) { padding-bottom: 3px; }
+.usual .sp-share, .usual .more-spreads span + span { color: var(--muted); }
+.usual-head { margin: 0; display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #cfe3df; padding-top: 8px; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }

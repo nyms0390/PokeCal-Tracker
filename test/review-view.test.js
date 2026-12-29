@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadContext, reviewLog, splitMatches } from '../review.mjs';
+import { entryOf, usageOf } from '../review-sets.mjs';
 import { reviewView } from '../ui/review-view.mjs';
 
 const ctx = loadContext();
@@ -129,4 +130,47 @@ test('readings of a broadcast that disagree are marked, and make the cards unsur
       { type: 'move', side: 'you', slot: 'left', species: 'Incineroar', move: 'Flare Blitz', targets: ['opp.left'], conf: 'sure' }, { type: 'hp', side: 'opp', slot: 'left', species: 'Milotic', from: 100, to: 100 - n, unit: 'pct', cause: 'move', conf: 'sure' }])];
   const cards = reviewView(ctx, reviewLog(ctx, events), events).sides.flatMap((s) => s.cards);
   assert.deepEqual(cards.map((c) => [c.species, c.unsure, c.readings.map((r) => [r.disputed, r.aside])]), ['Milotic', 'Incineroar'].map((name) => [name, true, [[true, true], [true, true]]]));
+});
+
+test('a Pokémon nothing was read of has the ladder\'s sets, marked as usage, and the same ones it is then reviewed with', () => {
+  const [events] = games('live-1'), team = fixture('live-1', 'team.txt');
+  // Its first turn is about to start: Sneasler has shown its White Herb, Garchomp nothing.
+  const cards = view(events.slice(0, events.findIndex((e) => e.type === 'turn') + 1), team).cards;
+  const [sneasler, garchomp] = ['Sneasler', 'Garchomp'].map((n) => cards.find((c) => c.species === n));
+  assert.deepEqual(cards.map((c) => [c.state, c.usual, c.fits]), [['unread', true, 0], ['unread', true, 0]]);
+  // The ladder's own figures, not scaled up to the sets that are listed.
+  const { usage } = usageOf(ctx, entryOf(ctx, 'Garchomp'));
+  assert.deepEqual([garchomp.items[0], garchomp.spreads[0].share], [{ name: usage.items[0].name, share: usage.items[0].usagePercent / 100, seen: false }, usage.spreads[0].usagePercent / 100]);
+  assert.ok(garchomp.items.length > 1 && garchomp.spreads.length > 1 && garchomp.spreads.reduce((a, x) => a + x.share, 0) < 0.9);
+  const read = view(events, team).cards.find((c) => c.species === 'Garchomp');
+  assert.deepEqual([read.state, read.usual, read.total], ['narrowed', undefined, garchomp.total]);
+  // An item it showed is the only one it can hold; the spreads stay the ladder's.
+  assert.deepEqual(sneasler.items, [{ name: 'White Herb', share: 1, seen: true }]);
+  assert.ok(sneasler.spreads.length > 1 && sneasler.total >= sneasler.spreads.length);
+});
+
+test('usage goes by what a team sheet shows, and is not claimed for sets the ladder does not list', () => {
+  const event = (e) => ({ conf: 'sure', ...e });
+  const card = (species, sheet) => view([
+    event({ type: 'match', ...(sheet ? { oppSheet: `${species} ${sheet}` } : {}) }),
+    event({ type: 'turn', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species, hp: { pct: 100 } } } } }),
+  ], '').cards[0];
+  assert.ok(new Set(card('Garchomp').spreads.map((s) => s.nature)).size > 1);
+  const jolly = card('Garchomp', '@ Life Orb\nAbility: Rough Skin\nJolly Nature\n- Earthquake');
+  assert.ok(jolly.usual && jolly.spreads.length > 1 && jolly.spreads.every((s) => s.nature === 'Jolly'));
+  // The ladder's spreads have no Modest one: one from another list, or made up for that nature, is no usage.
+  const modest = card('Garchomp', '@ Life Orb\nAbility: Rough Skin\nModest Nature\n- Earthquake');
+  assert.deepEqual([modest.state, modest.usual, modest.spreads, modest.items.map((i) => i.name)], ['unread', undefined, [], ['Life Orb']]);
+});
+
+test('a name that can be several forms says so on a usage card too, and a form chosen for it is the one shown', () => {
+  const events = [{ type: 'turn', conf: 'sure', n: 1, field: {}, active: { you: { left: { species: 'Politoed', hp: { cur: 197, max: 197 } } }, opp: { left: { species: 'Indeedee', hp: { pct: 100 } } } } }];
+  const card = (forms) => reviewView(ctx, reviewLog(ctx, events, { forms }), events).cards[0];
+  const open = card({});
+  assert.deepEqual([open.usual, open.base, open.picked, open.formUnsure, [...open.forms].sort()], [true, 'Indeedee', null, true, ['Indeedee', 'Indeedee-F']]);
+  assert.ok(open.forms.includes(open.form));
+  for (const form of open.forms) {
+    const chosen = card({ 'opp:Indeedee': form }), top = usageOf(ctx, entryOf(ctx, form)).usage.spreads[0];
+    assert.deepEqual([chosen.form, chosen.picked, chosen.formUnsure, chosen.spreads[0].share], [form, form, false, top.usagePercent / 100]);
+  }
 });

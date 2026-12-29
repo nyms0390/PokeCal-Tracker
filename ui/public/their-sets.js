@@ -55,7 +55,7 @@ const SAYS = {
   narrowed: (c) => t('{fits} of {total} sets fit', c),
   none: (c) => t('None of {total} listed sets fit', c),
   open: (c, brief) => brief ? tn(c.total, 'All {n} set fit', 'All {n} sets fit') : tn(c.total, 'Not narrowed · all {n} set fit', 'Not narrowed · all {n} sets fit'),
-  unread: () => t('Spread unknown'),
+  unread: (c) => c.usual ? tn(c.total, '{n} listed set', '{n} listed sets') : t('Spread unknown'),
   waiting: () => '',
 };
 
@@ -133,7 +133,8 @@ export function theirSets({ host, sprite, go }) {
     if (error) return [el('p', { className: 'supporting', textContent: told(error) })];
     if (!data) return [el('p', { className: 'supporting', textContent: t('Checking their sets…') })];
     const parts = [], { after } = data;
-    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting')) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage and how often each hit rolls the damage seen') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
+    const usage = cardsShown().some((c) => c.usual) ? el('p', { className: 'sets-legend usage-key' }, span('pill', t('usage')), ' ', t('ladder usage only: nothing read yet')) : null;
+    if (cardsShown().some((c) => c.spreads.length && c.state !== 'waiting' && !c.usual)) parts.push(el('p', { className: 'sets-legend', textContent: !data.broadcast ? t('% = chance, by ladder usage and how often each hit rolls the damage seen') : `${t('% = chance, by ladder usage')}${data.games ? ` · ${t('games {first}–{last} together', { first: data.gameNames[0], last: data.gameNames.at(-1) })}` : ''}` }));
     if (after) {
       if (!parts.length) parts.push(el('p', { className: 'sets-legend' }));
       const upTo = el('strong', { textContent: after.game == null ? t('After turn {n}', { n: after.turn }) : t('After turn {n} of game {g}', { n: after.turn, g: after.game }) });
@@ -152,6 +153,7 @@ export function theirSets({ host, sprite, go }) {
     else if (data.team && !data.broadcast) cards.push(el('button', { type: 'button', className: 'link', textContent: t('Change your team'), onclick: () => { pasting = true; draw(true); host.querySelector('textarea')?.focus(); } }));
     for (const note of data.notes) cards.unshift(el('p', { className: 'sets-note', textContent: told(`Your ${note}`) }));
     if (!cardsShown().length) cards.push(el('p', { className: 'supporting', textContent: t(data.broadcast ? 'No Pokémon was read in this game.' : 'No opposing Pokémon was read in this game.') }));
+    if (usage) parts.push(usage);
     parts.push(el('div', { className: 'set-cards' }, ...cards));
     return parts;
   }
@@ -186,7 +188,7 @@ export function theirSets({ host, sprite, go }) {
 
   function card(c) {
     const id = keyOf(c), on = selected === id, brief = Boolean(data.broadcast) && !on, folded = !data.broadcast && !on && cardsShown().some((x) => keyOf(x) === selected);
-    const opens = c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
+    const opens = on || c.usual || c.state === 'narrowed' || c.state === 'none' || c.spreads.length > 1 || c.readings.some((r) => r.disputed);
     const choose = c.forms.length > 1;
     // Only a card with a chooser goes by the form: the others keep the name they always had.
     const shownAs = choose ? c.form : c.species;
@@ -218,12 +220,12 @@ export function theirSets({ host, sprite, go }) {
     const head = el(whole ? 'button' : 'div', { className: `set-head${choose ? ' pick' : ''}${opens && choose ? ' opens' : ''}` }, picture,
       el('span', { className: 'set-name' }, title,
         // One "unsure" a card: beside the name it is about the form, here about the readings.
-        el('span', { className: 'set-meta' }, meta, c.changed ? span('pill good', t('new')) : null, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
+        el('span', { className: 'set-meta' }, c.usual ? span('pill', t('usage')) : null, meta, c.changed ? span('pill good', t('new')) : null, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
       c.state === 'waiting' ? span('pill warning', t('Waiting for your team'))
         : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
     if (whole) { head.type = 'button'; head.setAttribute('aria-expanded', String(on)); }
     if (opens) head.addEventListener('click', toggle);
-    const node = el('article', { className: `set-card${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
+    const node = el('article', { className: `set-card${c.usual ? ' usual' : ''}${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));
     node.dataset.card = id;
     return node;
   }
@@ -244,6 +246,8 @@ export function theirSets({ host, sprite, go }) {
     const shown = allSpreads ? c.spreads : c.spreads.slice(0, SPREADS_SHOWN);
     for (const s of shown) out.push(row(spreadStrip(s), c.spreads.length === 1 ? t('only') : percent(s.share), c.spreads.length === 1 ? t('listed one') : null));
     const rest = c.spreads.slice(SPREADS_SHOWN);
+    // Nothing read: the rows are what the ladder uses, said once above the column of shares.
+    if (c.usual && shown.length) out.unshift(el('h4', { className: 'usual-head' }, span('', t('Most used spreads')), span('', t('ladder usage'))));
     if (rest.length) {
       const more = el('button', { type: 'button', className: 'more-spreads' }, span('', allSpreads ? t('Fewer spreads ▴') : tn(rest.length, '{n} more spread ▾', '{n} more spreads ▾')), allSpreads ? null : span('', percent(rest.reduce((a, s) => a + s.share, 0))));
       more.addEventListener('click', () => { allSpreads = !allSpreads; draw(true); host.querySelector('.more-spreads')?.focus({ preventScroll: true }); });

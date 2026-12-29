@@ -98,7 +98,7 @@ export const MESSAGES = {
   'Their sets': '對手配置', Nature: '性格', any: '任意', 'raised by nature': '因性格提升', 'lowered by nature': '因性格降低', seen: '已看到', listed: '常見',
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
   'Auto · from the readings': '自動 · 依讀數判斷', 'Form of {name}': '{name}的型態',
-  'Spread unknown': '分配未知', 'Checking their sets…': '正在分析對手配置…', 'After turn {n}': '第 {n} 回合後', 'After turn {n} of game {g}': '第 {g} 場第 {n} 回合後', 'new': '有更新', '% = chance, by ladder usage and how often each hit rolls the damage seen': '% = 機率，依天梯使用率與每次傷害擲出該數值的頻率計算',
+  'Spread unknown': '分配未知', usage: '使用率', '{n} listed set': '{n} 組常見配置', '{n} listed sets': '{n} 組常見配置', 'ladder usage only: nothing read yet': '僅為天梯使用率：尚未讀到線索', 'Most used spreads': '最常用的分配', 'ladder usage': '天梯使用率', 'Checking their sets…': '正在分析對手配置…', 'After turn {n}': '第 {n} 回合後', 'After turn {n} of game {g}': '第 {g} 場第 {n} 回合後', 'new': '有更新', '% = chance, by ladder usage and how often each hit rolls the damage seen': '% = 機率，依天梯使用率與每次傷害擲出該數值的頻率計算',
   'No opposing Pokémon was read in this game.': '這一場沒有讀到對手的寶可夢。', 'Change your team': '更換我的隊伍', 'Your stat points are needed': '需要你的能力點數', 'Check their sets': '分析對手配置',
   'Paste your team (PokéCal or Showdown)': '貼上你的隊伍（PokéCal 或 Showdown）', 'Waiting for your team': '等待你的隊伍',
   'Damage and Speed are worked out from your own sets. Not known: {names}.': '傷害與速度是依你自己的配置計算的。尚缺：{names}。',
