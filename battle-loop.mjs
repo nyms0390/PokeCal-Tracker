@@ -211,6 +211,7 @@ export class Battle {
     // of the turn:
     this.moves = []; // the first move of each Pokémon this turn, in order
     this.turnMoves = []; // every move this turn
+    this.megas = []; // each Mega Evolution this turn, in order
     this.lastMove = null;
     this.helped = new Set(); // "side:id" of each Pokémon given a Helping Hand this turn
     this.called = new Set(); // "side:id" of each Pokémon that used a move this turn which uses another one
@@ -310,7 +311,7 @@ export class Battle {
 
   // Reads the log from its first line to its last. rules: what to call where something can be judged, each optional:
   // turnEnds(record, next), lasted(rec, total), status(active), statChanged(e), replayFound(e, fainted),
-  // order(first, second), picks(m, move, before), hit(m, hp, unchecked). They are called with the state as it is then.
+  // order(first, second), megaOrder(first, second), picks(m, move, before), hit(m, hp, unchecked). They are called with the state as it is then.
   play(rules = {}) {
     for (const [index, logged] of this.events.entries()) {
       this.at = index;
@@ -320,7 +321,7 @@ export class Battle {
       if (['turn', 'switch', 'move'].includes(e.type)) this.#settleItems();
       if (e.type === 'turn') this.#chooseScreen(e, index, rules);
       else if (e.type === 'switch') this.#switch(e);
-      else if (e.type === 'mega') this.#mega(e);
+      else if (e.type === 'mega') this.#mega(e, rules);
       else if (e.type === 'faint') this.#faint(e);
       else if (e.type === 'stat') this.#stat(e, rules);
       else if (e.type === 'reveal' && e.item && CONSUMABLE.test(e.item) && !FRISKED.test(e.raw ?? '')) this.consumed.add(this.ref(e.side, e.species));
@@ -384,6 +385,7 @@ export class Battle {
     this.moves = [];
     this.abilityOdd = false;
     this.turnMoves = [];
+    this.megas = [];
     this.lastMove = null;
     this.active.clear();
     for (const side of SIDES) {
@@ -432,7 +434,13 @@ export class Battle {
     if (sets) this.field = { ...this.field, ...sets };
   }
 
-  #mega(e) {
+  #mega(e, rules) {
+    // Those that Mega Evolve in one turn do so before any move, the faster first: each with the board it met, under
+    // the name it had before (pre).
+    const pre = this.know.entryOf(this.know.entryOf(e.form)?.baseSpecies)?.name ?? e.species;
+    const m = { ...e, at: this.at, pre, board: this.snapshot(), late: this.turnMoves.length > 0 };
+    if (this.turn > 0 && !this.replayed) for (const earlier of this.megas) rules.megaOrder?.(earlier, m);
+    this.megas.push(m);
     this.active.set(slotKey(e.side, e.slot), e.form);
     this.evolved.add(this.ref(e.side, e.form));
     this.history.megaEvolves(this.ref(e.side, e.form));

@@ -427,12 +427,13 @@ function orderReadings(r) {
   Object.assign(r, { priorityKnown, galeOpen });
 
   // On a broadcast: the first is the faster one, or the slower one in Trick Room; a tie goes either way.
-  const linkOrder = (first, second, board, f, trickRoom) => {
+  // seen: for what is no move ({ by, at }): then nothing jumps ahead, and the reading stands at that line.
+  const linkOrder = (first, second, board, f, trickRoom, seen = null) => {
     const a = unitFor(first.side, first.species), b = unitFor(second.side, second.species);
     if (!a || !b) return;
     const [nowA, nowB] = [nowOf(a, first.species, board), nowOf(b, second.species, board)];
     // One that may have jumped ahead is as fast as it has to be.
-    const speed = (now, state) => { const s = now(state); return now === nowA && jumpsAhead(s) ? (trickRoom ? -1e6 : 1e6) : finalSpeed(s, f); };
+    const speed = (now, state) => { const s = now(state); return !seen && now === nowA && jumpsAhead(s) ? (trickRoom ? -1e6 : 1e6) : finalSpeed(s, f); };
     // The item, if it changes the Speed.
     const speedItem = (now, state) => (speed(now, state) === speed(now, { ...state, item: null }) ? '' : state.item?.id ?? '');
     const holds = (x, y) => x === y || (x > y) !== trickRoom;
@@ -445,10 +446,73 @@ function orderReadings(r) {
       kind: 'speed', unsure: false, itemA: (state) => speedItem(nowA, state), itemB: (state) => speedItem(nowB, state),
       forA: (state) => { const y = speed(nowB, state); return against(nowA, y, holds); },
       forB: (state) => { const x = speed(nowA, state); return against(nowB, x, (y, other) => holds(other, y)); },
-    }, { kind: 'speed', unsure: false, said: { first: a, second: b, moves: [first.move, second.move], trickRoom } });
+    }, { kind: 'speed', unsure: false, said: { first: a, second: b, ...(seen ? { seen: seen.by } : { moves: [first.move, second.move] }), trickRoom }, ...(seen ? { at: seen.at } : {}) });
+  };
+
+  // Abilities that change the Speed with something the log may not show: where a Pokémon can have one and its
+  // ability is not known, what else goes in Speed order says nothing.
+  const SPEED_ABILITIES = ['swiftswim', 'chlorophyll', 'sandrush', 'slushrush', 'surgesurfer', 'quickfeet', 'unburden', 'slowstart'];
+  const speedOpen = (side, species, t) => !t?.open && battle.canHave(side, species, SPEED_ABILITIES) && !(battle.abilityOn(side, species) && battle.abilityStands(side, species));
+  const SEEN = { mega: 'Mega Evolved', terrain: 'was healed by Grassy Terrain' };
+  // Two Pokémon did something that goes in Speed order and by nothing else (no priority, no Quick Claw): the first
+  // is the faster, or the slower in Trick Room. first, second: { side, species, at }; by: a key of SEEN.
+  const wentFirst = (first, second, board, by) => {
+    if (first.side === second.side && !joint) return;
+    const m = { board };
+    if ([first, second].some((x) => r.unsettled(m, x.side, x.species, 'spe'))) return;
+    if ([first, second].some((x) => battle.canHave(x.side, x.species, ['unburden']) && board.consumed.has(battle.ref(x.side, x.species)))) return;
+    const trickRoom = Boolean(board.field.trickRoom);
+    const f = battle.fieldFor(board);
+    if (joint) {
+      if ([first, second].some((x) => speedOpen(x.side, x.species, unitFor(x.side, x.species)))) return;
+      linkOrder(first, second, board, f, trickRoom, { by, at: second.at });
+      return;
+    }
+    const mine = first.side === 'you' ? first : second, theirs = first.side === 'opp' ? first : second;
+    const o = ownFor(mine.species), t = unitFor('opp', theirs.species);
+    if (!o || !t || speedOpen('opp', theirs.species, t)) return;
+    const mySpeed = finalSpeed(battle.stateFor(board, 'you', mine.species, o.state), f);
+    const oppFirst = first.side === 'opp';
+    const now = nowOf(t, theirs.species, board);
+    const measure = (state) => ({ speed: finalSpeed(now(state), f), ahead: 0 });
+    const judge = ({ speed }) => speed === mySpeed || (speed > mySpeed) !== trickRoom === oppFirst;
+    const fits = t.candidates.map((c) => {
+      const { speed } = measure(c.state), tie = speed === mySpeed;
+      return { id: c.id, ok: judge({ speed }), tie, speed, ...(tie ? { p: 0.5 } : {}) };
+    });
+    const text = `${theirs.species} ${SEEN[by]} ${oppFirst ? 'before' : 'after'} your ${mine.species} (Speed ${mySpeed}${trickRoom ? ', Trick Room' : ''})`;
+    const assumed = o.source !== 'paste';
+    const check = { turn: battle.turn, game: battle.game, at: second.at, kind: 'speed', text, said: { other: mine.species, before: oppFirst, trickRoom, seen: by }, fits, assumed };
+    t.checks.push(check);
+    r.readings.set(check, { measure, judge, as: (state) => ({ ...state, ...formState(t, theirs.species) }) });
+    r.addNote(`${text}: ${r.summarizeFits(t, fits)}${assumed ? ASSUMED_NOTE : ''}`);
   };
 
   return {
+    // Two Mega Evolutions in one turn: the faster goes first, by the Speed each had before it. A line read after a
+    // move of that turn was read late, and says nothing.
+    megaOrder(first, second) {
+      if (first.late || second.late) return;
+      wentFirst({ side: first.side, species: first.pre, at: first.at }, { side: second.side, species: second.pre, at: second.at }, first.board, 'mega');
+    },
+
+    // The turn's end: Grassy Terrain heals the faster Pokémon first. Only lines read for sure after the turn's last
+    // move count, and only where Trick Room and each Tailwind are the same on the next choose screen: one that ended
+    // or began at this turn's end may or may not have counted.
+    turnEnds(record, next) {
+      const last = record.moves.at(-1)?.at ?? record.at, heals = [];
+      for (const [id, lines] of record.hp) {
+        const x = lines.find((l) => l.at > last && l.e.cause === 'terrain' && l.e.conf === 'sure' && l.e.src !== 'inferred');
+        if (x) heals.push({ id, side: x.e.side, species: x.e.species, at: x.at });
+      }
+      if (heals.length < 2 || battle.abilityOdd) return;
+      const now = battle.field, then = next.field ?? {};
+      if (Boolean(now.trickRoom) !== Boolean(then.trickRoom) || ['you', 'opp'].some((side) => Boolean(now.tailwind?.[side]) !== Boolean(then.tailwind?.[side]))) return;
+      heals.sort((a, b) => a.at - b.at);
+      const board = battle.snapshot();
+      for (const [i, first] of heals.entries()) for (const second of heals.slice(i + 1)) wentFirst(first, second, board, 'terrain');
+    },
+
     order(first, second) {
       if (first.side === second.side && !joint) return; // your own two say nothing of the opponent
       if (battle.bent) return;
@@ -679,8 +743,9 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   };
   const ability = abilityRules(r), item = itemRules(r), order = orderReadings(r), hits = hitReadings(r);
   battle.play({
-    ...ability, ...order,
-    picks: item.picks, lasted: item.lasted, turnEnds: item.turnEnds,
+    ...ability, order: order.order, megaOrder: order.megaOrder,
+    picks: item.picks, lasted: item.lasted,
+    turnEnds(record, next) { item.turnEnds(record, next); order.turnEnds(record, next); },
     hit(m, hp, unchecked) { item.hit(m, hp); hits.hit(m, hp, unchecked); },
     replayFound: (e, fainted) => r.addNote(`from ${e.species}'s ${e.move} on: not checked, it ${fainted ? 'had fainted' : 'had moved already'}, so this is a replay or another turn`),
   });

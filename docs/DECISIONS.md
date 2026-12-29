@@ -616,3 +616,13 @@ The owner, after the check of the tracker against the loop: "Build the loop. Rew
 - **One difference on purpose**: on a broadcast, whether a Focus Sash may have changed hands is taken as it stood at the hit, not as it stood when the log ended. No saved log changes by it.
 - **Not decided**: writing a worked-out cause into the turn log, item findings from the table (Leftovers, Black Sludge, Sitrus Berry), and marking a turn with a gap as unsure.
 - **Checked against Pokémon Showdown** (the owner: "Do you check smongo for validation?"; 2026-12-29, `data/mods/champions` over its base data): the table's amounts and exemptions agree with its Champions rules except Salt Cure, which is 1/16 there (1/8 for Water and Steel) and is now so here. Black Sludge and Safety Goggles are not in Champions, so they left the table. Showdown is other players' reading of the game: a row still counts as confirmed only by a recording.
+
+## Speed is read from Mega Evolution order and Grassy Terrain healing (2026-12-29)
+
+The owner: "There are many things implies the speed order: the reveal order of mega stone, restore from grassy terrain, etc. Are those take into consideration?" They were not: only move order was read. Asked whether to build these two first, on top of the loop: "Yes."
+
+- **Mega Evolution**: when two Pokémon Mega Evolve in one turn, the first had the higher Speed before (the lower in Trick Room). The loop reports the pair; a line read after a move of that turn was read late and is left out.
+- **Grassy Terrain**: at a turn's end it heals in Speed order. Only heals read for sure after the turn's last move count, and none when Trick Room or a Tailwind differs between the choose screens before and after.
+- **Where the order comes from**: Pokémon Showdown's Champions rules (Mega Evolution before moves by Speed; end-of-turn effects by Speed, a faster Pokémon's Grassy Terrain heal before a slower one's). No recording was made to confirm it; the saved readings agree (10 turns with two Mega Evolutions, 61 pairs of heals, every difference from move order explained by a priority move or Trick Room).
+- **Wording on the page** was added without a sketch ("Mega Evolved before your X", "Healed by Grassy Terrain before your X", and their Chinese): the owner's to change.
+- **Not built**: other end-of-turn effects (Leftovers, sandstorm, poison, burn), abilities shown on entry, the order of switches.

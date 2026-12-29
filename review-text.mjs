@@ -23,6 +23,7 @@ function linkText(review, c) {
   const turn = `${review.games ? `G${review.games[c.game]} ` : ''}T${c.turn}`;
   const d = c.said;
   const text = c.kind === 'item' ? c.text
+    : c.kind === 'speed' && d.seen ? `${who(d.first)} ${{ mega: 'Mega Evolved', terrain: 'was healed by Grassy Terrain' }[d.seen]} before ${who(d.second)}${d.trickRoom ? ' in Trick Room' : ''}`
     : c.kind === 'speed' ? `${who(d.first)} (${d.moves[0]}) moved before ${who(d.second)} (${d.moves[1]})${d.trickRoom ? ' in Trick Room' : ''}`
     : `${who(d.by)}: ${d.move} did ${d.amount}% to ${who(d.to)} (${d.from}%→${d.left}%${d.ko ? ', KO' : ''}${d.crit ? ', crit' : ''})`;
   const why = c.unsure ? ' (HP reading unsure)' : '';

@@ -99,7 +99,8 @@ test('live-2 with the real team: Trick Room flips the Speed checks, and an unrea
   const teamPaste = readFileSync(new URL('team.txt', dir), 'utf8');
   const [first, second] = splitMatches(events).map((match) => reviewLog(ctx, match, { teamPaste }));
   // Match 1: Double-Edge (target not read) then Shadow Ball KO'd Malamar, so 191 is not Shadow Ball's damage.
-  assert.equal(first.verdicts.length, 0);
+  // What is read of that match is only that Salamence Mega Evolved before Malamar: no hit.
+  assert.deepEqual(first.verdicts.flatMap((v) => v.checks.map((c) => [v.species, c.kind, c.said.seen])), [['Salamence', 'speed', 'mega']]);
   assert.ok([...first.turnNotes.values()].flat().some((n) => /not checked/.test(n)));
   // Match 2: under Trick Room Arcanine-Hisui moving after Grapploct (Speed 62) means it is faster.
   const arcanine = second.verdicts.find((v) => v.species === 'Arcanine-Hisui');
