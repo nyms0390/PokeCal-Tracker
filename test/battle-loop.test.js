@@ -1,0 +1,91 @@
+// The game loop (battle-loop.mjs): one battle state that a turn log drives. These tests are about what it keeps and
+// about its end-of-turn step: the HP changes read at the end of a turn set beside what the table expects there.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { END_OF_TURN, endOfTurnReport, formatEndOfTurn } from '../battle-loop.mjs';
+import { battleOf, loadContext, reviewLog } from '../review.mjs';
+
+const ctx = loadContext();
+const TEAM = 'Politoed @ Leftovers\nAbility: Drizzle\nSPs: 32 HP / 12 Def / 22 SpA\nModest Nature\n- Protect\n';
+const event = (e) => ({ conf: 'sure', ...e });
+const match = () => event({ type: 'match', players: { you: 'me', opp: 'them' }, yourTeam: '' });
+// A choose screen: your left Pokémon with its HP of 200, their left one with its percent.
+const turn = (n, [you, cur = 200, mine = {}], [opp, pct = 100, theirs = {}], field = {}) => event({
+  type: 'turn', n, field,
+  active: { you: { left: { species: you, hp: { cur, max: 200 }, ...mine } }, opp: { left: { species: opp, hp: { pct }, ...theirs } } },
+});
+const mine = (species, move) => event({ type: 'move', side: 'you', slot: 'left', species, move, targets: ['opp.left'] });
+const theirs = (species, move) => event({ type: 'move', side: 'opp', slot: 'left', species, move, targets: ['you.left'] });
+const hp = (side, species, from, to, cause, more = {}) => event({ type: 'hp', side, slot: 'left', species, from, to, unit: side === 'you' ? 'hp' : 'pct', cause, ...more });
+const played = (log, teamPaste = '') => battleOf(ctx, log, { teamPaste }).play();
+const report = (log, teamPaste) => endOfTurnReport(played(log, teamPaste));
+
+test('a turn is closed against the choose screen after it, and only then', () => {
+  const log = [match(), turn(1, ['Politoed'], ['Kingambit']), mine('Politoed', 'Protect'), turn(2, ['Politoed'], ['Kingambit']), mine('Politoed', 'Scald'), turn(4, ['Politoed'], ['Kingambit'])];
+  const battle = played(log);
+  assert.deepEqual(battle.turns.map((t) => t.n), [1], 'turn 2 has no turn 3 after it: a choose screen is missing');
+  assert.equal(battle.counted, false);
+});
+
+test('an end-of-turn change with no text read is named by the row whose size it has', () => {
+  // 12 of 200 HP is a sixteenth; the held item is known from the pasted set.
+  const log = [match(), turn(1, ['Politoed', 100], ['Kingambit']), mine('Politoed', 'Protect'), hp('you', 'Politoed', 100, 112, 'unknown', { src: 'inferred' }), turn(2, ['Politoed', 112], ['Kingambit'])];
+  const { unnamed } = report(log, TEAM);
+  assert.equal(unnamed.length, 1);
+  assert.deepEqual(unnamed[0].fits, ['leftovers']);
+  assert.match(formatEndOfTurn(report(log, TEAM)), /G1 T1 your Politoed: 100 to 112, the size of leftovers/);
+});
+
+test('a change of another size fits no row', () => {
+  const log = [match(), turn(1, ['Politoed', 100], ['Kingambit']), mine('Politoed', 'Protect'), hp('you', 'Politoed', 100, 117, 'unknown', { src: 'inferred' }), turn(2, ['Politoed', 117], ['Kingambit'])];
+  assert.deepEqual(report(log, TEAM).unnamed[0].fits, []);
+});
+
+test('a hit is no end-of-turn change, nor is a change before the last move', () => {
+  const log = [match(), turn(1, ['Politoed', 100], ['Kingambit']), hp('you', 'Politoed', 100, 112, 'unknown'), theirs('Kingambit', 'Sucker Punch'), hp('you', 'Politoed', 112, 100, 'move'), turn(2, ['Politoed', 100], ['Kingambit'])];
+  assert.deepEqual(report(log, TEAM).unnamed, []);
+});
+
+test('a change read with its text counts for or against the row of that cause', () => {
+  const heals = (to) => [match(), turn(1, ['Politoed', 100], ['Kingambit']), mine('Politoed', 'Protect'), hp('you', 'Politoed', 100, to, 'item'), turn(2, ['Politoed', to], ['Kingambit'])];
+  assert.deepEqual(report(heals(112), TEAM).rows, [{ id: 'leftovers', agrees: 1, differs: 0 }]);
+  assert.deepEqual(report(heals(120), TEAM).rows, [{ id: 'leftovers', agrees: 0, differs: 1 }]);
+});
+
+test('their HP is a whole percent: a sixteenth reads as 5, 6 or 7', () => {
+  const sand = (to) => [match(), turn(1, ['Politoed'], ['Dragapult', 80], { weather: 'sand' }), mine('Politoed', 'Protect'), hp('opp', 'Dragapult', 80, to, 'unknown', { src: 'inferred' }), turn(2, ['Politoed'], ['Dragapult', to], { weather: 'sand' })];
+  for (const to of [75, 74, 73]) assert.ok(report(sand(to)).unnamed[0].fits.includes('sandstorm'), `80 to ${to}`);
+  assert.ok(!report(sand(71)).unnamed[0].fits.includes('sandstorm'));
+});
+
+test('what the state makes sure and no change was read for is listed, where the types allow it', () => {
+  const sand = (opp) => [match(), turn(1, ['Politoed'], [opp, 80], { weather: 'sand' }), mine('Politoed', 'Protect'), turn(2, ['Politoed'], [opp, 80], { weather: 'sand' })];
+  // Kingambit is Steel: the sandstorm does nothing to it. Politoed (Water) loses HP to it whatever its ability.
+  assert.deepEqual(report(sand('Kingambit'), TEAM).unread.map((x) => `${x.side} ${x.row}`), ['you sandstorm']);
+  // A burn on a Pokémon that may have Magic Guard is not sure.
+  const burned = (opp) => [match(), turn(1, ['Politoed'], [opp, 80, { status: 'brn' }]), mine('Politoed', 'Protect'), turn(2, ['Politoed'], [opp, 80, { status: 'brn' }])];
+  assert.deepEqual(report(burned('Dragapult')).unread.map((x) => x.row), ['burn']);
+  assert.deepEqual(report(burned('Clefable')).unread, []);
+});
+
+test('no row of the table is confirmed yet, and the review concludes nothing from it', () => {
+  assert.ok(END_OF_TURN.every((row) => row.confirmed === false));
+  const log = [match(), turn(1, ['Politoed'], ['Dragapult', 80]), mine('Politoed', 'Protect'), hp('opp', 'Dragapult', 80, 86, 'unknown', { src: 'inferred' }), turn(2, ['Politoed'], ['Dragapult', 86])];
+  assert.deepEqual(reviewLog(ctx, log, { teamPaste: TEAM }).verdicts, []);
+});
+
+test('the state the review reads is the loop\'s: an item that was knocked off is gone for the hits after it', () => {
+  const log = [match(), turn(1, ['Politoed'], ['Dragapult']), mine('Politoed', 'Knock Off'), hp('opp', 'Dragapult', 100, 80, 'move'), turn(2, ['Politoed'], ['Dragapult', 80])];
+  const battle = played(log, TEAM);
+  assert.equal(battle.itemOn('opp', 'Dragapult'), '');
+  assert.equal(battle.itemOn('you', 'Politoed'), 'Leftovers');
+});
+
+test('the loop keeps the same state whether or not rules listen', () => {
+  const log = [match(), turn(1, ['Politoed'], ['Dragapult']), mine('Politoed', 'Knock Off'), hp('opp', 'Dragapult', 100, 80, 'move'), theirs('Dragapult', 'Shadow Ball'), hp('you', 'Politoed', 200, 120, 'move'), turn(2, ['Politoed', 120], ['Dragapult', 80])];
+  const state = (battle) => ({ consumed: [...battle.consumed], hits: [...battle.hitsReceived], hp: [...battle.hpShare], turns: battle.turns.length });
+  const heard = [];
+  const listened = battleOf(ctx, log, { teamPaste: TEAM }).play({ hit: (m, e, unchecked) => heard.push(unchecked) });
+  assert.deepEqual(state(played(log, TEAM)), state(listened));
+  assert.deepEqual(heard, ['', '']);
+});
