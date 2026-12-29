@@ -58,7 +58,7 @@ test('a weather or a status counts as sure only where the choose screens before 
   assert.deepEqual(report(at({ weather: 'sand' }, {}), TEAM).unread, [], 'the sandstorm ended this turn');
   assert.deepEqual(report(at({}, { terrain: 'grassy' }), TEAM).unread, [], 'the terrain came with a replacement after the turn');
   assert.deepEqual(report(at({}, {}, 'brn', '')), { rows: [], unnamed: [], unread: [] }, 'the burn is gone on the next screen');
-  assert.deepEqual(report(at({ weather: 'sand' }, { weather: 'sand' }), TEAM).unread.map((x) => x.side), ['you'], 'their item is not known: Safety Goggles');
+  assert.deepEqual(report(at({ weather: 'sand' }, { weather: 'sand' }), TEAM).unread.map((x) => x.side), ['you', 'opp'], 'on both screens');
 });
 
 test('a row whose text was read counts as read, whatever was read of the HP', () => {
@@ -112,4 +112,11 @@ test('the loop keeps the same state whether or not rules listen', () => {
   const listened = battleOf(ctx, log, { teamPaste: TEAM }).play({ hit: (m, e, unchecked) => heard.push(unchecked) });
   assert.deepEqual(state(played(log, TEAM)), state(listened));
   assert.deepEqual(heard, ['', '']);
+});
+
+test('Salt Cure takes a sixteenth, as Showdown\'s Champions rules have it, and an eighth from a Water type', () => {
+  const salted = (you, to) => [match(), turn(1, [you], ['Garganacl']), theirs('Garganacl', 'Salt Cure'), hp('you', you, 200, 180, 'move'), hp('you', you, 180, to, 'unknown', { src: 'inferred' }), turn(2, [you, to], ['Garganacl'])];
+  assert.deepEqual(report(salted('Kingambit', 155)).unnamed[0].fits, ['salt-cure-water-steel'], 'Kingambit is Steel: 25 of 200 is an eighth');
+  assert.deepEqual(report(salted('Dragapult', 168)).unnamed[0].fits, ['salt-cure']);
+  assert.deepEqual(report(salted('Dragapult', 155)).unnamed[0].fits, [], 'the main games\' eighth is no row for it');
 });

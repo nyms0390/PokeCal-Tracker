@@ -48,7 +48,10 @@ const sideOf = (slot) => slot.split('.')[0];
 
 // ---------- the end of a turn ----------
 
-// What the end of a turn does to HP, as the main games have it. share: of the Pokémon's full HP, + healed, - lost.
+// What the end of a turn does to HP. The amounts and who is exempt were compared with Pokémon Showdown's Champions
+// rules (smogon/pokemon-showdown, data/mods/champions over the base data, read 2026-12-29): they are the main games'
+// except Salt Cure, and Black Sludge and Safety Goggles are not in the game, so they have no row. Showdown is other
+// players' reading of the game, not the game. share: of the Pokémon's full HP, + healed, - lost.
 // cause: how the turn log names an HP change of it. on(battle, mon): true where the state says it happens, 'maybe'
 // where that hangs on something the log does not show (an item nobody showed, an ability), false where it cannot.
 // confirmed: a Champions recording showed this amount. No row is confirmed yet, so nothing is concluded from the
@@ -64,20 +67,19 @@ const lasts = (mon, what, ...values) => (values.includes(mon.before[what]) && va
 // detail: what the turn log names on a change of this row ({ item } | { status } | { weather }): a change that names
 // another is not this row's.
 export const END_OF_TURN = [
-  { id: 'sandstorm', cause: 'weather', detail: { weather: 'sand' }, share: -1 / 16, confirmed: false, on: (b, mon) => both(both(lasts(mon, 'weather', 'sand'), !typed(mon, 'Rock', 'Ground', 'Steel')), both(not(has(b, mon, 'sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard')), not(holds(mon, 'Safety Goggles')))) },
+  { id: 'sandstorm', cause: 'weather', detail: { weather: 'sand' }, share: -1 / 16, confirmed: false, on: (b, mon) => both(both(lasts(mon, 'weather', 'sand'), !typed(mon, 'Rock', 'Ground', 'Steel')), not(has(b, mon, 'sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard'))) },
   { id: 'grassy-terrain', cause: 'terrain', share: 1 / 16, confirmed: false, on: (b, mon) => both(both(lasts(mon, 'terrain', 'grassy'), !typed(mon, 'Flying')), both(not(has(b, mon, 'levitate')), not(holds(mon, 'Air Balloon')))) },
   { id: 'leftovers', cause: 'item', detail: { item: 'Leftovers' }, share: 1 / 16, confirmed: false, on: (b, mon) => holds(mon, 'Leftovers') },
-  { id: 'black-sludge', cause: 'item', detail: { item: 'Black Sludge' }, share: 1 / 16, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), typed(mon, 'Poison')) },
-  { id: 'black-sludge-hurts', cause: 'item', detail: { item: 'Black Sludge' }, share: -1 / 8, confirmed: false, on: (b, mon) => both(holds(mon, 'Black Sludge'), !typed(mon, 'Poison')) },
   { id: 'burn', cause: 'status', detail: { status: 'brn' }, share: -1 / 16, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'brn'), not(has(b, mon, 'magicguard'))) },
   { id: 'poison', cause: 'status', detail: { status: 'psn' }, share: -1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'psn'), not(has(b, mon, 'magicguard', 'poisonheal'))) },
   { id: 'poison-heal', cause: 'ability', share: 1 / 8, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'psn', 'tox'), has(b, mon, 'poisonheal')) },
   // Badly poisoned: 1/16 more each turn it stays in. The log does not count those turns, so any step up to 15/16 fits.
   { id: 'toxic', cause: 'status', detail: { status: 'tox' }, share: -1 / 16, steps: 15, confirmed: false, on: (b, mon) => both(lasts(mon, 'status', 'tox'), not(has(b, mon, 'magicguard', 'poisonheal'))) },
-  { id: 'leech-seed', cause: 'leech-seed', share: -1 / 8, confirmed: false, on: (b) => (b.seeded ? 'maybe' : false) },
+  { id: 'leech-seed', cause: 'leech-seed', share: -1 / 8, confirmed: false, on: (b, mon) => (b.seeded && !typed(mon, 'Grass') ? 'maybe' : false) },
   { id: 'leech-seed-heals', cause: 'leech-seed', share: 1 / 8, loose: true, confirmed: false, on: (b) => (b.seeded ? 'maybe' : false) },
-  { id: 'salt-cure', cause: 'salt-cure', share: -1 / 8, confirmed: false, on: (b, mon) => (b.used.has('saltcure') ? both('maybe', !typed(mon, 'Water', 'Steel')) : false) },
-  { id: 'salt-cure-water-steel', cause: 'salt-cure', share: -1 / 4, confirmed: false, on: (b, mon) => (b.used.has('saltcure') ? both('maybe', typed(mon, 'Water', 'Steel')) : false) },
+  // Half of the main games' amount: Showdown's Champions rules have 1/16, and 1/8 for a Water or Steel type.
+  { id: 'salt-cure', cause: 'salt-cure', share: -1 / 16, confirmed: false, on: (b, mon) => (b.used.has('saltcure') ? both('maybe', !typed(mon, 'Water', 'Steel')) : false) },
+  { id: 'salt-cure-water-steel', cause: 'salt-cure', share: -1 / 8, confirmed: false, on: (b, mon) => (b.used.has('saltcure') ? both('maybe', typed(mon, 'Water', 'Steel')) : false) },
   { id: 'curse', cause: 'curse', share: -1 / 4, confirmed: false, on: (b) => (b.used.has('curse') ? 'maybe' : false) },
   { id: 'bound', cause: 'bound', share: -1 / 8, confirmed: false, on: (b) => (b.used.has('bind') ? 'maybe' : false) },
   { id: 'aqua-ring', cause: 'heal', share: 1 / 16, confirmed: false, on: (b) => (b.used.has('aquaring') ? 'maybe' : false) },
