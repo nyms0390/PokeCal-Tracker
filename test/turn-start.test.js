@@ -180,3 +180,19 @@ test('a lead whose name was read stands though the first plates read show anothe
   assert.deepEqual(got('小華派出了烈咬陸鯊和仆刀將軍！'), ['Garchomp', 'Kingambit']);
   assert.deepEqual(got('小華派出了烈咬陸沙和仆刀將軍！'), ['Garchomp', 'Kingambit'], 'one character off');
 });
+
+test("a result is read whatever the other player's name is made of", () => {
+  // The box shows the name on its second row, and a name can be short or hold no letters at all.
+  const end = (...rows) => {
+    const said = { t: 160, choose: false, regions: { msg: rows.map((text, i) => ({ ...line(text), y: 0.3 + i * 0.4 })) } };
+    const log = parse([msg(0.5, ''), ...LEADS, choose(150, PLATES), choose(150.25, PLATES), msg(158, '有一方選擇了投降。'), said, { ...said, t: 160.25 }]);
+    return log.filter((e) => e.type === 'end').map((e) => [e.winner, e.forfeit]);
+  };
+  for (const name of ['5678', 'A1', '7', '明', 'ハル', '56!', '56 ', 'Ken']) {
+    assert.deepEqual(end('成功戰勝了', `${name}！`), [['you', true]], name);
+    assert.deepEqual(end('輸給了', `${name}！`), [['opp', true]], name);
+  }
+  // Without its closing mark the name may still be on its way, and a number under another line is no name.
+  assert.deepEqual(end('成功戰勝了', '56'), [[null, true]]);
+  assert.deepEqual(end('愛管侍使出了', '5678！'), [[null, true]]);
+});
