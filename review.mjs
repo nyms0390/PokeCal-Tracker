@@ -731,6 +731,7 @@ function hitReadings(r) {
 
 // forms: a form somebody chose for a Pokémon whose name does not tell it, { 'opp:Indeedee': 'Indeedee-F' } (side, then
 // the species' plain name). It is the only form tried, whatever the log names.
+// setsOf(side, species), in what it returns: the listed sets a Pokémon starts from (candidates), also one without a verdict.
 export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {}) {
   const teams = teamsOf(ctx, log, teamPaste);
   const { events, matches, match, joint, own, ownFor } = teams;
@@ -792,7 +793,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   // A nickname the paste explains but the reader did not know: the reader could not place that Pokémon on the
   // field, so its lineups and HP are missing from the log and little of it can be checked.
   const readBlind = [...teams.nicknames].filter(([nick]) => log.some((e) => e.species === nick || e.in === nick || e.out === nick)).map(([nickname, species]) => ({ nickname, species }));
-  return { match, joint, games: matches.length > 1 ? matches.map((m, i) => m.game ?? i + 1) : null, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind };
+  return { match, joint, games: matches.length > 1 ? matches.map((m, i) => m.game ?? i + 1) : null, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind, setsOf: unitFor };
 }
 // A live session's log holds one match … end run per match: review each on its own.
 export function splitMatches(events) {

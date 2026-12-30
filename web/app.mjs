@@ -29,7 +29,7 @@ export async function startApp({ base, startParser, load }) {
   const parser = createParser(startParser);
   Object.assign(T.scripts, { 'live.mjs': live });
   Object.assign(T.programs, { 'parse.mjs': parser.run });
-  Object.assign(T.workers, { 'track.mjs': 'reader.worker.js', 'locate-worker.mjs': 'locate.worker.js' });
+  Object.assign(T.workers, { 'track.mjs': 'reader.worker.js', 'locate-worker.mjs': 'locate.worker.js', 'review-worker.mjs': 'review.worker.js' });
   await Promise.all([openStore(), loadFiles(load)]);
   const server = createApp({
     sessionsDir: '/sessions',

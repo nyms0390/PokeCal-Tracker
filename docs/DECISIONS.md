@@ -627,3 +627,15 @@ The owner: "There are many things implies the speed order: the reveal order of m
 - **Where the order comes from**: Pokémon Showdown's Champions rules (Mega Evolution before moves by the Speed at the turn's start; each end-of-turn effect by Speed, Speeds taken once before the first). No recording was made to confirm it. The saved readings agree for Mega Evolution and Grassy Terrain; they hold one pair for Leftovers and none for sandstorm, burn or poison, which are tested on made-up logs only.
 - **Wording on the page** ("Mega Evolved before your X", "Healed by Grassy Terrain / Healed by Leftovers / Hurt by the sandstorm / Hurt by its burn / Hurt by poison before your X", and their Chinese) was built before he saw it. Shown pictures of the Sets card in both languages afterwards, the owner: "Agreed."
 - **Not built**: two different effects of one step against each other (Leftovers and Grassy Terrain), Leech Seed, Poison Heal, abilities shown on entry, the order of switches.
+
+## Their sets during a live battle (2026-12-29)
+
+The owner asked whether the review runs in real time, had it looked into ("Go ahead."), chose "Yes, sketch first" and accepted the sketch.
+
+- **Fast enough.** Saved readings were cut at each turn, parsed and reviewed as a live capture would, on a cloud machine: a game of the owner's takes about 0.1 s (1.1 s at most), a broadcast's best-of-three read together up to 3 s. The cost goes with the game, not with the length of the capture.
+- **Early answers mostly stand.** In 7 of 776 cards at the end of a turn, an item was ruled out that the finished game's review kept or showed. No range of stat points was taken back. That compares with the finished review, not with the real sets.
+- **Once a turn.** A running game is read up to the start of its newest turn: the cards change when a turn has ended, say which one, and mark what it changed. "New" is worked out against the review of the turn before, so it does not depend on whether the tab was open.
+- **A process of its own.** The review ran in the app's own thread, which also takes the shared window's pictures. It now runs beside it, for saved battles too, and in a worker on the website.
+- **After the wait between games** the tab goes back to Their sets when it was open before; the wait itself still opens Your team.
+- **Cards open from turn 1.** The owner tried it live: "I only check for one turn, and the card can't be expanded." A card nothing was read of had only "Spread unknown". They chose to have it open to the ladder's most used items and spreads and said "Accepted." to the sketch: grey and marked "usage", because everywhere else on this tab a % is a chance worked out. `reviewLog` returns `setsOf` for it, so the card starts from the very sets the review then narrows. The shares are the ladder's own figures: scaled up to 100% of the listed spreads, as a chance is, Rillaboom's top spread would say 28% where 6% of the ladder plays it.
+- **Not tried**: a real capture on the owner's Mac, Safari. Live help is never for official tournaments (`design.md`).

@@ -1,6 +1,6 @@
 // Replay page: plays one game of a turn log step by step. The model (ui/replay-model.mjs) rebuilds the field.
 import { isBroadcast } from './broadcast.mjs';
-import { buildReplay, gameSummary, splitGames } from './replay-model.mjs';
+import { buildReplay, gameSummary, liveVersion, splitGames } from './replay-model.mjs';
 import { teamView, waitsForGame, waitView } from './team-view.mjs';
 import { conditionName, eventLine, hpChange, hpText, hpLabel, shownAsText, stepRows, stepText, turnGroups, turnIsOpen, turnToggled, turnsAfterMove, turnsLeft } from './replay-text.mjs';
 import { editor } from './edit.js';
@@ -497,13 +497,18 @@ const copy = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text
 // show it again for (waitView in ui/team-view.mjs). Only for a screen whose team menu is read.
 let waiting = null; // the view while the capture waits, else null
 let waited = null; // whether it waited at the last look: the tab changes by itself only when that changes
+let watched = 'steps'; // the tab that was open when the wait started
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const hhmm = (at) => { const d = new Date(at * 1000), two = (n) => String(n).padStart(2, '0'); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
 function lookForTeam() {
   const reads = live() && !log.stopping && ownSheetProfiles.has(log.source.profile ?? log.readAs);
   waiting = reads && waitsForGame(games ?? [], log.team) ? waitView(log.team, games ?? [], (species) => nameOf('pokemon', species)) : null;
   // Your team opens by itself when the wait starts, and the steps when the leads are out.
-  if (live() && !!waiting !== waited) { waited = !!waiting; panel = waiting ? 'team' : 'steps'; }
+  // Whoever was looking at Their sets when the wait started comes back to them.
+  if (live() && !!waiting !== waited) {
+    waited = !!waiting;
+    if (waiting) { watched = panel; panel = 'team'; } else if (panel === 'team') panel = watched === 'sets' ? 'sets' : 'steps';
+  }
   if (!live()) waited = null;
   // The game before keeps its result in sight while the next is awaited.
   if (live() && games?.length === 1) $('[data-games]').hidden = !waiting;
@@ -647,21 +652,21 @@ function nameSides() {
   $('[data-legend]').replaceChildren(...['you', 'opp'].map((side) => el('span', {}, el('span', { className: `dot ${side}` }), names[side])));
 }
 
-// The panel beside the field: the steps, or what the game says of their sets. A log still being written has only steps.
+// The panel beside the field: the steps, what the game says of their sets, or your team.
 let panel = 'steps';
 const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
 function showPanel() {
-  // A capture still running has no review yet, and a correction is made in the step list.
+  // A correction is made in the step list. A capture that has read no battle yet has nothing to say of their sets.
   const team = hasTeam || !!waiting;
-  const on = editing || (panel === 'sets' && live()) || (panel === 'team' && !team) ? 'steps' : panel;
-  $('[data-panel="sets"]').hidden = live();
+  const on = editing || (panel === 'sets' && !replay) || (panel === 'team' && !team) ? 'steps' : panel;
+  $('[data-panel="sets"]').hidden = !replay;
   $('[data-panel="team"]').hidden = !team;
-  $('[data-panel-tabs]').hidden = live() && !team; // nothing to choose between
+  $('[data-panel-tabs]').hidden = !replay && !team; // nothing to choose between
   $('[data-steps-panel]').hidden = on !== 'steps';
   $('[data-sets-panel]').hidden = on !== 'sets';
   $('[data-team-panel]').hidden = on !== 'team';
   for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String(b.dataset.panel === on));
-  if (on === 'sets') sets.show({ id: log.id, rev: log.rev, game: gameIndex + 1, step: at });
+  if (on === 'sets') sets.show({ id: log.id, rev: live() ? liveVersion(games) : log.rev, game: gameIndex + 1, step: at, live: live() });
 }
 // A capture that has read no battle yet has tabs (your team can be known first) but nothing to draw again.
 for (const b of document.querySelectorAll('[data-panel]')) b.addEventListener('click', () => { panel = b.dataset.panel; editing = false; if (replay) render(); else showPanel(); });
@@ -718,7 +723,7 @@ function renderLive() {
     return;
   }
 
-  // Also before the first battle, when nothing else draws the tabs: no correction and no review while it runs.
+  // Also before the first battle, when nothing else draws the tabs: no correction while it runs.
   editing = false;
   q('edit').hidden = true;
   lookForTeam();
