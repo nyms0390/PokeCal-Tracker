@@ -6,7 +6,8 @@
 //   missing   your Pokémon on the field whose stat points nothing gave: they have no Speed here, no damage and no hits on them
 //   speed     [{ side, slot, species, low, high }] who is faster, first to last (in Trick Room the slowest first), by
 //             the likeliest Speed; moves with priority still go before
-//   items     { left, right }: of each opponent, as its card lists them; [] once its item is gone
+//   items     { left, right }: of each opponent, as its card lists them; [] once its item is gone or may be
+//             another one
 //   yours     { left, right }: { species, targets: [{ slot, species }], paste, moves: [{ name, status } | { name, off } | { name, hits }] }
 //             moves in the team's order, which is the move menu's own when the game's team screen was read; paste: the
 //             team was pasted, so the order may be another. off: 'first-turn', it fails after its first turn on the field.
@@ -14,13 +15,14 @@
 //   theirs    { targets: [{ slot, species }], hitters: [{ slot, species, hits: [hit with move, seen | null] }] } the
 //             strongest hit on each of yours, of the moves it showed and those most of the ladder gives it
 // A hit is { low, high, ko, left, unsure }: percent of the target's full HP over every set that still fits, the chance
-// (by those sets' chances) that it knocks out, the HP the target has, and whether something about either is not known.
+// (by those sets' chances) that it knocks out, the HP the target has (null: never read, then ko
+// is 0), and whether something about either is not known.
 import { calculateDamage, survivalChance } from 'pokecal/src/engine/damage.js';
 import { survivalEndureSource } from 'pokecal/src/data/strategy-tools.js';
 import { finalSpeedInField } from 'pokecal/src/engine/speed.js';
 import { normalizeId } from 'pokecal/src/identifiers.js';
 import { battleOf } from '../review.mjs';
-import { entryOf, parseTeamPaste, pasteBlocks, usageOf } from '../review-sets.mjs';
+import { entryOf, isMega, parseTeamPaste, pasteBlocks, usageOf } from '../review-sets.mjs';
 import { historyOptions, unknownTypes } from '../review-history.mjs';
 import { baseOf } from './replay-model.mjs';
 
@@ -28,6 +30,16 @@ const SLOTS = ['left', 'right'];
 const FIRST_TURN_ONLY = new Set(['fakeout', 'firstimpression', 'matblock']);
 const MOST_HAVE = 50; // percent of the ladder: a move this common is counted before it was seen
 const MOVES = 4;
+
+// The moves most of the ladder gives a Pokémon, over the forms its sets are of, each weighed by how much it is played.
+// Of a species that is only played with its Mega Stone the ladder lists the Mega.
+function commonMoves(ctx, forms) {
+  const listed = (entry) => usageOf(ctx, entry).usage?.moves ?? [], played = (entry) => entry.champions?.usageCount || 1;
+  const of = forms.flatMap((f) => (listed(f).length ? [f] : ctx.pokemon.filter((x) => isMega(x) && x.baseSpecies === f.name && listed(x).length)));
+  const total = of.reduce((n, f) => n + played(f), 0), use = new Map();
+  for (const f of of) for (const u of listed(f)) use.set(u.name, (use.get(u.name) ?? 0) + (u.usagePercent * played(f)) / total);
+  return [...use].filter(([, percent]) => percent >= MOST_HAVE).map(([name]) => name);
+}
 
 export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {}) {
   const now = events.at(-1);
@@ -39,6 +51,7 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
     return species && entryOf(ctx, species) ? [monOf(side, slot, species)] : [];
   });
 
+  const mayHoldAnother = (id) => board.itemMoved.has(id) && !board.consumed.has(id);
   // One Pokémon on the field with each set it can have, as it stands there now.
   function monOf(side, slot, species) {
     const id = battle.ref(side, species), unit = review.setsOf(side, species);
@@ -46,10 +59,11 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
     // No listed set fits what was read: the listed ones are still the best there is to go by, but not sure.
     const from = fitting?.length || side === 'you' ? fitting : unit.candidates;
     const total = from.reduce((n, c) => n + c.share, 0) || 1, share = battle.hpShare.get(id);
+    const read = now.active?.[side]?.[slot]?.hp;
     const hp = share == null ? {} : { currentHpFraction: Math.min(1, Math.max(share, 1) / 100) };
     return {
-      side, slot, species, id, left: share ?? 100,
-      unsure: (fitting != null && !fitting.length) || (board.itemMoved.has(id) && !board.consumed.has(id)) || unknownTypes(board.past, id),
+      side, slot, species, id, forms: unit.forms, left: share ?? null,
+      unsure: (read?.pct == null && read?.cur == null) || (fitting != null && !fitting.length) || mayHoldAnother(id) || unknownTypes(board.past, id),
       sets: from.map((c) => ({ share: c.share / total, state: { ...battle.stateFor(board, side, species, c.state), ...hp } })),
     };
   }
@@ -75,7 +89,7 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
       if (!r.supported) return null;
       const p = a.share * d.share, [least, most] = [r.minDamage, r.maxDamage].map((n) => (n / r.defenderHp) * 100);
       low = Math.min(low, least); high = Math.max(high, most); mean += (p * (least + most)) / 2;
-      if (!survivalEndureSource(r)) ko += p * (1 - survivalChance(r));
+      if (to.left != null && !survivalEndureSource(r)) ko += p * (1 - survivalChance(r));
     }
     return { low, high, ko: ko > 1 - 1e-9 ? 1 : ko, left: to.left, unsure: from.unsure || to.unsure, mean };
   }
@@ -108,8 +122,7 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
 
   const hitters = !mine.length ? [] : opp.map((m) => {
     const seen = new Set(events.flatMap((e) => (e.type === 'move' && e.side === 'opp' && battle.ref('opp', e.species) === m.id ? [moveOf(e.move)?.name] : [])).filter(Boolean));
-    const used = usageOf(ctx, entryOf(ctx, m.species)).usage?.moves ?? [];
-    const common = seen.size >= MOVES ? [] : used.filter((u) => u.usagePercent >= MOST_HAVE).map((u) => u.name);
+    const common = seen.size >= MOVES ? [] : commonMoves(ctx, m.forms);
     const moves = [...new Set([...seen, ...common])].map(moveOf).filter((move) => move && move.category !== 'Status' && !fails(m, move));
     return { slot: m.slot, species: m.species, hits: mine.map((to) => {
       const best = moves.map((move) => ({ move: move.name, seen: seen.has(move.name), h: hit(m, to, move) })).filter((x) => x.h).sort((a, b) => b.h.ko - a.h.ko || b.h.mean - a.h.mean)[0];
@@ -121,7 +134,7 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
     turn: now.n,
     missing: you.filter((m) => !m.sets.length).map((m) => m.species),
     speed: speeds.map(({ likely, ...s }) => s),
-    items: Object.fromEntries(opp.map((m) => [m.slot, board.consumed.has(m.id) ? [] : cards.find((c) => c.species === baseOf(m.species))?.items ?? []])),
+    items: Object.fromEntries(opp.map((m) => [m.slot, board.consumed.has(m.id) || mayHoldAnother(m.id) ? [] : cards.find((c) => c.species === baseOf(m.species))?.items ?? []])),
     yours,
     theirs: { targets: mine.map(({ slot, species }) => ({ slot, species })), hitters },
   };

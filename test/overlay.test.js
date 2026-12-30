@@ -38,6 +38,7 @@ test('a hit is told as its range, the chance of a knock-out and what stays of th
   assert.deepEqual(hitView({ low: 38, high: 45, ko: 0.29, left: 44 }), { text: '38–45', ko: '29', bar: { stays: 0, may: 6, had: 44, tone: 'warn' } });
   assert.deepEqual(hitView({ low: 118, high: 251, ko: 1, left: 100 }), { text: '118–251', ko: 'sure', bar: { stays: 0, may: 0, had: 100, tone: 'dead' } });
   assert.deepEqual(hitView({ low: 0, high: 0, ko: 0, left: 60 }), { text: '0', ko: '', bar: null });
+  assert.equal(hitView({ low: 40, high: 50, ko: 0, left: null, unsure: true }).bar, null, 'HP nobody read');
   assert.deepEqual([0.999, 0.002].map((ko) => hitView({ low: 40, high: 50, ko, left: 45 }).ko), ['99', '<1'], 'neither sure nor nothing');
   assert.equal(hitView({ low: 10, high: 10.2, ko: 0, left: 45, unsure: true }).text, '~10');
 });

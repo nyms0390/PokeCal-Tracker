@@ -97,8 +97,24 @@ test('their hits are the strongest of the moves seen and of those most of the la
   const [ghold] = help.theirs.hitters;
   assert.deepEqual([ghold.species, ghold.hits[1].move, ghold.hits[1].seen], ['Gholdengo', 'Shadow Ball', false]);
   assert.ok(ghold.hits[1].ko > 0.5);
-  const seen = await made([turn(1, LEADS), { type: 'move', side: 'opp', slot: 'left', species: 'Gholdengo', move: 'Shadow Ball', targets: [{ side: 'you', slot: 'right', species: 'Annihilape' }], t: 65 }, turn(2, LEADS)]);
+  const seen = await made([turn(1, LEADS), { type: 'move', side: 'opp', slot: 'left', species: 'Gholdengo', move: 'Shadow Ball', targets: ['you.right'], t: 65 }, turn(2, LEADS)]);
   assert.equal(seen.theirs.hitters[0].hits[1].seen, true);
+});
+
+test('their unseen moves are those of the form the sets are of, also where the ladder lists them under another name', async () => {
+  const against = async (species, forms = {}) => (await made([turn(1, { ...LEADS, opp: { left: mon(species, { pct: 100 }) } })], { forms })).theirs.hitters[0].hits.map((h) => h?.move ?? null);
+  for (const species of ['Floette', 'Salamence', 'Rotom']) assert.ok((await against(species)).every(Boolean), species);
+  assert.ok((await against('Ninetales', { '0|opp|Ninetales': 'Ninetales-Alola' })).includes('Blizzard'));
+});
+
+test('HP that was not read is not taken for full HP', async () => {
+  const opp = (hp) => ({ ...LEADS, opp: { left: mon('Gholdengo', hp), right: LEADS.opp.right } });
+  const never = row(await made([turn(1, opp(null))]), 'left', 'High Horsepower').hits;
+  assert.deepEqual([never[0].left, never[0].ko, never[0].unsure], [null, 0, true]);
+  assert.equal(never[1].unsure, false);
+  // The last HP read stands for it, but not for sure.
+  const later = row(await made([turn(1, opp({ pct: 60 })), turn(2, opp(null))]), 'left', 'High Horsepower').hits[0];
+  assert.deepEqual([later.left, later.unsure], [60, true]);
 });
 
 test('without your stat points there is no damage and no Speed of yours, and it says whose are missing', async () => {
@@ -116,6 +132,8 @@ test('likely items are the ones of Their sets, none once the item is gone', asyn
   assert.deepEqual(view.help.items.right[0], card.items[0]);
   const gone = await made([turn(1, LEADS), { type: 'reveal', side: 'opp', species: 'Incineroar', item: 'Sitrus Berry', t: 65 }, turn(2, LEADS)]);
   assert.deepEqual(gone.items.right, []);
+  const tricked = await made([turn(1, LEADS), { type: 'move', side: 'opp', slot: 'left', species: 'Gholdengo', move: 'Trick', targets: ['you.left'], t: 65 }, turn(2, LEADS)]);
+  assert.deepEqual(tricked.items.left, [], 'it may hold another one now');
 });
 
 test('a broadcast gets no live help', async () => {

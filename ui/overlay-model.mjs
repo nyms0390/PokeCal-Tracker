@@ -55,14 +55,15 @@ export function menuOf(image, screen) {
 const percent = (n) => (n > 0 && n < 0.5 ? '<1' : String(Math.round(n)));
 // { text, ko, bar } of a hit. text: its range, without the sign. ko: '' for none, 'sure', or the chance in percent
 // ('<1', '99' and not 100 while a set or a roll leaves the target standing). bar: { stays, may, had, tone }, percent of
-// full HP: what stays for sure, up to where it may stay, and what the target has now. unsure: something about either
+// full HP: what stays for sure, up to where it may stay, and what the target has now; null where nothing is lost or its
+// HP was never read. unsure: something about either
 // Pokémon is not known, so the range is marked.
 export function hitView({ low, high, ko, left, unsure }) {
   const [a, b] = [percent(low), percent(high)];
   return {
     text: `${unsure ? '~' : ''}${a === b ? a : `${a}–${b}`}`,
     ko: ko >= 1 ? 'sure' : ko > 0 ? percent(Math.min(99, ko * 100)) : '',
-    bar: high > 0 ? { stays: Math.max(0, left - high), may: Math.max(0, left - low), had: left, tone: ko >= 1 ? 'dead' : ko > 0 ? 'warn' : '' } : null,
+    bar: high > 0 && left != null ? { stays: Math.max(0, left - high), may: Math.max(0, left - low), had: left, tone: ko >= 1 ? 'dead' : ko > 0 ? 'warn' : '' } : null,
   };
 }
 export const speedText = ({ low, high }) => (low === high ? String(low) : `${low}–${high}`);
