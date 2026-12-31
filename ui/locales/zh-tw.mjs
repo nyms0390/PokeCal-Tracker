@@ -155,7 +155,7 @@ export const MESSAGES = {
   Team: '隊伍', 'Any team': '所有隊伍', Time: '時間', 'Any time': '所有時間', Today: '今天', 'Last 7 days': '最近 7 天', 'Last 30 days': '最近 30 天', Starred: '已加星號', Star: '加上星號', 'Remove the star': '移除星號',
   'Star {title}': '為 {title} 加上星號', 'Remove the star from {title}': '移除 {title} 的星號', 'Name not read': '未讀到名稱', '{name}, not picked': '{name}，未出場', '{won} won, {lost} lost': '{won} 勝 {lost} 敗',
   '{kept} of {all} games': '{all} 場中的 {kept} 場', 'No game fits.': '沒有符合的對戰。', 'Delete "{title}" and all {n} of its games?': '要刪除「{title}」和其中全部 {n} 場對戰嗎？',
-  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
+  vs: '對', Open: '開啟', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
 // What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what

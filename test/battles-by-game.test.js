@@ -64,6 +64,9 @@ test('a name read a letter or two off the name read most often is shown as that 
   const rows = gameRows([log('a', '2026-12-27T13:00:00.000Z', [game(0, 'you', 'x', { players: { you: 'nyms', opp: 'x' } }), game(600, 'you', 'x', { players: { you: 'nms', opp: 'x' } }), game(1200, 'you', 'x', { players: { you: 'nyms', opp: 'x' } }), game(1800, 'you', 'x', { players: { you: 'Dms', opp: 'x' } }), game(2400, 'you', 'x', { players: { you: null, opp: 'x' } })]),
     log('cast', '2026-12-20T13:00:00.000Z', [game(0, 'you', 'Liam', { players: { you: 'Late', opp: 'Liam' } })])]);
   assert.deepEqual(rows.map((r) => shownName(r, rows)), ['nyms', 'nyms', 'nyms', 'nyms', 'nyms', 'Late']);
+  // A name not read is not filled in from another import: a broadcast is not shown as the owner's game.
+  const mixed = gameRows([log('mine', '2026-12-27T13:00:00.000Z', [game(0, 'you', 'x', { players: { you: 'nyms', opp: 'x' } })]), log('cast2', '2026-12-20T13:00:00.000Z', [game(0, 'you', 'y', { players: { you: null, opp: 'y' } })])]);
+  assert.deepEqual(mixed.map((r) => shownName(r, mixed)), ['nyms', null]);
   // Nothing read anywhere: no name.
   assert.equal(shownName({ you: { player: null } }, [{ you: { player: null } }]), null);
 });

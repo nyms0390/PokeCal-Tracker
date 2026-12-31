@@ -57,14 +57,19 @@ function distance(a, b) {
   return row[b.length];
 }
 // Your name on a row. The game's reading of one name varies (nyms, nms, Dms), so a name a letter or two off the one
-// read most often in all rows, or not read at all, is shown as that one; any other name (a broadcast's player) stays.
+// read most often in all rows is shown as that one; any other name (a broadcast's player) stays. A name not read is
+// the one read most often in the same import, and stays unread when that import read none: another import's player
+// is not put on it.
 export function shownName(row, rows) {
-  const count = new Map();
-  for (const r of rows) { const n = r.you?.player; if (n) count.set(n, (count.get(n) ?? 0) + 1); }
-  const usual = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const most = (list) => {
+    const count = new Map();
+    for (const r of list) { const n = r.you?.player; if (n) count.set(n, (count.get(n) ?? 0) + 1); }
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  };
   const read = row.you?.player;
-  if (!usual || !read) return usual;
-  return distance(read.toLowerCase(), usual.toLowerCase()) <= 2 ? usual : read;
+  if (!read) return most(rows.filter((r) => r.id === row.id));
+  const usual = most(rows);
+  return usual && distance(read.toLowerCase(), usual.toLowerCase()) <= 2 ? usual : read;
 }
 
 // The teams of the rows, most played first: { key, name, six, games }. A team goes by its first two Pokémon.

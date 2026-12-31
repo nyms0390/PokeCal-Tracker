@@ -32,7 +32,6 @@ export function battleName(s) {
 }
 
 const POLL_MS = 2000; // while a capture runs, its games grow
-const DAY_MS = 24 * 60 * 60 * 1000;
 // The choices of the time filter: how many days back, today included.
 const SINCE = [['', 'Any time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days']];
 const RESULTS = [['', 'Any result'], ['won', 'Won'], ['lost', 'Lost'], ['none', 'No result']];
@@ -41,7 +40,7 @@ const RESULT_PILL = { won: ['Won', 'good'], lost: ['Lost', 'bad'], draw: ['Draw'
 // Draws the list in `host` and keeps it: `empty` is shown in its place while there is nothing and `some` only while
 // there is something; onRemoved gets the id of a battle that was deleted. refresh() asks the server again, redraw() draws what is known in the page's language now.
 export function battleList(host, { empty, some, onRemoved = () => {} }) {
-  let logs = [], timer, sprites = {};
+  let logs = [], timer, sprites = {}, drawn = false;
   const filters = { text: '', result: '', team: '', days: '', starred: false };
 
   // Save, Delete and the star are drawn, with their word as the tooltip and the battle's name in the label a screen reader says.
@@ -147,8 +146,9 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     saver.setAttribute('aria-label', t('Save {title} as a file', { title: called }));
     saver.addEventListener('click', () => save(r.log));
     const line = el('div', { className: `battle-row game opens ${r.result}` },
-      el('div', { className: 'result' }, el('span', { className: `pill ${look}`.trim(), textContent: t(word) }), el('span', { className: 'time', textContent: [time, tn(r.turns, '{n} turn', '{n} turns')].filter(Boolean).join(' · ') })),
-      el('div', { className: 'side' }, el('div', { className: 'name' }, open), six(r.opp.six)),
+      el('div', { className: 'result' }, el('span', { className: `pill ${look}`.trim(), textContent: t(word) }), el('span', { className: 'time', textContent: [time, tn(r.turns, '{n} turn', '{n} turns')].filter(Boolean).join(' · ') }),
+        r.log.message ? el('span', { className: 'status-line', textContent: t('Ended early: {why}', { why: told(r.log.message) }) }) : null),
+      el('div', { className: 'side' }, el('div', { className: 'name' }, open, r.log.name ? el('span', { className: 'pill', textContent: r.log.name }) : null), six(r.opp.six)),
       el('span', { className: 'vs', textContent: t('vs') }),
       el('div', { className: 'side' }, el('div', { className: 'name' }, el('span', { className: shownName(r, rows) ? '' : 'unread', textContent: yours }), teamName), six(r.you.six)),
       // A capture that is running is stopped on its own page, not deleted from under it.
@@ -180,12 +180,13 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
   }
 
   function redraw() {
+    drawn = true;
     const all = gameRows(logs);
     empty.hidden = all.length > 0;
     some.hidden = !all.length;
     tools.hidden = !all.some((r) => !r.plain);
     wordTools(all);
-    const since = filters.days ? new Date(new Date().setHours(0, 0, 0, 0) - (Number(filters.days) - 1) * DAY_MS).toISOString() : '';
+    const since = filters.days ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (Number(filters.days) - 1)); return d.toISOString(); })() : '';
     const shown = filterRows(all, { ...filters, since }, (n) => nameOf('pokemon', n));
     const games = all.filter((r) => !r.plain).length, kept = shown.filter((r) => !r.plain).length;
     count.textContent = kept < games ? t('{kept} of {all} games', { kept, all: games }) : tn(games, '{n} game', '{n} games');
@@ -204,8 +205,10 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
   // Asked again every few seconds while a capture runs, also after a request that failed.
   async function refresh() {
     clearTimeout(timer);
-    try { [logs, sprites] = await Promise.all([api('/api/logs'), Object.keys(sprites).length ? sprites : api('/api/sprites').catch(() => ({}))]); } catch (e) { say(e); }
-    redraw();
+    const before = JSON.stringify(logs), had = Object.keys(sprites).length;
+    try { [logs, sprites] = await Promise.all([api('/api/logs'), had ? sprites : api('/api/sprites').catch(() => ({}))]); } catch (e) { say(e); }
+    // A poll that brought nothing new leaves the rows alone: their pictures and the focus stay.
+    if (!drawn || JSON.stringify(logs) !== before || Object.keys(sprites).length !== had) redraw();
     if (logs.some((s) => s.state === 'live')) timer = setTimeout(refresh, POLL_MS);
   }
 
