@@ -639,3 +639,15 @@ The owner asked whether the review runs in real time, had it looked into ("Go ah
 - **After the wait between games** the tab goes back to Their sets when it was open before; the wait itself still opens Your team.
 - **Cards open from turn 1.** The owner tried it live: "I only check for one turn, and the card can't be expanded." A card nothing was read of had only "Spread unknown". They chose to have it open to the ladder's most used items and spreads and said "Accepted." to the sketch: grey and marked "usage", because everywhere else on this tab a % is a chance worked out. `reviewLog` returns `setsOf` for it, so the card starts from the very sets the review then narrows. The shares are the ladder's own figures: scaled up to 100% of the listed spreads, as a chance is, Rillaboom's top spread would say 28% where 6% of the ladder plays it.
 - **Not tried**: a real capture on the owner's Mac, Safari. Live help is never for official tournaments (`design.md`).
+
+## Battles by game, and PokéCal's top row (2026-12-31)
+
+The owner asked for a plan to manage saved battles and settled it in sketches. This is the first part built; the Totals pages follow.
+
+- **A row per game.** "One row per game. It should be split automatically." The list was a row per import, so an evening's live capture was one row. Games are worked out from the turn log as it is; nothing in its format changed.
+- **Both sides in the row.** "Too much blank. Show both teams, picks, leads? The first two pokemons could be leads." Each side shows its six: leads, a gap, the others it picked, the rest greyed. Each side is headed by its player's name ("This should be player name since it's versus."), the team's name is a grey tag.
+- **Star only.** Tags and notes "can be dropped for now". A star is kept in `session.json` under the game's start time, so it survives corrections that leave the game's start alone.
+- **His name is misread within a capture** (three spellings in one evening). The row shows the name read most often when a reading is within two letters of it. Records must go by side, not by name.
+- **Top row in PokéCal's look**, with each page a destination of its own ("I thought it should be separate tab, not capsule."): plain links, the current one in a teal ring, a globe on the language switch. The tab is now "Battles". Totals joins when it is built.
+- **Not in the sketch, decided while building**: the filters are the system's own lists; Save and Delete act on the whole import (a game cannot be removed from a capture); "My games" and "Save all" of the sketch are not built; Rename is gone from the rows (the name an import was given is still shown where it has one, and asked about on Delete).
+- **Not tried**: Safari, the website, the desktop app, a capture that is running.

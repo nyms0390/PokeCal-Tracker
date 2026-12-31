@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../ui/server.mjs';
 import { parseLines, summarize } from '../ui/sessions.mjs';
-import { battlesOf, fileKind, sidesOf, sourceOf } from '../ui/import-model.mjs';
+import { fileKind, sidesOf, sourceOf } from '../ui/import-model.mjs';
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}/turn-log.jsonl`, import.meta.url), 'utf8');
 
@@ -100,12 +100,6 @@ test('the server serves every file a page\'s script loads, and the files those l
     assert.equal(res.status, 200, file);
     for (const m of (await res.text()).matchAll(/^import [^'\n]*'\.\/([^']+)';$/gm)) wait.push(m[1]);
   }
-  for (const file of ['import-model.mjs', 'battles.js']) assert.ok(seen.has(file), file);
+  for (const file of ['import-model.mjs', 'games-model.mjs', 'battles.js']) assert.ok(seen.has(file), file);
 });
 
-test('the Battles list holds what can be opened or has failed, a running capture first', () => {
-  const log = (id, state, created) => ({ id, state, created });
-  const logs = [log('old', 'done', '2026-12-22T10:00:00Z'), log('reading', 'running', '2026-12-25T10:00:00Z'), log('new', 'done', '2026-12-24T10:00:00Z'), log('broken', 'failed', '2026-12-23T10:00:00Z'), log('capture', 'live', '2026-12-21T10:00:00Z'), log('fetching', 'downloading', '2026-12-25T11:00:00Z')];
-  assert.deepEqual(battlesOf(logs).map((s) => s.id), ['capture', 'new', 'broken', 'old']);
-  assert.deepEqual(battlesOf([]), []);
-});

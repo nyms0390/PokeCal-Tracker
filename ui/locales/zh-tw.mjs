@@ -150,6 +150,11 @@ export const MESSAGES = {
   'Video files, YouTube links and OBS need the desktop app.': '影片檔、YouTube 連結和 OBS 需要使用桌面版應用程式。',
   'Battles are kept in this browser, on this device. Nothing is uploaded.': '對戰只存在這個瀏覽器、這台裝置上，不會上傳到任何地方。',
   'Beta. Works best in Chrome on a computer. Safari and Firefox are untested.': '測試版。建議在電腦上使用 Chrome 瀏覽器，Safari 和 Firefox 尚未測試。',
+  // the Battles list by game
+  'Opponent or Pokémon': '對手或寶可夢', 'Search the battles': '搜尋對戰', Result: '結果', 'Any result': '所有結果', Won: '勝', Lost: '敗', Draw: '平手', 'No result': '無結果',
+  Team: '隊伍', 'Any team': '所有隊伍', Time: '時間', 'Any time': '所有時間', Today: '今天', 'Last 7 days': '最近 7 天', 'Last 30 days': '最近 30 天', Starred: '已加星號', Star: '加上星號', 'Remove the star': '移除星號',
+  'Star {title}': '為 {title} 加上星號', 'Remove the star from {title}': '移除 {title} 的星號', 'Name not read': '未讀到名稱', '{name}, not picked': '{name}，未出場', '{won} won, {lost} lost': '{won} 勝 {lost} 敗',
+  '{kept} of {all} games': '{all} 場中的 {kept} 場', 'No game fits.': '沒有符合的對戰。', 'Delete "{title}" and all {n} of its games?': '要刪除「{title}」和其中全部 {n} 場對戰嗎？',
   vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
@@ -173,6 +178,7 @@ export const TOLD = {
   'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
   'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
   'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
+  'A star goes on a game of this battle, on or off.': '星號只能加在這場對戰的某一局上，設為開或關。',
   'A name is text of at most {n:number} characters.': '名稱必須是文字，最多 {n} 個字元。',
   'This video is larger than the limit for a dropped file ({size}). Paste its path instead: a video read by path is not copied.': '這部影片超過拖放檔案的大小上限（{size}）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
   'This part of the video is larger than the limit for a dropped video ({size}). Choose a shorter From–To.': '這段影片超過拖放影片的大小上限（{size}）。請縮短開始到結束的範圍。',

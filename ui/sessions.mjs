@@ -6,7 +6,7 @@
 // teams-seen.jsonl holds the teams a live capture showed while its reader was not reading: { at, teamScreen | sheet } a
 // line, `at` in seconds since 1970 (parse.mjs --teams).
 // team.json is the team a live capture read last, before a game uses it (parse.mjs --team-out).
-// session.json holds { id, title, source, created, name?, error? }; name is what a person called it on the Import page. Nothing here knows about running work (ui/jobs.mjs).
+// session.json holds { id, title, source, created, name?, error?, stars? }; name is what a person called it on the Import page, stars the games a person starred. Nothing here knows about running work (ui/jobs.mjs).
 import { appendFileSync, closeSync, copyFileSync, existsSync, openSync, readSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -24,14 +24,29 @@ export const parseLines = (text) => text.split('\n').flatMap((l, i) => {
   return [row];
 });
 
-// One line per game for the Import page's list: the same games the Replay page offers, with who played and what each side led with.
+// One line per game for the Battles list: the same games the Replay page offers, with who played, what each side led
+// with and sent out, your six, their six where the game showed them, and the second the first turn was read at.
 export function summarize(events) {
   return splitGames(events).filter((g) => g.events.length).map((g) => {
     const end = g.events.findLast((e) => e.type === 'end');
     const first = g.events.find((e) => e.type === 'turn')?.active ?? {};
     const leads = (side) => ['left', 'right'].map((slot) => first[side]?.[slot]?.species).filter(Boolean);
-    return { turns: g.events.filter((e) => e.type === 'turn').length, partial: !!g.match?.partial, winner: end?.winner ?? null, forfeit: !!end?.forfeit, draw: !!end?.draw, ended: !!end,
-      players: { you: g.match?.players?.you ?? null, opp: g.match?.players?.opp ?? null }, leads: { you: leads('you'), opp: leads('opp') } };
+    const turns = g.events.filter((e) => e.type === 'turn');
+    // Every Pokémon a side had on the field, in the order they came; a Mega Evolution is the one it came from.
+    const picked = (side) => {
+      const seen = [];
+      const add = (species) => { const name = species?.replace(/-Mega.*$/, ''); if (name && !seen.includes(name)) seen.push(name); };
+      for (const e of g.events) {
+        if (e.type === 'turn') for (const slot of ['left', 'right']) add(e.active?.[side]?.[slot]?.species);
+        if (e.type === 'switch' && e.side === side) add(e.in);
+      }
+      return seen;
+    };
+    // Your six by name, from the team paste the match carries.
+    const team = String(g.match?.yourTeam ?? '').split(/\n\s*\n/).map((block) => block.split('\n')[0].split(' @ ')[0].trim()).filter(Boolean);
+    return { turns: turns.length, partial: !!g.match?.partial, winner: end?.winner ?? null, forfeit: !!end?.forfeit, draw: !!end?.draw, ended: !!end,
+      players: { you: g.match?.players?.you ?? null, opp: g.match?.players?.opp ?? null }, leads: { you: leads('you'), opp: leads('opp') },
+      start: typeof turns[0]?.t === 'number' ? turns[0].t : null, team, preview: Array.isArray(g.match?.oppPreview) ? g.match.oppPreview : [], picked: { you: picked('you'), opp: picked('opp') } };
   });
 }
 
@@ -77,6 +92,13 @@ export function createSessions(sessionsDir) {
 
     // The name a person gives a battle; '' takes it away. The title stays what the import called it.
     setName(id, name) { const { name: _was, ...m } = this.meta(id); save(name ? { ...m, name } : m); },
+
+    // The games a person starred, each by its key (ui/games-model.mjs gameKey).
+    setStar(id, game, on) {
+      const { stars = [], ...m } = this.meta(id);
+      const next = on ? [...new Set([...stars, game])] : stars.filter((k) => k !== game);
+      save(next.length ? { ...m, stars: next } : m);
+    },
 
     // The screen a running capture is read as from now on.
     setProfile(id, profile) { if (existsSync(dir(id))) { const m = this.meta(id); save({ ...m, source: { ...m.source, profile } }); } },

@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { baseOf, isPlaying, splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
+import { gameKey } from './games-model.mjs';
 import { createJobs } from './jobs.mjs';
 import { createLocator } from './locator.mjs';
 import { createReviewer } from './reviewer.mjs';
@@ -30,7 +31,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/games-model.mjs': 'games-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -68,6 +69,8 @@ async function pokemonInfo(names) {
   for (const n of names) { const hit = map.get(n) ?? map.get(baseOf(n)); if (hit) out[n] = hit; }
   return out;
 }
+// Species -> sprite id for every Pokémon, for the Battles list, which shows many at once.
+const spriteIds = async () => { await pokemonInfo([]); return Object.fromEntries([...(await catalog)].map(([name, info]) => [name, info.spriteId])); };
 
 // The Traditional Chinese names of what a log and the review name, by kind and English name, as PokéCal shows them.
 let chinese;
@@ -148,6 +151,15 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const name = typeof asked === 'string' ? asked.trim().replace(/\s+/g, ' ') : null;
     if (name === null || name.length > MAX_NAME) throw new HttpError(400, `A name is text of at most ${MAX_NAME} characters.`);
     sessions.setName(id, name);
+    return status(id);
+  }
+
+  // A star on one game of an import, or off it.
+  function star(id, asked) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    const keys = sessions.hasLog(id) ? sessions.games(id).map(gameKey) : [];
+    if (typeof asked?.on !== 'boolean' || !keys.includes(asked.game)) throw new HttpError(400, 'A star goes on a game of this battle, on or off.');
+    sessions.setStar(id, asked.game, asked.on);
     return status(id);
   }
 
@@ -430,6 +442,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
     if (req.method === 'GET' && p === '/api/captures') return { json: (await captureList()).map(({ id, label }) => ({ id, label })) };
     if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
+    if (req.method === 'GET' && p === '/api/sprites') return { json: await spriteIds() };
     if (req.method === 'GET' && p === '/api/names') return { json: await chineseNames() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
@@ -460,9 +473,10 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
     if (sets && sets[2] === 'form' && req.method === 'POST') { let asked; try { asked = JSON.parse((await bytes(req, 1024)).toString('utf8')); } catch { throw new HttpError(400, 'That is not a form this Pokémon can be.'); } return { json: await saveForm(decodeId(sets[1]), asked ?? {}) }; }
     if (sets && sets[2] === 'team' && req.method === 'POST') return { json: await saveTeam(decodeId(sets[1]), (await bytes(req, MAX_TEAM)).toString('utf8')) };
-    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name)$/);
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name|star)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
+      if (act[2] === 'star') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: star(id, data) }; }
       if (act[2] === 'name') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: rename(id, data?.name) }; }
       if (act[2] === 'stop') return { json: await stopLive(id) };
       if (act[2] === 'revert') return { json: await revert(id) };

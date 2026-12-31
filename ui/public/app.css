@@ -21,17 +21,20 @@ a { color: var(--accent); } a:hover { color: var(--accent-dark); }
 .skip-link:focus { top: 8px; }
 
 .app { max-width: 1320px; margin: 0 auto; padding: 16px clamp(12px, 3vw, 28px) 24px; display: flex; flex-direction: column; gap: 16px; }
-.app-header { display: flex; align-items: center; gap: 12px 36px; flex-wrap: wrap; }
+/* PokéCal's header: the brand, the pages as plain links with the current one in a teal ring, the language at the end. */
+.app-header { display: flex; align-items: center; gap: 12px 36px; flex-wrap: wrap; padding: 0 8px; }
 .brand { color: var(--ink); font-size: 1.65rem; font-weight: 800; letter-spacing: -0.04em; text-decoration: none; white-space: nowrap; }
 .brand span { color: var(--accent); }
 .brand small { font-size: var(--text-lg); font-weight: 500; letter-spacing: 0; color: var(--muted); margin-left: 4px; }
-.page-nav { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; }
-.page-nav a { display: inline-flex; align-items: center; min-height: var(--control-height); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; background: var(--surface); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none; box-shadow: var(--shadow-micro); }
-.page-nav a:hover { background: var(--accent-soft); }
-.page-nav a.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); box-shadow: none; }
+.page-nav { display: flex; align-items: center; gap: 4px 24px; flex: 1; flex-wrap: wrap; }
+.page-nav a { display: inline-flex; align-items: center; min-height: var(--control-height); border: 1px solid transparent; border-radius: 999px; padding: 0 4px; color: var(--ink); font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.page-nav a:hover { color: var(--accent-dark); }
+.page-nav a.active { border-color: var(--accent); padding: 0 14px; background: var(--surface); color: var(--accent-dark); font-weight: 700; }
+.page-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .header-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 /* PokéCal's language switch. */
-.language-switch { display: inline-flex; align-items: center; gap: 7px; min-height: var(--control-height); border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px 4px 10px; background: var(--surface); box-shadow: var(--shadow-micro); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
+.language-switch > svg { color: var(--muted); flex: none; }
+.language-switch { display: inline-flex; align-items: center; gap: 7px; min-height: var(--control-height); border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px 4px 10px; background: var(--surface); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
 .language-switch select { width: auto; min-height: 30px; padding: 2px 4px; border: 0; background: transparent; font-size: var(--text-sm); }
 
 h1 { margin: 0; font-size: clamp(1.4rem, 2.5vw, 1.8rem); font-weight: 700; }
@@ -115,9 +118,40 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .battle-row .name a.open { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; color: inherit; text-decoration: none; }
 .battle-row.opens .name a.open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .battle-row.opens :is(button, .button) { position: relative; z-index: 1; }
-.name-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.name-form input { flex: 1 1 180px; min-width: 0; }
-.name-form button.link { align-self: auto; }
+/* The Battles list by game: the tools, a heading per day, and a row per game with both sides' six. */
+.battle-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.battle-tools[hidden] { display: none; }
+.battle-tools .search { display: flex; align-items: center; gap: 8px; flex: 0 1 300px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--muted); }
+.battle-tools .search:focus-within { border-color: var(--accent); }
+.battle-tools .search input { flex: 1; min-width: 0; min-height: 0; border: 0; padding: 0; background: none; box-shadow: none; outline: 0; }
+.battle-tools .chip { width: auto; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: var(--text-sm); font-weight: 500; box-shadow: none; }
+.battle-tools select.chip { padding-right: 30px; }
+.battle-tools .star-filter { display: inline-flex; align-items: center; gap: 6px; }
+.battle-tools .star-filter svg { width: 14px; height: 14px; color: var(--muted); }
+.battle-tools .star-filter[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-tint); color: var(--accent-dark); font-weight: 700; }
+.battle-tools .star-filter[aria-pressed="true"] svg { color: #d4960a; fill: currentColor; }
+.battle-tools .count { margin-left: auto; color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.game-rows .day { display: flex; align-items: baseline; gap: 10px; margin: 14px 4px 6px; }
+.game-rows .day:first-child { margin-top: 6px; }
+.game-rows .day span { font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
+.game-rows .none-fit { margin: 24px 4px; }
+.battle-row.game { grid-template-columns: 110px minmax(0, 1fr) 40px minmax(0, 1fr) auto; padding: 8px 10px 8px 16px; position: relative; overflow: hidden; }
+.battle-row.game::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: #c9d3cf; }
+.battle-row.game.won::before { background: #1f9a63; }
+.battle-row.game.lost::before { background: var(--danger); }
+.battle-row.game .result { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.battle-row.game .result .time { font-size: var(--text-xs); color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.battle-row.game .pill.bad { color: var(--danger-dark); background: #fbe9e7; }
+.battle-row.game .name { flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 24px; }
+.battle-row.game .name .unread { color: var(--muted); font-weight: 500; }
+.battle-row.game .name .pill { font-weight: 600; }
+.battle-row.game > .vs { color: #a9b5b1; font-size: var(--text-xs); font-weight: 700; text-align: center; }
+.battle-row.game .six { display: flex; align-items: center; flex-wrap: wrap; margin-top: 2px; }
+.battle-row.game .six .gap { width: 14px; }
+.battle-row.game .six .sprite, .battle-row.game .six .sprite img { width: 44px; height: 44px; background: none; font-size: var(--text-xs); }
+.battle-row.game .six .sprite.out { opacity: 0.32; filter: grayscale(1); }
+.battle-row button.star.on { color: #d4960a; }
+.battle-row button.star.on svg { fill: currentColor; }
 .muted { color: var(--muted); }
 
 /* Replay */
@@ -307,7 +341,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   /* Under the field: no height to follow, so a limit of its own. A correction's form is shown whole. */
   .steps { contain: none; }
   .steps:not(:has(.editor)) { max-height: 320px; }
-  .battle-row { grid-template-columns: 1fr; gap: 8px; }
+  .battle-row, .battle-row.game { grid-template-columns: 1fr; gap: 8px; }
+  .battle-row.game > .vs { text-align: left; }
   .battle-row .actions { justify-content: flex-start; }
   .side-row { flex: none; max-width: none; }
   .mon { flex: none; width: 100%; max-width: none; }
