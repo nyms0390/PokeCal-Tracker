@@ -1175,6 +1175,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // The target of the last move, even though it took no damage.
           const m = monOf(g.who);
           addTarget(m.side, m.slot);
+          // The move's line says it missed, and whom when the message names a target of it ([] when it names the user).
+          if (lastMove) {
+            const place = `${m.side}.${m.slot}`;
+            lastMove.missed ??= [];
+            if (lastMove.targets.includes(place) && !lastMove.missed.includes(place)) lastMove.missed.push(place);
+          }
           if (m.sp) protectedAt.push({ side: m.side, species: m.sp.name, t: s.t }); // no damage, as behind Protect
           break;
         }
