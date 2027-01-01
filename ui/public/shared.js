@@ -12,11 +12,14 @@ export const el = (tag, props = {}, ...children) => {
 // it can't be: a picture that loaded once is there at once the next time, so cards drawn again do not blink.
 const loaded = new Set();
 export function itemIcon(name, label) {
-  const box = el('span', { className: 'item-icon letter', textContent: label.slice(0, 1) }), src = itemPicture(name);
+  const box = el('span', { className: 'item-icon' }), src = itemPicture(name);
+  const letter = () => { box.classList.add('letter'); box.textContent = label.slice(0, 1); };
+  letter();
   if (!src) return box;
   const img = el('img', { alt: '' });
   const show = () => { loaded.add(src); box.classList.remove('letter'); box.replaceChildren(img); };
   img.addEventListener('load', show, { once: true });
+  img.addEventListener('error', letter, { once: true }); // also one that loaded before and is no longer kept
   img.src = src;
   if (loaded.has(src)) show();
   return box;
