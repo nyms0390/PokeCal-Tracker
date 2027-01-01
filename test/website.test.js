@@ -32,7 +32,8 @@ const asWeb = async (method, url, body = null) => { const r = await web.handle({
 // server (idle for 5 s) just as the next question is written to it ("fetch failed", seen on Windows where it is slower).
 const asLocal = async (method, url, body = null) => { const r = await fetch(base + url, { method, body, headers: { connection: 'close' } }); return { status: r.status, json: await r.json() }; };
 // When it was made is the one thing that differs.
-const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : v))); assert.deepEqual(strip(a), strip(b), what); };
+// When a thing was made differs between the two, also in the first line of a saved battle's file.
+const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : k === 'text' && typeof v === 'string' ? v.replace(/^(\{"type":"saved","schema":1,"created":)"[^"]*"/, '$1""') : v))); assert.deepEqual(strip(a), strip(b), what); };
 async function both(method, url, body) {
   const [a, b] = [await asWeb(method, url, body), await asLocal(method, url, body)];
   same(a, b, `${method} ${url}`);

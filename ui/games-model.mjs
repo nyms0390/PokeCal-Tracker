@@ -35,7 +35,7 @@ export function gameRows(logs) {
     if (live || log.state === 'failed' || !games.length) rows.push({ id: log.id, plain: true, live, at: log.created ?? '', log });
     if (log.state === 'failed') continue;
     games.forEach((g, i) => {
-      const began = log.source?.kind === 'live' && typeof g.start === 'number' && !Number.isNaN(Date.parse(log.created)) ? new Date(Date.parse(log.created) + g.start * 1000).toISOString() : log.created ?? '';
+      const began = (log.source?.kind === 'live' || log.source?.played === 'live') && typeof g.start === 'number' && !Number.isNaN(Date.parse(log.created)) ? new Date(Date.parse(log.created) + g.start * 1000).toISOString() : log.created ?? '';
       const key = gameKey(g, i), team = g.team ?? [];
       rows.push({ id: log.id, game: i, of: games.length, key, at: began, live, log, result: resultOf(g), turns: g.turns, partial: !!g.partial, forfeit: !!g.forfeit,
         you: { player: g.players?.you?.trim() || null, six: sixOf(g.leads?.you, g.picked?.you, team), team, teamKey: teamKeyOf(team) },

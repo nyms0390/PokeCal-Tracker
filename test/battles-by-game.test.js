@@ -153,6 +153,33 @@ test('a player\'s name is corrected on one game, or yours on every game of the i
   assert.equal((await post('/api/logs/no-such/players', { game: '0', side: 'opp', name: 'x' })).status, 404);
 });
 
+test('a saved battle carries when it was played, its stars and its name to where it is opened again', async () => {
+  const made = await (await fetch(`${base}/api/import/file?name=turn-log.jsonl`, { method: 'POST', body: fixture('live-1') })).json();
+  const listed = async (id) => (await (await fetch(`${base}/api/logs`)).json()).find((s) => s.id === id);
+  const first = await listed(made.id);
+  await post(`/api/logs/${made.id}/star`, { game: String(first.games[0].start), on: true });
+  await post(`/api/logs/${made.id}/name`, { name: 'Friday ladder' });
+  const file = await (await fetch(`${base}/api/logs/${made.id}/file`)).json();
+  // As if it had been played a week ago as a live capture, on another computer.
+  const lines = file.text.split('\n');
+  const head = JSON.parse(lines[0]);
+  assert.deepEqual([head.type, head.created, head.stars, head.name], ['saved', first.created, [String(first.games[0].start)], 'Friday ladder']);
+  lines[0] = JSON.stringify({ ...head, created: '2026-12-25T13:00:00.000Z', played: 'live' });
+  const again = await (await fetch(`${base}/api/import/file?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: lines.join('\n') })).json();
+  const back = await listed(again.id);
+  assert.deepEqual([back.created, back.name, back.stars, back.source.played], ['2026-12-25T13:00:00.000Z', 'Friday ladder', [String(first.games[0].start)], 'live']);
+  // The line is the file's own, not a step of the turn log; the game is timed from when it was played.
+  const full = await (await fetch(`${base}/api/logs/${again.id}`)).json();
+  assert.equal(full.events.some((e) => e.type === 'saved'), false);
+  assert.equal(gameRows([back])[0].at, new Date(Date.parse('2026-12-25T13:00:00.000Z') + first.games[0].start * 1000).toISOString());
+  // A time that is none is not taken.
+  lines[0] = JSON.stringify({ type: 'saved', created: 'yesterday', stars: 'all', name: 7 });
+  const odd = await (await fetch(`${base}/api/import/file?name=odd.jsonl`, { method: 'POST', body: lines.join('\n') })).json();
+  const kept = await listed(odd.id);
+  assert.ok(!Number.isNaN(Date.parse(kept.created)));
+  assert.deepEqual([kept.stars ?? [], kept.name ?? null], [[], null]);
+});
+
 test('the list is given the picture of every Pokémon by its name', async () => {
   const sprites = await (await fetch(`${base}/api/sprites`)).json();
   assert.equal(typeof sprites.Garchomp, 'string');

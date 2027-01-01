@@ -184,7 +184,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
 
   async function importFile(name, text) {
-    const rows = parseLines(text);
+    const lines = parseLines(text);
+    // A saved battle's first line is the file's own (the route that saves it writes it): not a step of the turn log.
+    const head = lines.find((r) => r.type === 'saved') ?? null, rows = lines.filter((r) => r.type !== 'saved');
     if (!rows.length) throw new HttpError(400, 'The file is empty.');
     // A saved battle holds its turn log, whose lines all have a type, and then its reading, whose lines have none.
     const log = rows.filter((r) => typeof r.type === 'string'), reading = rows.filter((r) => typeof r.type !== 'string');
@@ -204,12 +206,18 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
         await jobs.parse(m.id);
       } else {
         writeFileSync(sessions.file(m.id, 'turn-log.jsonl'), log.map((r) => JSON.stringify(r)).join('\n') + '\n');
-        if (saved) sessions.saveReading(m.id, text.split('\n').filter((l) => l.trim()).filter((_, i) => typeof rows[i].type !== 'string')); // kept, not parsed again: the log may hold corrections
+        if (saved) sessions.saveReading(m.id, text.split('\n').filter((l) => l.trim()).filter((_, i) => typeof lines[i].type !== 'string')); // kept, not parsed again: the log may hold corrections
       }
     } catch (e) {
       sessions.remove(m.id); // a refused import leaves nothing behind
       throw e;
     }
+    if (head) sessions.restore(m.id, {
+      created: typeof head.created === 'string' && !Number.isNaN(Date.parse(head.created)) ? new Date(head.created).toISOString() : null,
+      played: head.played === 'live' ? 'live' : null,
+      stars: Array.isArray(head.stars) ? head.stars.filter((k) => typeof k === 'string').slice(0, 1000) : [],
+      name: typeof head.name === 'string' ? head.name.trim().slice(0, MAX_NAME) : null,
+    });
     return status(m.id);
   }
 
@@ -483,7 +491,9 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       finished(id);
       const m = status(id);
       if (!sessions.hasLog(id)) throw new HttpError(404, 'No such turn log.');
-      return { json: { name: fileName(m.name ?? m.title), text: `${sessions.logText(id).trimEnd()}\n${sessions.readingText(id)}` } };
+      // Its first line is the file's own: when the battle was made and how, its stars and its name, for where it is opened again.
+      const head = { type: 'saved', schema: 1, created: m.created, ...(m.source?.kind === 'live' || m.source?.played === 'live' ? { played: 'live' } : {}), ...(m.stars?.length ? { stars: m.stars } : {}), ...(m.name ? { name: m.name } : {}) };
+      return { json: { name: fileName(m.name ?? m.title), text: `${JSON.stringify(head)}\n${sessions.logText(id).trimEnd()}\n${sessions.readingText(id)}` } };
     }
     const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team|form)$/);
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };

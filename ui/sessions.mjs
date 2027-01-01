@@ -94,6 +94,8 @@ export function createSessions(sessionsDir) {
     setName(id, name) { const { name: _was, ...m } = this.meta(id); save(name ? { ...m, name } : m); },
 
     // The games a person starred, each by its key (ui/games-model.mjs gameKey).
+    // What a saved battle's file says of the battle it was saved from: when it was made, how it was played, its stars and name.
+    restore(id, { created, played, stars, name }) { const m = this.meta(id); save({ ...m, ...(created ? { created } : {}), ...(played ? { source: { ...m.source, played } } : {}), ...(stars?.length ? { stars } : {}), ...(name ? { name } : {}) }); },
     setStar(id, game, on) {
       const { stars = [], ...m } = this.meta(id);
       const next = on ? [...new Set([...stars, game])] : stars.filter((k) => k !== game);
