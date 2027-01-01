@@ -10,11 +10,13 @@
 //   Anything else (weather, status, recoil, an item) is taken and dealt by nobody.
 // - A knock-out goes to the move credited with the fainted Pokémon's last HP loss of the turn; none when that loss
 //   was no move's. A side's knock-outs are the other side's faints.
-// - Luck is counted against the moves' own figures in PokéCal's catalog and nothing else (no ability, item, weather
-//   or changed accuracy): a critical hit 1 in 24 a hit (1 in 8 and 1 in 2 for a raised ratio, always for a move that
-//   always does); a miss by the move's accuracy, for each target of a move that hits both foes; a side effect by its
-//   chance, where it is below 100% and the log can show it (a stat change, a status), for each Pokémon hit that had
-//   not fainted and, for a status, had none.
+// - Luck is counted against what the game's rules give at each move, as far as the log shows it (the chances below):
+//   a miss by the move's accuracy, the accuracy and evasion stages, Gravity, the weather and the abilities and items
+//   that are known, for each target of a move that hits both foes; a critical hit by its stage (1 in 24, 1 in 8,
+//   1 in 2, always); a side effect by its chance, where it is below 100%, the log can show it (a stat change, a
+//   status) and it can come, for each Pokémon hit that had not fainted and, for a status, had none. Where an ability
+//   or an item that could change a chance is not known, the plain figure stands and the chance is counted as
+//   `unknown`. Without the game loop's boards (boardsOf) every figure is the move's own.
 
 // A Mega Evolution is the Pokémon it came from.
 const plain = (species) => String(species ?? '').replace(/-Mega.*$/, '');
@@ -32,22 +34,181 @@ export function moveFacts(list) {
   return (name) => byName.get(name);
 }
 
-// A move's side effects that are a matter of luck and that the log can show: { chance, self, boosts | status }.
-// `status` is a list, or 'any' for an effect the catalog does not name (one of several statuses). A flinch and
-// confusion leave no line in the log, so they are no chance here.
-function chancesOf(data) {
-  return (data?.secondaries ?? (data?.secondary ? [data.secondary] : [])).flatMap((s) => {
-    if (typeof s.chance !== 'number' || s.chance >= 100) return [];
-    if (s.boosts) return [{ chance: s.chance / 100, self: false, boosts: s.boosts }];
-    if (s.self?.boosts) return [{ chance: s.chance / 100, self: true, boosts: s.self.boosts }];
-    if (s.status) return [{ chance: s.chance / 100, self: false, status: [s.status] }];
-    return s.volatileStatus || s.self ? [] : [{ chance: s.chance / 100, self: false, status: 'any' }];
-  });
+// ---------- the chances ----------
+// What a move was expected to do, by the rules of the main games as Pokémon Showdown's simulator has them
+// (smogon/pokemon-showdown: sim/battle-actions.ts hitStepAccuracy, getDamage and secondaries, data/abilities.ts,
+// data/items.ts, data/moves.ts; its Pokémon Champions rules, data/mods/champions, change none of them; read
+// 2027-01-01). Showdown is other players' reading of the game, not the game. The critical-hit stages are also
+// PokéCal's (src/engine/critical.js). A Pokémon here is what boardsOf gives: { ability, canBe, item, types, stages,
+// status, base }, `ability` and `item` null where the log does not say, and undefined where there is no board.
+
+const idOf = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const clamp6 = (n) => Math.max(-6, Math.min(6, n || 0));
+const BREAKERS = ['moldbreaker', 'teravolt', 'turboblaze']; // their moves go through the target's ability
+const has = (mon, ...ids) => !!mon?.ability && ids.includes(mon.ability);
+const holds = (mon, ...ids) => !!mon?.item && ids.includes(idOf(mon.item));
+// Not known, and it can be one of these: the plain figure may be wrong.
+const mayBe = (mon, inGame, ...ids) => (mon ? mon.ability == null && mon.canBe.some((a) => ids.includes(a)) : ids.some(inGame));
+const mayHold = (mon, inGame, ...ids) => (!mon || mon.item == null) && ids.some(inGame);
+// Several changes to one accuracy, in 4096ths, chained and rounded as the games do.
+const modified = (value, mods) => Math.trunc((value * mods.reduce((chain, m) => (chain * m + 2048) >> 12, 4096) + 2047) / 4096);
+
+const RAIN_SURE = new Set(['thunder', 'hurricane', 'bleakwindstorm', 'wildboltstorm', 'sandsearstorm']);
+const SUN_HALF = new Set(['thunder', 'hurricane']);
+const LOCKS_ON = new Set(['lockon', 'mindreader']);
+// Damage that is a set amount is never a critical hit; the catalog marks some (`damage`, `ohko`), not these.
+const SET_DAMAGE = new Set(['superfang', 'naturesmadness', 'ruination', 'counter', 'mirrorcoat', 'metalburst', 'comeuppance', 'endeavor', 'finalgambit', 'psywave']);
+// The moves behind which their user cannot be missed, because it cannot be hit; and those that take it out of reach.
+const shields = (data) => !!data?.stallingMove && data.target === 'self' && data.id !== 'endure';
+const goesAway = (data) => !!data?.flags?.charge && data.condition?.duration === 2;
+
+// The chance that a move hits one target: { p, open }, `open` when an ability or item that is not known could change it.
+function hitChance(data, user, target, field, inGame, { locked = false, after = false } = {}) {
+  const breaks = has(user, ...BREAKERS) || !!data.ignoreAbility, foe = (...ids) => !breaks && has(target, ...ids);
+  const weather = field.weather ?? '', status = data.category === 'Status', physical = data.category === 'Physical';
+  if (locked || has(user, 'noguard') || has(target, 'noguard')) return { p: 1, open: false };
+  if ((data.id === 'toxic' && user?.types.includes('Poison')) || (weather === 'rain' && RAIN_SURE.has(data.id)) || (weather === 'snow' && data.id === 'blizzard')) return { p: 1, open: false };
+  const guard = mayBe(user, inGame, 'noguard') || mayBe(target, inGame, 'noguard');
+  // A one-hit knock-out move: 30% between Pokémon of one level (Sheer Cold 20% from a Pokémon that is no Ice type), whatever else is on.
+  if (data.ohko) return { p: (data.ohko === 'Ice' && user && !user.types.includes('Ice') ? 20 : 30) / 100, open: guard };
+  let acc = weather === 'sun' && SUN_HALF.has(data.id) ? 50 : data.accuracy;
+  if (status && foe('wonderskin')) acc = 50;
+  const mods = [];
+  if (field.gravity) mods.push(6840);
+  if (has(user, 'compoundeyes')) mods.push(5325);
+  if (has(user, 'victorystar')) mods.push(4506);
+  if (physical && has(user, 'hustle')) mods.push(3277);
+  if (holds(user, 'widelens')) mods.push(4505);
+  if (after && holds(user, 'zoomlens')) mods.push(4915);
+  if ((weather === 'sand' && foe('sandveil')) || (weather === 'snow' && foe('snowcloak'))) mods.push(3277);
+  if (holds(target, 'brightpowder', 'laxincense')) mods.push(3686);
+  acc = modified(acc, mods);
+  const own = foe('unaware') ? 0 : clamp6(user?.stages.accuracy);
+  const blind = data.ignoreEvasion || has(user, 'keeneye', 'illuminate', 'mindseye', 'unaware');
+  const theirs = clamp6(target?.stages.evasion), boost = clamp6(own - (blind ? 0 : theirs));
+  acc = Math.trunc(boost > 0 ? acc * (3 + boost) / 3 : boost < 0 ? acc * 3 / (3 - boost) : acc);
+  const open = guard || mayBe(user, inGame, 'compoundeyes', 'victorystar', ...(physical ? ['hustle'] : []), ...(theirs && !blind ? ['keeneye', 'illuminate', 'mindseye', 'unaware'] : []))
+    || mayHold(user, inGame, 'widelens', 'zoomlens') || mayHold(target, inGame, 'brightpowder', 'laxincense')
+    // Whether a Pokémon is confused is not in the log, so Tangled Feet is never counted, only named as a doubt.
+    || has(target, 'tangledfeet') || mayBe(target, inGame, 'tangledfeet', ...(weather === 'sand' ? ['sandveil'] : []), ...(weather === 'snow' ? ['snowcloak'] : []), ...(status ? ['wonderskin'] : []), ...(own ? ['unaware'] : []))
+    || (!breaks && mayBe(user, inGame, ...BREAKERS) && has(target, 'sandveil', 'snowcloak', 'wonderskin', 'unaware'));
+  return { p: Math.min(1, acc / 100), open };
 }
 
-const newLuck = () => ({ crits: { n: 0, of: 0, expected: 0 }, missed: { n: 0, of: 0, expected: 0 }, effects: { n: 0, of: 0, expected: 0 } });
+// The chance that one hit of a move is a critical hit: { p, open }. `raised`: the stages a Focus Energy or a Dragon Cheer gave its user.
+function critChance(data, user, target, inGame, raised = 0) {
+  if (!data) return { p: CRIT_RATE[0], open: true };
+  if (data.category === 'Status' || data.damage != null || data.ohko || SET_DAMAGE.has(data.id)) return { p: 0, open: false };
+  const breaks = has(user, ...BREAKERS) || !!data.ignoreAbility;
+  if (!breaks && has(target, 'battlearmor', 'shellarmor')) return { p: 0, open: mayBe(user, inGame, ...BREAKERS) };
+  const armor = mayBe(target, inGame, 'battlearmor', 'shellarmor'), poisoned = ['poison', 'toxic'].includes(target?.status);
+  if (data.willCrit || (poisoned && has(user, 'merciless'))) return { p: 1, open: armor };
+  const bound = { leek: ['farfetchd', 'sirfetchd'], luckypunch: ['chansey'] }; // the items of one species
+  const own = Object.keys(bound).filter((item) => !user || bound[item].includes(user.base));
+  const stage = (data.critRatio ?? 1) - 1 + raised + (has(user, 'superluck') ? 1 : 0) + (holds(user, 'scopelens', 'razorclaw') ? 1 : 0) + (user && holds(user, ...own) ? 2 : 0);
+  const open = armor || mayBe(user, inGame, 'superluck', ...(poisoned || !target ? ['merciless'] : [])) || mayHold(user, inGame, 'scopelens', 'razorclaw', ...own);
+  return { p: CRIT_RATE[Math.min(3, Math.max(0, stage))], open };
+}
+
+// A move's side effects that are a matter of luck and that the log can show: [{ chance, self, boosts | status }],
+// with `open` on the list when its user's ability, not known, could change them. `status` is a list, or 'any' for an
+// effect the catalog does not name. A flinch and confusion leave no line in the log, so they are no chance here, and
+// neither is the flinch a King's Rock adds. Sheer Force takes every one away; Serene Grace doubles the chance, and one
+// that is sure then is no matter of luck.
+const PICKS_ONE = { direclaw: ['slp', 'psn', 'par'], triattack: ['par', 'brn', 'frz'] }; // one of three, each as likely
+function chancesOf(data, user, inGame = () => true) {
+  const all = data?.secondaries ?? (data?.secondary ? [data.secondary] : []);
+  const list = has(user, 'sheerforce') ? [] : all.flatMap((s) => {
+    const chance = typeof s.chance === 'number' ? s.chance * (has(user, 'serenegrace') ? 2 : 1) : 100;
+    if (chance >= 100) return [];
+    if (s.boosts) return [{ chance: chance / 100, self: false, boosts: s.boosts }];
+    if (s.self?.boosts) return [{ chance: chance / 100, self: true, boosts: s.self.boosts }];
+    if (s.status) return [{ chance: chance / 100, self: false, status: [s.status] }];
+    return s.volatileStatus || s.self ? [] : [{ chance: chance / 100, self: false, status: PICKS_ONE[data.id] ?? 'any' }];
+  });
+  list.open = list.length > 0 && mayBe(user, inGame, 'sheerforce', 'serenegrace');
+  return list;
+}
+
+// What keeps a status off a Pokémon whatever the move: its type, its ability, the weather, the terrain under it.
+const TYPE_SAFE = { brn: ['Fire'], par: ['Electric'], psn: ['Poison', 'Steel'], tox: ['Poison', 'Steel'], frz: ['Ice'] };
+const ABILITY_SAFE = { brn: ['waterveil', 'waterbubble', 'thermalexchange'], par: ['limber'], psn: ['immunity', 'pastelveil'], tox: ['immunity', 'pastelveil'], frz: ['magmaarmor'], slp: ['insomnia', 'vitalspirit', 'sweetveil'] };
+const ALL_SAFE = ['purifyingsalt', 'comatose'];
+const STAT_SAFE = { atk: ['hypercutter'], def: ['bigpecks'], accuracy: ['keeneye', 'illuminate', 'mindseye'] };
+const DROP_SAFE = ['clearbody', 'whitesmoke', 'fullmetalbody'];
+
+// How much of a side effect's chance is left against one target: { share (0: it cannot come), open }.
+function effectShare(c, data, user, target, field, inGame) {
+  if (c.self) return { share: Object.entries(c.boosts).every(([k, v]) => clamp6(user?.stages[k]) === (v < 0 ? -6 : 6)) ? 0 : 1, open: false };
+  const breaks = has(user, ...BREAKERS) || !!data.ignoreAbility, foe = (...ids) => !breaks && has(target, ...ids);
+  if (holds(target, 'covertcloak') || foe('shielddust')) return { share: 0, open: false };
+  let open = mayBe(target, inGame, 'shielddust') || mayHold(target, inGame, 'covertcloak');
+  if (c.boosts) {
+    const entries = Object.entries(c.boosts);
+    if (entries.every(([k, v]) => clamp6(target?.stages[k]) === (v < 0 ? -6 : 6))) return { share: 0, open: false };
+    // An ability that keeps stats from being lowered keeps a drop off.
+    const safe = entries.every(([, v]) => v < 0) ? [...DROP_SAFE, ...(entries.length === 1 ? STAT_SAFE[entries[0][0]] ?? [] : [])] : [];
+    return foe(...safe) ? { share: 0, open: false } : { share: 1, open: open || mayBe(target, inGame, ...safe) };
+  }
+  if (c.status === 'any') return { share: 1, open };
+  const weather = field.weather ?? '', grounded = !!field.gravity || !(target?.types.includes('Flying') || has(target, 'levitate') || holds(target, 'airballoon'));
+  const left = c.status.filter((s) => {
+    if (s === 'frz' && weather === 'sun') return false;
+    if (grounded && target && (field.terrain === 'misty' || (field.terrain === 'electric' && s === 'slp'))) return false;
+    if ((TYPE_SAFE[s] ?? []).some((type) => target?.types.includes(type))) {
+      // Corrosion poisons a Poison or a Steel type too.
+      const corrodes = ['psn', 'tox'].includes(s);
+      if (!(corrodes && has(user, 'corrosion'))) { open ||= corrodes && mayBe(user, inGame, 'corrosion'); return false; }
+    }
+    const safe = [...ALL_SAFE, ...(ABILITY_SAFE[s] ?? []), ...(weather === 'sun' ? ['leafguard'] : [])];
+    open ||= mayBe(target, inGame, ...safe);
+    return !foe(...safe);
+  });
+  return { share: left.length / c.status.length, open };
+}
+
+// Which abilities and items are in Pokémon Champions, by the catalogs' own mark: what a Pokémon whose set is not
+// known could have. Takes PokéCal's lists of abilities and of items.
+export function inGameOf(...catalogs) {
+  const legal = new Set(catalogs.flat().filter((x) => x.champions?.legal).map((x) => x.id ?? idOf(x.name)));
+  return (id) => legal.has(id);
+}
+
+// What the game loop (battle-loop.mjs Battle, not yet played) knows at each move of a log: the field, who stands
+// where, and of each Pokémon on the field its types, stat stages, status, and its ability and item where they are
+// known: your set from the team sheet or paste, theirs from a line that showed it or an open sheet, a Mega's own
+// ability and its stone. Plays the battle. Returns the lookup gameStats takes: a `move` line of `log` -> its board.
+export function boardsOf(battle, log, { inGame = () => true } = {}) {
+  const boards = new Map();
+  const monOf = (board, side, species) => {
+    const { know } = battle, entry = know.entryOf(species), ref = battle.ref(side, species);
+    if (!entry) return undefined;
+    const given = know.setAbility?.(side, species, true);
+    const stands = !battle.abilityUnknown.has(ref);
+    const ability = know.isMega(entry) ? battle.abilityOn(side, species) : given ? (stands ? idOf(given) : null) : battle.abilityStands(side, species) ? battle.abilityOn(side, species) || null : null;
+    // A Pokémon that Mega Evolves in this log holds its stone all along: no item that changes a chance.
+    const item = know.isMega(entry) || battle.megaOf.has(ref) ? 'Mega Stone' : battle.itemOn(side, species);
+    return { ability, canBe: (entry.abilities ?? []).map(idOf).filter(inGame), item, types: entry.types ?? [], stages: board.stages.get(ref) ?? {}, status: board.statuses.get(ref) ?? '', base: idOf(entry.baseSpecies ?? entry.name) };
+  };
+  battle.play({
+    moved: (m) => {
+      const mons = new Map(), places = new Map();
+      for (const [place, species] of [...m.board.active, [`${m.side}.${m.slot}`, m.species]]) {
+        const side = place.split('.')[0], key = `${side}:${plain(species)}`, seen = mons.has(key) ? mons.get(key) : monOf(m.board, side, species);
+        if (!seen) continue;
+        mons.set(key, seen);
+        places.set(place, key);
+      }
+      boards.set(log[m.at], { field: m.board.field ?? {}, mons, places, inGame });
+    },
+  });
+  return (e) => boards.get(e);
+}
+
+const LUCK = ['n', 'of', 'expected', 'unknown'];
+const newLuck = () => Object.fromEntries(['crits', 'missed', 'effects'].map((kind) => [kind, Object.fromEntries(LUCK.map((k) => [k, 0]))]));
 function addLuck(to, from) {
-  for (const kind of Object.keys(to)) for (const k of ['n', 'of', 'expected']) to[kind][k] += from[kind][k];
+  for (const kind of Object.keys(to)) for (const k of LUCK) to[kind][k] += from[kind][k] ?? 0;
   return to;
 }
 
@@ -56,7 +217,9 @@ function addLuck(to, from) {
 // { crits, missed, effects } each { n, of, expected }, and a Pokémon { species, lead, turns, dealt, taken, kos,
 // fainted, crits, missed, effects, moves: [{ move, status, used, missed, crits, hits, read, damage, kos }] }.
 // `read` is how many of a move's hits had their damage read. `moveOf` gives a move of PokéCal's catalog by name.
-export function gameStats(events, moveOf = () => undefined) {
+// `seen` gives the board a `move` line met (boardsOf); without it every chance is the move's own. A kind of luck's
+// `unknown` is how many of its `of` were worked out with an ability or an item in doubt.
+export function gameStats(events, moveOf = () => undefined, seen = () => undefined) {
   const sides = { you: { luck: newLuck(), pokemon: [] }, opp: { luck: newLuck(), pokemon: [] } };
   const mon = (side, species) => {
     const name = plain(species), list = sides[side].pokemon;
@@ -80,6 +243,12 @@ export function gameStats(events, moveOf = () => undefined) {
   let lastLoss = new Map(); // side:species -> the move credited with its last HP loss of the turn, or null
   const status = new Map(); // side:species -> the status the last choose screen showed
   let seenTurn = false;
+  let live = {}; // the weather, terrain and Gravity that a `field` line of this turn started or ended
+  let turnsSeen = 0;
+  const raised = new Map(); // side:species -> the critical-hit stages a Focus Energy or a Dragon Cheer gave it, until it leaves
+  const locked = new Map(); // side:species -> { on, until }: whom its Lock-On was used on, and the last turn that holds for
+  const away = new Set(); // side:species of each Pokémon out of reach (in the air, under ground) until it moves again
+  const leaves = (key) => { raised.delete(key); locked.delete(key); away.delete(key); };
 
   const creditOf = (e) => {
     const place = `${e.side}.${e.slot}`;
@@ -90,21 +259,21 @@ export function gameStats(events, moveOf = () => undefined) {
   const settle = () => {
     for (const u of uses) {
       const luck = sides[u.side].luck, data = u.data;
-      if (typeof data?.accuracy === 'number' || u.e.missed) {
-        const targets = SPREAD.has(data?.target) ? Math.max(1, u.e.targets?.length ?? 0) : 1;
-        luck.missed.of += 1;
-        if (typeof data?.accuracy === 'number') luck.missed.expected += 1 - (data.accuracy / 100) ** targets;
-        if (u.e.missed) luck.missed.n += 1;
-      }
+      if (u.miss) for (const k of LUCK) luck.missed[k] += u.miss[k];
       luck.crits.of += u.hitLines;
-      luck.crits.expected += u.hitLines * (data?.willCrit ? 1 : CRIT_RATE[Math.min(3, Math.max(0, (data?.critRatio ?? 1) - 1))]);
+      luck.crits.expected += u.crit.expected;
+      luck.crits.unknown += u.crit.unknown;
       luck.crits.n += u.critLines;
       u.chances.forEach((c, i) => {
         const came = u.came.get(i) ?? new Set();
         const tries = c.self ? (u.hit.size || came.size ? ['self'] : []) : [...u.hit.keys()].filter((who) => came.has(who) || !(u.hit.get(who).fainted || (c.status && u.hit.get(who).hadStatus)));
         for (const who of tries) {
+          const x = effectShare(c, data, u.user, u.board?.mons.get(who), u.field, u.inGame);
+          // One that cannot come is no chance, unless the log says it came.
+          if (!x.share && !came.has(who)) continue;
           luck.effects.of += 1;
-          luck.effects.expected += c.chance;
+          luck.effects.expected += c.chance * x.share;
+          luck.effects.unknown += x.open || u.chances.open ? 1 : 0;
           if (came.has(who)) { luck.effects.n += 1; u.mon.effects += 1; }
         }
       });
@@ -117,6 +286,8 @@ export function gameStats(events, moveOf = () => undefined) {
   for (const e of events) {
     if (e.type === 'lead' && e.species) mon(e.side, e.species).lead = true;
     if (e.type === 'switch' && e.in) mon(e.side, e.in);
+    if (e.type === 'switch') for (const name of [e.in, e.out]) if (name) leaves(`${e.side}:${plain(name)}`);
+    if (e.type === 'field' && ['weather', 'terrain', 'gravity'].includes(e.what)) live[e.what] = e.on ? e.value ?? true : '';
     if (e.type === 'turn') {
       for (const side of SIDES) for (const slot of SLOTS) {
         const a = e.active?.[side]?.[slot];
@@ -135,14 +306,41 @@ export function gameStats(events, moveOf = () => undefined) {
       }
       settle();
       seenTurn = true;
+      live = {};
+      turnsSeen += 1;
     }
     if (e.type === 'move' && e.species) {
       const m = mon(e.side, e.species), data = moveOf(e.move);
       let rec = m.moves.find((x) => x.move === e.move);
       if (!rec) m.moves.push(rec = { move: e.move, status: data?.category === 'Status', used: 0, missed: 0, crits: 0, hits: 0, read: 0, damage: 0, kos: 0 });
       rec.used += 1;
-      if (e.missed) { rec.missed += 1; m.missed += 1; }
-      uses.push({ e, side: e.side, mon: m, rec, data, damaging: data?.category !== 'Status', chances: chancesOf(data), hit: new Map(), came: new Map(), hitLines: 0, critLines: 0 });
+      const key = `${e.side}:${m.species}`, board = seen(e), user = board?.mons.get(key), inGame = board?.inGame ?? (() => true);
+      const field = { ...board?.field, ...live };
+      // Cloud Nine on the field: the weather does nothing.
+      if ([...board?.mons.values() ?? []].some((x) => has(x, 'cloudnine', 'airlock'))) field.weather = '';
+      const keyAt = (place) => board?.places.get(place);
+      // A target behind its Protect, or out of reach, cannot be missed: it is no chance, and no miss.
+      const out = (place) => { const k = keyAt(place); return !!k && (away.has(k) || uses.some((x) => x.key === k && shields(x.data))); };
+      const aims = (SPREAD.has(data?.target) ? e.targets ?? [] : (e.targets ?? []).slice(0, 1)), open = (aims.length ? aims : [null]).filter((place) => !out(place));
+      const missed = !!e.missed && (e.missed.length ? e.missed.some((place) => !out(place)) : open.length > 0);
+      if (missed) { rec.missed += 1; m.missed += 1; }
+      let miss = null;
+      if ((typeof data?.accuracy === 'number' && open.length) || missed) {
+        const hold = locked.get(key);
+        const each = typeof data?.accuracy === 'number' ? open.map((place) => hitChance(data, user, board?.mons.get(keyAt(place)), field, inGame,
+          { locked: !!hold && !!keyAt(place) && hold.on === keyAt(place) && turnsSeen <= hold.until, after: !!place && uses.some((x) => x.key === keyAt(place)) })) : [];
+        miss = { n: missed ? 1 : 0, of: 1, expected: 1 - each.reduce((p, x) => p * x.p, 1), unknown: each.some((x) => x.open) ? 1 : 0 };
+      }
+      // It goes up or under, out of reach until it moves again; the move after that is the strike.
+      if (!away.delete(key) && goesAway(data)) away.add(key);
+      uses.push({ e, side: e.side, key, mon: m, rec, data, board, field, user, inGame, miss, raised: raised.get(key) ?? 0, damaging: data?.category !== 'Status', chances: chancesOf(data, user, inGame), hit: new Map(), came: new Map(), hitLines: 0, critLines: 0, crit: { expected: 0, unknown: 0 } });
+      // What the move leaves for later ones: a Lock-On holds for its user's next move, this turn or the next.
+      if (LOCKS_ON.has(data?.id) && keyAt(e.targets?.[0])) locked.set(key, { on: keyAt(e.targets[0]), until: turnsSeen + 1 }); else locked.delete(key);
+      if (data?.id === 'focusenergy' && !raised.has(key)) raised.set(key, 2);
+      if (data?.id === 'dragoncheer') {
+        const ally = keyAt(e.targets?.[0]) ?? [...board?.mons.keys() ?? []].find((k) => k !== key && k.startsWith(`${e.side}:`));
+        if (ally && !raised.has(ally)) raised.set(ally, board.mons.get(ally)?.types.includes('Dragon') ? 2 : 1);
+      }
     }
     if (e.type === 'hp' && e.species) {
       const key = `${e.side}:${plain(e.species)}`, amount = lost(e), down = amount != null || e.to === 0;
@@ -152,14 +350,18 @@ export function gameStats(events, moveOf = () => undefined) {
       if (u && u.side !== e.side && amount != null) { u.mon.dealt += amount; u.rec.damage += amount; }
       if (u && hit) {
         u.rec.hits += 1; u.hitLines += 1;
+        away.delete(u.key); // it struck at once (a Power Herb): it never was out of reach
         if (amount != null) u.rec.read += 1;
         if (e.crit) { u.rec.crits += 1; u.mon.crits += 1; u.critLines += 1; }
+        const c = critChance(u.data, u.user, u.board?.mons.get(key), u.inGame, u.raised);
+        u.crit.expected += c.p; u.crit.unknown += c.open ? 1 : 0;
         u.hit.set(key, { fainted: e.to === 0, hadStatus: !!status.get(key) });
       }
       if (down) lastLoss.set(key, u);
     }
     if (e.type === 'faint' && e.species) {
       const key = `${e.side}:${plain(e.species)}`, m = mon(e.side, e.species);
+      leaves(key);
       if (m.fainted) continue;
       m.fainted = true;
       const u = lastLoss.has(key) ? lastLoss.get(key) : creditOf(e);

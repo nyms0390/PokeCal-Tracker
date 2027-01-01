@@ -106,6 +106,10 @@ const luckCells = (m) => [[count(m.crits), 'num luck first'], [count(m.missed), 
 
 // Critical hits, missed moves and side effects, you against them, each with what was expected.
 function luckBar(luck, them) {
+  // How many of the chances on this line stand on the plain figure because a set is not known: said in the note.
+  const over = (k) => ['you', 'opp'].reduce((n, who) => n + ['crits', 'missed', 'effects'].reduce((m, kind) => m + (luck[who][kind][k] ?? 0), 0), 0);
+  const known = tn(over('unknown'), '{n} of these {of} chances was worked out without knowing an ability or an item that could change it.', '{n} of these {of} chances were worked out without knowing an ability or an item that could change them.', { of: over('of') });
+  const doubt = over('unknown') ? ` ${known}` : '';
   const side = (who, label, x, unit, moreIsLucky) => el('div', { className: `luck-side ${who}` },
     el('span', { className: 'who', textContent: label }),
     el('span', { className: 'got' }, el('b', { textContent: String(x.n) }), ` ${unit}`),
@@ -113,7 +117,7 @@ function luckBar(luck, them) {
   const group = (title, kind, unit, moreIsLucky = true) => el('div', { className: 'luck-group' }, el('h3', { textContent: title }),
     side('you', t('You'), luck.you[kind], unit(luck.you[kind].of), moreIsLucky), side('them', them, luck.opp[kind], unit(luck.opp[kind].of), moreIsLucky));
   return el('section', { className: 'card luck' },
-    el('div', { className: 'luck-title' }, el('strong', { textContent: t('Luck') }), info(t('Luck'), t('How often each happened, against how often the moves’ own chances say it should: a critical hit once in 24 hits, a miss by the move’s accuracy, a side effect by its chance. Abilities, items and weather are not counted. Green is luckier than expected by one or more, red unluckier.'))),
+    el('div', { className: 'luck-title' }, el('strong', { textContent: t('Luck') }), info(t('Luck'), `${t('How often each happened, against how often the game’s rules say it should at each move. A miss goes by the move’s accuracy with the accuracy and evasion stages, Gravity, the weather and the abilities and items that are known. A critical hit goes by its stage, once in 24 hits to begin with. A side effect goes by its chance, where it can come. Green is luckier than expected by one or more, red unluckier.')}${doubt}`)),
     group(t('Critical hits'), 'crits', (of) => tn(of, 'of {n} hit', 'of {n} hits')),
     group(t('Missed moves'), 'missed', (of) => tn(of, 'of {n} move', 'of {n} moves'), false),
     group(t('Side effects triggered'), 'effects', (of) => tn(of, 'of {n} chance', 'of {n} chances')));
