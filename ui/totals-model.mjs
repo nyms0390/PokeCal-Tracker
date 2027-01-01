@@ -17,6 +17,12 @@
 //   status) and it can come, for each Pokémon hit that had not fainted and, for a status, had none. Where an ability
 //   or an item that could change a chance is not known, the plain figure stands and the chance is counted as
 //   `unknown`. Without the game loop's boards (boardsOf) every figure is the move's own.
+// - A flinch is a side effect of the move that caused it, and a contact ability (Static, Flame Body, Poison Point,
+//   Effect Spore, and Poison Touch on the attacker) one of its holder's side, where the ability is known.
+// - `cant` is how often a side's Pokémon could not move against how often it could have been so: full paralysis,
+//   the second turn asleep, a freeze that holds, a confused Pokémon hitting itself. `other` holds the rolls the log
+//   marks one by one: the hits of a two-to-five-hit move, a Quick Claw, a Focus Band, a Protect after a Protect.
+//   Both go by lines a log has only since 2027-01-01 (`cant`, `roll`): an older log counts none.
 
 // A Mega Evolution is the Pokémon it came from.
 const plain = (species) => String(species ?? '').replace(/-Mega.*$/, '');
@@ -110,25 +116,46 @@ function critChance(data, user, target, inGame, raised = 0) {
   return { p: CRIT_RATE[Math.min(3, Math.max(0, stage))], open };
 }
 
-// A move's side effects that are a matter of luck and that the log can show: [{ chance, self, boosts | status }],
-// with `open` on the list when its user's ability, not known, could change them. `status` is a list, or 'any' for an
-// effect the catalog does not name. A flinch and confusion leave no line in the log, so they are no chance here, and
-// neither is the flinch a King's Rock adds. Sheer Force takes every one away; Serene Grace doubles the chance, and one
-// that is sure then is no matter of luck.
+// A move's side effects that are a matter of luck and that the log can show: [{ chance, self, boosts | status |
+// flinch }], with `open` on the list when its user's ability, not known, could change them. `status` is a list, or
+// 'any' for an effect the catalog does not name. Confusion's start leaves no line in the log, so it is no chance here.
+// A flinch is one (a `cant` line shows it); a King's Rock, a Razor Fang or Stench gives a damaging move with no flinch
+// of its own one in ten. Sheer Force takes every one away; Serene Grace doubles the chance, and one that is sure then
+// is no matter of luck. Poison Touch poisons the target of a contact move three times in ten, Sheer Force or not.
 const PICKS_ONE = { direclaw: ['slp', 'psn', 'par'], triattack: ['par', 'brn', 'frz'] }; // one of three, each as likely
+const flinches = (s) => s.volatileStatus === 'flinch';
 function chancesOf(data, user, inGame = () => true) {
-  const all = data?.secondaries ?? (data?.secondary ? [data.secondary] : []);
-  const list = has(user, 'sheerforce') ? [] : all.flatMap((s) => {
+  const own = data?.secondaries ?? (data?.secondary ? [data.secondary] : []);
+  const added = data && data.category !== 'Status' && !own.some(flinches) && (holds(user, 'kingsrock', 'razorfang') || has(user, 'stench')) ? [{ chance: 10, volatileStatus: 'flinch' }] : [];
+  const list = has(user, 'sheerforce') ? [] : [...own, ...added].flatMap((s) => {
     const chance = typeof s.chance === 'number' ? s.chance * (has(user, 'serenegrace') ? 2 : 1) : 100;
     if (chance >= 100) return [];
     if (s.boosts) return [{ chance: chance / 100, self: false, boosts: s.boosts }];
     if (s.self?.boosts) return [{ chance: chance / 100, self: true, boosts: s.self.boosts }];
     if (s.status) return [{ chance: chance / 100, self: false, status: [s.status] }];
+    if (flinches(s)) return [{ chance: chance / 100, self: false, flinch: true }];
     return s.volatileStatus || s.self ? [] : [{ chance: chance / 100, self: false, status: PICKS_ONE[data.id] ?? 'any' }];
   });
   list.open = list.length > 0 && mayBe(user, inGame, 'sheerforce', 'serenegrace');
+  if (touches(data, user) && has(user, 'poisontouch')) list.push({ chance: 0.3, self: false, status: ['psn'] });
   return list;
 }
+// A flinch that is sure (Fake Out): no luck, and no other move's flinch can be told from it.
+const sureFlinch = (data) => (data?.secondaries ?? (data?.secondary ? [data.secondary] : [])).some((s) => flinches(s) && !(s.chance < 100));
+// Whether a move touches its target as its user uses it.
+const touches = (data, user) => !!data?.flags?.contact && !has(user, 'longreach') && !holds(user, 'protectivepads') && !(data.flags.punch && holds(user, 'punchingglove'));
+// The abilities that answer a contact move by chance, each with the statuses it can give its attacker and how often
+// (Effect Spore: sleep 11%, paralysis 10%, poison 9%). Cute Charm and Cursed Body are not here: infatuation and a
+// disabled move leave no line in the log.
+const CONTACT = { static: [['par', 0.3]], flamebody: [['brn', 0.3]], poisonpoint: [['psn', 0.3]], effectspore: [['slp', 0.11], ['par', 0.1], ['psn', 0.09]] };
+// What the game rolls for a Pokémon that may not get to move, by Pokémon Showdown's rules for Pokémon Champions
+// (data/mods/champions/conditions.ts, read 2027-01-01; the main games have 1 in 4, one to three turns and 1 in 5):
+// full paralysis 1 in 8; sleep lasts one turn (1 in 3) or two, so only the second turn is a roll; a freeze thaws
+// 1 time in 4 on each of two turns and for sure on the third. A confused Pokémon hits itself 33 times in 100.
+const PARALYSED = 1 / 8, SLEEPS_ON = 2 / 3, STAYS_FROZEN = 3 / 4, HITS_ITSELF = 0.33;
+// A move that hits two to five times: 35%, 35%, 15%, 15% (3.1 hits); with Loaded Dice four or five, as likely.
+const HITS_MOST = 5, HITS_EXPECTED = 3.1, HITS_LOADED = 4.5;
+const QUICK_CLAW = 0.2, FOCUS_BAND = 0.1;
 
 // What keeps a status off a Pokémon whatever the move: its type, its ability, the weather, the terrain under it.
 const TYPE_SAFE = { brn: ['Fire'], par: ['Electric'], psn: ['Poison', 'Steel'], tox: ['Poison', 'Steel'], frz: ['Ice'] };
@@ -138,11 +165,13 @@ const STAT_SAFE = { atk: ['hypercutter'], def: ['bigpecks'], accuracy: ['keeneye
 const DROP_SAFE = ['clearbody', 'whitesmoke', 'fullmetalbody'];
 
 // How much of a side effect's chance is left against one target: { share (0: it cannot come), open }.
-function effectShare(c, data, user, target, field, inGame) {
+function effectShare(c, data, user, target, field, inGame, { ability = false } = {}) {
   if (c.self) return { share: Object.entries(c.boosts).every(([k, v]) => clamp6(user?.stages[k]) === (v < 0 ? -6 : 6)) ? 0 : 1, open: false };
   const breaks = has(user, ...BREAKERS) || !!data.ignoreAbility, foe = (...ids) => !breaks && has(target, ...ids);
-  if (holds(target, 'covertcloak') || foe('shielddust')) return { share: 0, open: false };
-  let open = mayBe(target, inGame, 'shielddust') || mayHold(target, inGame, 'covertcloak');
+  // A contact ability is no side effect of a move: nothing of the target's set keeps it off but what keeps the status off.
+  if (!ability && (holds(target, 'covertcloak') || foe('shielddust'))) return { share: 0, open: false };
+  let open = !ability && (mayBe(target, inGame, 'shielddust') || mayHold(target, inGame, 'covertcloak'));
+  if (c.flinch) return foe('innerfocus') ? { share: 0, open: false } : { share: 1, open: open || mayBe(target, inGame, 'innerfocus') };
   if (c.boosts) {
     const entries = Object.entries(c.boosts);
     if (entries.every(([k, v]) => clamp6(target?.stages[k]) === (v < 0 ? -6 : 6))) return { share: 0, open: false };
@@ -164,7 +193,9 @@ function effectShare(c, data, user, target, field, inGame) {
     open ||= mayBe(target, inGame, ...safe);
     return !foe(...safe);
   });
-  return { share: left.length / c.status.length, open };
+  // Statuses of unlike chances (Effect Spore): what is left of the whole.
+  const all = (list) => list.reduce((n, s) => n + (c.weights?.[s] ?? 1), 0);
+  return { share: all(left) / all(c.status), open };
 }
 
 // Which abilities and items are in Pokémon Champions, by the catalogs' own mark: what a Pokémon whose set is not
@@ -206,16 +237,17 @@ export function boardsOf(battle, log, { inGame = () => true } = {}) {
 }
 
 const LUCK = ['n', 'of', 'expected', 'unknown'];
-const newLuck = () => Object.fromEntries(['crits', 'missed', 'effects'].map((kind) => [kind, Object.fromEntries(LUCK.map((k) => [k, 0]))]));
+export const LUCK_KINDS = ['crits', 'missed', 'effects', 'cant', 'other'];
+const newLuck = () => Object.fromEntries(LUCK_KINDS.map((kind) => [kind, Object.fromEntries(LUCK.map((k) => [k, 0]))]));
 function addLuck(to, from) {
-  for (const kind of Object.keys(to)) for (const k of LUCK) to[kind][k] += from[kind][k] ?? 0;
+  for (const kind of Object.keys(to)) for (const k of LUCK) to[kind][k] += from[kind]?.[k] ?? 0;
   return to;
 }
 
 // One game's events (without its `match` line, as splitGames gives them) as numbers by side:
 // { turns, sides: { you, opp } }, a side being { kos, fainted, left, dealt, taken, luck, pokemon }, its luck
-// { crits, missed, effects } each { n, of, expected }, and a Pokémon { species, lead, turns, dealt, taken, kos,
-// fainted, crits, missed, effects, moves: [{ move, status, used, missed, crits, hits, read, damage, kos }] }.
+// { crits, missed, effects, cant, other } each { n, of, expected }, and a Pokémon { species, lead, turns, dealt, taken, kos,
+// fainted, crits, missed, effects (with its flinches and contact abilities), moves: [{ move, status, used, missed, crits, hits, read, damage, kos }] }.
 // `read` is how many of a move's hits had their damage read. `moveOf` gives a move of PokéCal's catalog by name.
 // `seen` gives the board a `move` line met (boardsOf); without it every chance is the move's own. A kind of luck's
 // `unknown` is how many of its `of` were worked out with an ability or an item in doubt.
@@ -248,7 +280,25 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
   const raised = new Map(); // side:species -> the critical-hit stages a Focus Energy or a Dragon Cheer gave it, until it leaves
   const locked = new Map(); // side:species -> { on, until }: whom its Lock-On was used on, and the last turn that holds for
   const away = new Set(); // side:species of each Pokémon out of reach (in the air, under ground) until it moves again
-  const leaves = (key) => { raised.delete(key); locked.delete(key); away.delete(key); };
+  const leaves = (key) => { raised.delete(key); locked.delete(key); away.delete(key); stalls.delete(key); };
+  // Flinches are read from `cant` lines: a log with none was written before them, and its flinch chances are unknowable.
+  const flinchesRead = events.some((e) => e.type === 'cant');
+  let acted = new Set(); // side:species of each Pokémon that went this turn, or could not
+  let contacts = []; // the turn's hits on a known contact ability: { side, holder, attacker, c, ... }
+  let gone = new Set(); // side:species of each Pokémon that fainted this turn
+  let confused = new Set(); // side:species the game just called confused: the HP line that may follow is its own hit
+  const known = new Map(); // side:species -> the Pokémon as the last board showed it
+  let inGameNow = () => true; // what is in the game, as the last board said
+  const asleep = new Map(); // side:species -> { n: turns the game said it slept, at: the turn of the last, rest }
+  const frozen = new Map(); // side:species -> the turns the game said it stayed frozen
+  const stalls = new Map(); // side:species -> { turn, streak: its Protect-like moves in a row that worked, before: those before the last }
+  // The two items that work by chance, on whom: known from the set, or from a line of this log, whenever it comes.
+  const carried = (item) => new Set(events.filter((e) => e.species && ((e.type === 'reveal' && e.item === item) || (e.type === 'roll' && e.what === 'item' && e.item === item))).map((e) => `${e.side}:${plain(e.species)}`));
+  const claws = carried('Quick Claw'), bands = carried('Focus Band');
+  const carries = (set, key, id) => set.has(key) || holds(known.get(key), id);
+  const rolled = (side, kind, p, came, open = false) => { const x = sides[side].luck[kind]; x.of += 1; x.expected += p; x.unknown += open ? 1 : 0; x.n += came ? 1 : 0; };
+  // A Pokémon goes to act, by a move or by not moving: its Quick Claw had one chance in five this turn.
+  const acts = (side, key) => { if (!acted.has(key) && carries(claws, key, 'quickclaw')) rolled(side, 'other', QUICK_CLAW, false); acted.add(key); };
 
   const creditOf = (e) => {
     const place = `${e.side}.${e.slot}`;
@@ -266,7 +316,9 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
       luck.crits.n += u.critLines;
       u.chances.forEach((c, i) => {
         const came = u.came.get(i) ?? new Set();
-        const tries = c.self ? (u.hit.size || came.size ? ['self'] : []) : [...u.hit.keys()].filter((who) => came.has(who) || !(u.hit.get(who).fainted || (c.status && u.hit.get(who).hadStatus)));
+        const tries = c.self ? (u.hit.size || came.size ? ['self'] : []) : [...u.hit.keys()].filter((who) => came.has(who) || !(u.hit.get(who).fainted || (c.status && u.hit.get(who).hadStatus)
+          // A flinch shows only on a Pokémon that had yet to move, and not under a sure flinch, sleep or a freeze.
+          || (c.flinch && (!flinchesRead || u.hit.get(who).moved || u.hit.get(who).hidden))));
         for (const who of tries) {
           const x = effectShare(c, data, u.user, u.board?.mons.get(who), u.field, u.inGame);
           // One that cannot come is no chance, unless the log says it came.
@@ -278,7 +330,24 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
         }
       });
     }
+    for (const u of uses) {
+      // A move that hits two to five times, its count read, and not cut short by a knock-out. Skill Link is no roll.
+      if (u.hits == null || !Array.isArray(u.data?.multihit) || String(u.data.multihit) !== '2,5' || has(u.user, 'skilllink')) continue;
+      if (u.hits < HITS_MOST && [...u.hit.values()].some((x) => x.fainted)) continue;
+      const x = sides[u.side].luck.other;
+      x.of += HITS_MOST; x.n += Math.min(HITS_MOST, u.hits); x.expected += holds(u.user, 'loadeddice') ? HITS_LOADED : HITS_EXPECTED;
+      x.unknown += mayBe(u.user, u.inGame, 'skilllink') || mayHold(u.user, u.inGame, 'loadeddice') ? 1 : 0;
+    }
+    for (const c of contacts) {
+      // The attacker must be there to show a status, and have had none.
+      if (!c.came && (c.hadStatus || gone.has(c.attacker))) continue;
+      const x = effectShare(c, {}, c.holderMon, c.attackerMon, c.field, c.inGame, { ability: true });
+      if (!x.share && !c.came) continue;
+      rolled(c.side, 'effects', c.chance * x.share, c.came, x.open || !!c.doubt);
+      if (c.came) c.holder.effects += 1;
+    }
     uses = [];
+    contacts = [];
     lastLoss = new Map();
   };
   const cameTo = (u, i, who) => { if (!u.came.has(i)) u.came.set(i, new Set()); u.came.get(i).add(who); };
@@ -287,6 +356,7 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
     if (e.type === 'lead' && e.species) mon(e.side, e.species).lead = true;
     if (e.type === 'switch' && e.in) mon(e.side, e.in);
     if (e.type === 'switch') for (const name of [e.in, e.out]) if (name) leaves(`${e.side}:${plain(name)}`);
+    if (e.type === 'switch' && e.in && seenTurn) acted.add(`${e.side}:${plain(e.in)}`); // it came in this turn: it does not move, so it cannot flinch
     if (e.type === 'field' && ['weather', 'terrain', 'gravity'].includes(e.what)) live[e.what] = e.on ? e.value ?? true : '';
     if (e.type === 'turn') {
       for (const side of SIDES) for (const slot of SLOTS) {
@@ -295,12 +365,18 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
         const key = `${side}:${plain(a.species)}`, m = mon(side, a.species);
         // A status it did not have at the last choose screen: the side effect of a hit it took this turn.
         if (a.status && a.status !== status.get(key)) {
+          let told = false;
           for (const u of uses) {
             const i = u.side === side || !u.hit.has(key) ? -1 : u.chances.findIndex((c, n) => !c.self && c.status && (c.status === 'any' || c.status.includes(a.status)) && !u.came.get(n)?.has(key));
-            if (i >= 0) { cameTo(u, i, key); break; }
+            if (i >= 0) { cameTo(u, i, key); told = true; break; }
           }
+          // Or what an ability it touched gave it.
+          const touched = told ? null : contacts.find((c) => c.attacker === key && !c.came && c.status.includes(a.status === 'tox' ? 'psn' : a.status));
+          if (touched) touched.came = true;
         }
         status.set(key, a.status ?? null);
+        if (a.status !== 'slp') asleep.delete(key); else if (!asleep.has(key)) asleep.set(key, { n: 0, at: null, rest: false });
+        if (a.status !== 'frz') frozen.delete(key); else if (!frozen.has(key)) frozen.set(key, 0);
         m.turns += 1;
         if (!seenTurn) m.lead = true;
       }
@@ -308,6 +384,7 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
       seenTurn = true;
       live = {};
       turnsSeen += 1;
+      acted = new Set(); gone = new Set(); confused = new Set();
     }
     if (e.type === 'move' && e.species) {
       const m = mon(e.side, e.species), data = moveOf(e.move);
@@ -315,6 +392,29 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
       if (!rec) m.moves.push(rec = { move: e.move, status: data?.category === 'Status', used: 0, missed: 0, crits: 0, hits: 0, read: 0, damage: 0, kos: 0 });
       rec.used += 1;
       const key = `${e.side}:${m.species}`, board = seen(e), user = board?.mons.get(key), inGame = board?.inGame ?? (() => true);
+      for (const [k, x] of board?.mons ?? []) known.set(k, x);
+      inGameNow = inGame;
+      // It moved: what could have kept it from moving did not.
+      acts(e.side, key);
+      if (status.get(key) === 'par') rolled(e.side, 'cant', PARALYSED, false);
+      const sleep = asleep.get(key);
+      // Sleep Talk and Snore are used asleep, after the game said so: no waking.
+      if (sleep && !(data?.sleepUsable && sleep.at === turnsSeen)) {
+        const bird = has(user, 'earlybird');
+        if (!sleep.rest && sleep.n === (bird ? 0 : 1)) rolled(e.side, 'cant', SLEEPS_ON, false, mayBe(user, inGame, 'earlybird'));
+        asleep.delete(key);
+      }
+      if (data?.id === 'rest') asleep.set(key, { n: 0, at: null, rest: true });
+      if (frozen.has(key)) {
+        // A move that thaws its user is no roll, and neither is the third turn.
+        if (!data?.flags?.defrost && frozen.get(key) < 2) rolled(e.side, 'cant', STAYS_FROZEN, false);
+        frozen.delete(key);
+      }
+      // A Protect-like move straight after one that worked is a roll, once a `roll` line says how it went.
+      if (data?.stallingMove) {
+        const last = stalls.get(key), streak = last?.turn === turnsSeen - 1 ? last.streak : last?.turn === turnsSeen ? last.before : 0;
+        stalls.set(key, { turn: turnsSeen, streak: streak + 1, before: streak });
+      } else stalls.delete(key);
       const field = { ...board?.field, ...live };
       // Cloud Nine on the field: the weather does nothing.
       if ([...board?.mons.values() ?? []].some((x) => has(x, 'cloudnine', 'airlock'))) field.weather = '';
@@ -355,16 +455,30 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
         if (e.crit) { u.rec.crits += 1; u.mon.crits += 1; u.critLines += 1; }
         const c = critChance(u.data, u.user, u.board?.mons.get(key), u.inGame, u.raised);
         u.crit.expected += c.p; u.crit.unknown += c.open ? 1 : 0;
-        u.hit.set(key, { fainted: e.to === 0, hadStatus: !!status.get(key) });
+        u.hit.set(key, { fainted: e.to === 0, hadStatus: !!status.get(key), moved: acted.has(key) });
+        // A Fire move thaws what it hits.
+        if (u.data?.type === 'Fire' || u.data?.thawsTarget) frozen.delete(key);
+        const holderMon = u.board?.mons.get(key), answers = Object.keys(CONTACT).find((id) => has(holderMon, id));
+        if (answers && u.side !== e.side && touches(u.data, u.user)) {
+          // Spores do nothing to a Grass type, or through Overcoat or Safety Goggles.
+          const spores = answers === 'effectspore', safe = spores && (u.user?.types.includes('Grass') || has(u.user, 'overcoat') || holds(u.user, 'safetygoggles'));
+          if (!safe) contacts.push({ side: e.side, holder: mon(e.side, e.species), holderMon, attacker: u.key, attackerMon: u.user, field: u.field, inGame: u.inGame, hadStatus: !!status.get(u.key), came: false,
+            self: false, status: CONTACT[answers].map(([st]) => st), weights: Object.fromEntries(CONTACT[answers]), chance: CONTACT[answers].reduce((n, [, p]) => n + p, 0),
+            ...(spores && (mayBe(u.user, u.inGame, 'overcoat') || mayHold(u.user, u.inGame, 'safetygoggles')) ? { doubt: true } : {}) });
+        }
       }
+      // A confused Pokémon hit itself: the roll the game just showed came.
+      if (e.cause === 'confusion' && confused.delete(key)) sides[e.side].luck.cant.n += 1;
       if (down) lastLoss.set(key, u);
     }
     if (e.type === 'faint' && e.species) {
       const key = `${e.side}:${plain(e.species)}`, m = mon(e.side, e.species);
-      leaves(key);
+      leaves(key); gone.add(key); asleep.delete(key); frozen.delete(key);
       if (m.fainted) continue;
       m.fainted = true;
       const u = lastLoss.has(key) ? lastLoss.get(key) : creditOf(e);
+      // A hit took it down with a Focus Band on: its one chance in ten did not come.
+      if (u && u.side !== e.side && carries(bands, key, 'focusband')) rolled(e.side, 'other', FOCUS_BAND, false);
       if (u && u.side !== e.side) { u.mon.kos += 1; u.rec.kos += 1; }
       if (u?.hit.has(key)) u.hit.get(key).fainted = true;
     }
@@ -376,6 +490,47 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
         if (!c.self && !u.hit.has(key)) u.hit.set(key, { fainted: false, hadStatus: !!status.get(key) });
         cameTo(u, i, c.self ? 'self' : key);
       });
+    }
+    if (e.type === 'cant' && e.species) {
+      const key = `${e.side}:${plain(e.species)}`, m = known.get(key);
+      mon(e.side, e.species);
+      if (e.reason === 'flinch') {
+        // The side effect of a move that hit it this turn; under a sure flinch (Fake Out) no other can be told.
+        const from = uses.filter((u) => u.key !== key && (u.hit.has(key) || u.e.targets?.includes(`${e.side}.${e.slot}`)));
+        const sure = from.some((u) => sureFlinch(u.data));
+        const u = sure ? null : from.find((x) => x.chances.some((c, i) => c.flinch && !x.came.get(i)?.has(key)) && !x.hit.get(key)?.moved);
+        if (u) {
+          if (!u.hit.has(key)) u.hit.set(key, { fainted: false, hadStatus: !!status.get(key), moved: false });
+          cameTo(u, u.chances.findIndex((c, i) => c.flinch && !u.came.get(i)?.has(key)), key);
+        }
+        if (sure) for (const x of uses) if (x.hit.has(key)) x.hit.get(key).hidden = true;
+      }
+      // Asleep or frozen, the game never gets to say it flinched.
+      if (e.reason === 'slp' || e.reason === 'frz') for (const x of uses) if (x.hit.has(key)) x.hit.get(key).hidden = true;
+      if (e.reason === 'par') rolled(e.side, 'cant', PARALYSED, true);
+      if (e.reason === 'slp') {
+        const sleep = asleep.get(key) ?? { n: 0, at: null, rest: false };
+        if (!sleep.rest && sleep.n === (has(m, 'earlybird') ? 0 : 1)) rolled(e.side, 'cant', SLEEPS_ON, true, !!m && mayBe(m, inGameNow, 'earlybird'));
+        asleep.set(key, { ...sleep, n: sleep.n + 1, at: turnsSeen });
+      }
+      if (e.reason === 'frz') {
+        const n = frozen.get(key) ?? 0;
+        if (n < 2) rolled(e.side, 'cant', STAYS_FROZEN, true);
+        frozen.set(key, n + 1);
+      }
+      acts(e.side, key);
+    }
+    if (e.type === 'roll' && e.species) {
+      const key = `${e.side}:${plain(e.species)}`;
+      if (e.what === 'confusion') { rolled(e.side, 'cant', HITS_ITSELF, false); confused.add(key); }
+      if (e.what === 'hits' && typeof e.n === 'number') { const u = uses.findLast((x) => x.key === key); if (u) u.hits = e.n; }
+      if (e.what === 'item' && e.item === 'Quick Claw') sides[e.side].luck.other.n += 1;
+      if (e.what === 'item' && e.item === 'Focus Band') rolled(e.side, 'other', FOCUS_BAND, true);
+      if (e.what === 'protect') {
+        const run = stalls.get(key);
+        if (run?.turn === turnsSeen && run.before > 0) rolled(e.side, 'other', Math.max(1 / 729, 1 / 3 ** run.before), !e.failed);
+        if (e.failed) stalls.delete(key);
+      }
     }
   }
   settle();
@@ -395,8 +550,9 @@ export function gameStats(events, moveOf = () => undefined, seen = () => undefin
 // 'good' or 'bad' where a count is a whole event or more away from what was expected, else ''. More is the lucky
 // way for critical hits and side effects; for missed moves, fewer is. No miss at all is never marked lucky: a log
 // written before moves were marked as missed has none either, and cannot be told from a lucky one.
-export function luckTone(n, expected, moreIsLucky = true) {
-  if (Math.abs(n - expected) < 1 || (!moreIsLucky && n === 0)) return '';
+// `marked`: the count comes from lines a log has only since they were written (`cant`, `roll`); none counted says nothing.
+export function luckTone(n, expected, moreIsLucky = true, marked = false) {
+  if (Math.abs(n - expected) < 1 || ((!moreIsLucky || marked) && n === 0)) return '';
   return (n > expected) === moreIsLucky ? 'good' : 'bad';
 }
 
