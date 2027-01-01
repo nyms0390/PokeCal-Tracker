@@ -163,6 +163,22 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return status(id);
   }
 
+  // A player's name on one game, corrected by hand: kept on the line that starts the game, like any correction. With
+  // `all`, on every game of the import (a capture is one person's, so their name is the same in all of it).
+  function players(id, asked) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    finished(id);
+    const events = sessions.readLog(id);
+    const games = splitGames(events).filter((g) => g.events.length);
+    const at = sessions.games(id).map(gameKey).indexOf(asked?.game);
+    const name = typeof asked?.name === 'string' ? asked.name.trim() : null;
+    if (at < 0 || !['you', 'opp'].includes(asked?.side) || name === null || name.length > MAX_NAME) throw new HttpError(400, `A player's name goes on one side of a game of this battle, as text of at most ${MAX_NAME} characters.`);
+    const starts = new Set((asked.all === true ? games : [games[at]]).map((g) => g.match).filter(Boolean));
+    if (!starts.size) throw new HttpError(400, 'This game has no line that starts it, so there is nowhere to keep a name.');
+    sessions.saveLog(id, events.map((e) => (starts.has(e) ? { ...e, players: { you: e.players?.you ?? null, opp: e.players?.opp ?? null, [asked.side]: name || null } } : e)));
+    return status(id);
+  }
+
   const list = () => sessions.ids()
     .map((id) => { try { return status(id); } catch (e) { return { id, title: id, state: 'failed', message: e.message }; } })
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
@@ -473,10 +489,11 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
     if (sets && sets[2] === 'form' && req.method === 'POST') { let asked; try { asked = JSON.parse((await bytes(req, 1024)).toString('utf8')); } catch { throw new HttpError(400, 'That is not a form this Pokémon can be.'); } return { json: await saveForm(decodeId(sets[1]), asked ?? {}) }; }
     if (sets && sets[2] === 'team' && req.method === 'POST') return { json: await saveTeam(decodeId(sets[1]), (await bytes(req, MAX_TEAM)).toString('utf8')) };
-    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name|star)$/);
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name|star|players)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
       if (act[2] === 'star') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: star(id, data) }; }
+      if (act[2] === 'players') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: players(id, data) }; }
       if (act[2] === 'name') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: rename(id, data?.name) }; }
       if (act[2] === 'stop') return { json: await stopLive(id) };
       if (act[2] === 'revert') return { json: await revert(id) };

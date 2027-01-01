@@ -150,6 +150,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .battle-row.game .six .gap { width: 14px; }
 .battle-row.game .six .sprite, .battle-row.game .six .sprite img { width: 44px; height: 44px; background: none; font-size: var(--text-xs); }
 .battle-row.game .six .sprite.out { opacity: 0.32; filter: grayscale(1); }
+.battle-row.game .name .edit-name { width: 24px; height: 24px; min-height: 0; padding: 0; margin-left: -4px; color: var(--muted); opacity: 0.45; }
+.battle-row.game:hover .name .edit-name, .battle-row.game .name .edit-name:focus-visible { opacity: 1; }
+.battle-row.game .name .name-box { position: relative; z-index: 1; width: min(220px, 100%); min-height: 30px; padding: 2px 8px; font-weight: 700; }
 .battle-row button.star.on { color: #d4960a; }
 .battle-row button.star.on svg { fill: currentColor; }
 .muted { color: var(--muted); }

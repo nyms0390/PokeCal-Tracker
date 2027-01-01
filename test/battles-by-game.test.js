@@ -128,6 +128,31 @@ test('a star is kept with the import, for the game it was given to', async () =>
   assert.equal((await post('/api/logs/no-such/star', { game: '0', on: true })).status, 404);
 });
 
+test('a player\'s name is corrected on one game, or yours on every game of the import', async () => {
+  const made = await (await fetch(`${base}/api/import/file?name=turn-log.jsonl`, { method: 'POST', body: fixture('floette-window2') })).json();
+  const listed = async () => (await (await fetch(`${base}/api/logs`)).json()).find((s) => s.id === made.id);
+  const key = (g) => String(g.start);
+  const before = await listed();
+  // Their name, on the second game only.
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: key(before.games[1]), side: 'opp', name: '  Rival ' })).status, 200);
+  assert.deepEqual((await listed()).games.map((g) => g.players.opp), [before.games[0].players.opp, 'Rival', before.games[2].players.opp]);
+  // Your name, on every game of the import.
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: key(before.games[0]), side: 'you', name: 'nyms', all: true })).status, 200);
+  const after = await listed();
+  assert.deepEqual(after.games.map((g) => g.players.you), ['nyms', 'nyms', 'nyms']);
+  // Nothing else of the games moved, and the correction can be undone like any other.
+  assert.deepEqual(after.games.map((g) => [g.start, g.turns, g.winner]), before.games.map((g) => [g.start, g.turns, g.winner]));
+  assert.equal(after.edited, true);
+  // An empty name is a name not read.
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: key(before.games[1]), side: 'opp', name: '' })).status, 200);
+  assert.equal((await listed()).games[1].players.opp, null);
+  // Not a game of this import, not a side, not a name.
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: 'nope', side: 'opp', name: 'x' })).status, 400);
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: key(before.games[0]), side: 'both', name: 'x' })).status, 400);
+  assert.equal((await post(`/api/logs/${made.id}/players`, { game: key(before.games[0]), side: 'opp', name: 'x'.repeat(200) })).status, 400);
+  assert.equal((await post('/api/logs/no-such/players', { game: '0', side: 'opp', name: 'x' })).status, 404);
+});
+
 test('the list is given the picture of every Pokémon by its name', async () => {
   const sprites = await (await fetch(`${base}/api/sprites`)).json();
   assert.equal(typeof sprites.Garchomp, 'string');

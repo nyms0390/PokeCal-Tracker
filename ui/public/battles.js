@@ -49,6 +49,7 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     save: icon('<path d="M8 2.5v7.5M4.8 7.2 8 10.4l3.2-3.2M3 13h10"/>'),
     remove: icon('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/>'),
     star: icon('<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/>'),
+    edit: icon('<path d="M10.8 2.8l2.4 2.4M3 13l.6-3 7.2-7.2 2.4 2.4L6 12.4z"/>', ' style="width:14px;height:14px"'),
     search: icon('<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/>'),
   };
 
@@ -129,6 +130,33 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     return node;
   };
 
+  // The pencil beside a player's name: the name becomes a box, Enter keeps what was typed and Escape leaves it. Your
+  // name is kept on every game of the import, theirs on this game.
+  function nameEditor(r, side, shown, holder) {
+    const pencil = el('button', { type: 'button', className: 'quiet plain icon edit-name', innerHTML: ICONS.edit, title: t('Correct the name') });
+    pencil.setAttribute('aria-label', side === 'you' ? t('Correct your name') : t('Correct the name of {name}', { name: shown }));
+    pencil.addEventListener('click', () => {
+      const box = el('input', { type: 'text', className: 'name-box', value: r[side].player ?? '', maxLength: 40 });
+      box.setAttribute('aria-label', side === 'you' ? t('Your name') : t('Their name'));
+      let done = false;
+      const keep = async (save) => {
+        if (done) return;
+        done = true;
+        if (save && box.value.trim() !== (r[side].player ?? '')) {
+          try { await api(`/api/logs/${encodeURIComponent(r.id)}/players`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ game: r.key, side, name: box.value, all: side === 'you' }) }); say(''); } catch (e) { say(e); }
+          return refresh();
+        }
+        redraw();
+      };
+      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') keep(true); if (e.key === 'Escape') keep(false); });
+      box.addEventListener('blur', () => keep(true));
+      holder.replaceChildren(box);
+      box.focus();
+      box.select();
+    });
+    return pencil;
+  }
+
   // A game: its result and time, their side, your side, and the star, Save and Delete. The whole row opens the game:
   // their name is the link, stretched over the row (app.css), and the buttons lie above it.
   function gameRow(r, rows) {
@@ -145,12 +173,16 @@ export function battleList(host, { empty, some, onRemoved = () => {} }) {
     const saver = el('button', { type: 'button', className: 'quiet plain icon', innerHTML: ICONS.save, title: t('Save as a file') });
     saver.setAttribute('aria-label', t('Save {title} as a file', { title: called }));
     saver.addEventListener('click', () => save(r.log));
+    // A running capture's log is still being written, so its names are corrected once it has stopped.
+    const theirHead = el('div', { className: 'name' }), yourHead = el('div', { className: 'name' });
+    theirHead.append(...[open, r.live ? null : nameEditor(r, 'opp', theirs, theirHead), r.log.name ? el('span', { className: 'pill', textContent: r.log.name }) : null].filter(Boolean));
+    yourHead.append(...[el('span', { className: shownName(r, rows) ? '' : 'unread', textContent: yours }), r.live ? null : nameEditor(r, 'you', yours, yourHead), teamName].filter(Boolean));
     const line = el('div', { className: `battle-row game opens ${r.result}` },
       el('div', { className: 'result' }, el('span', { className: `pill ${look}`.trim(), textContent: t(word) }), el('span', { className: 'time', textContent: [time, tn(r.turns, '{n} turn', '{n} turns')].filter(Boolean).join(' · ') }),
         r.log.message ? el('span', { className: 'status-line', textContent: t('Ended early: {why}', { why: told(r.log.message) }) }) : null),
-      el('div', { className: 'side' }, el('div', { className: 'name' }, open, r.log.name ? el('span', { className: 'pill', textContent: r.log.name }) : null), six(r.opp.six)),
+      el('div', { className: 'side' }, theirHead, six(r.opp.six)),
       el('span', { className: 'vs', textContent: t('vs') }),
-      el('div', { className: 'side' }, el('div', { className: 'name' }, el('span', { className: shownName(r, rows) ? '' : 'unread', textContent: yours }), teamName), six(r.you.six)),
+      el('div', { className: 'side' }, yourHead, six(r.you.six)),
       // A capture that is running is stopped on its own page, not deleted from under it.
       el('span', { className: 'actions' }, starButton, saver, r.live ? null : removerOf(r.log, r.log.name ?? r.log.title ?? called, r.of)));
     line.dataset.id = r.id;
