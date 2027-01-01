@@ -23,6 +23,7 @@ import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { clockSeconds, youtubeUrl } from './youtube.mjs';
 import { screenText } from './screens.mjs';
+import { teamView } from './team-view.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
 export { stopProcess } from './jobs.mjs';
@@ -30,7 +31,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/item-pictures.mjs': 'item-pictures.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -95,6 +96,7 @@ function speciesIn(events) {
   const names = new Set();
   for (const e of events) {
     for (const k of ['species', 'in', 'out', 'form']) if (typeof e[k] === 'string') names.add(e[k]);
+    for (const s of teamView(e.yourTeam).sets) names.add(s.species);
     if (e.type === 'turn') for (const side of Object.values(e.active ?? {})) for (const m of Object.values(side ?? {})) if (m?.species) names.add(m.species);
   }
   return names;

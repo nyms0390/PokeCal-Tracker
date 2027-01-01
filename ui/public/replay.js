@@ -7,7 +7,7 @@ import { editor } from './edit.js';
 import { knowNames, namesAsked, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 
-import { $, el, say, api, clock } from './shared.js';
+import { $, el, itemIcon, say, api, clock } from './shared.js';
 import { battleList } from './battles.js';
 import * as share from './share.js';
 import { theirSets } from './their-sets.js';
@@ -556,18 +556,20 @@ function showTeam(match) {
   const screen = v.source === 'team-screen';
   $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })}` : ''}`;
   $('[data-team-copy]').onclick = () => copy(text);
-  $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
+  $('[data-team-sets]').replaceChildren(...v.sets.map((s, i) => {
+    const picture = sprite(`own.${i}`, s.species); // by its place: a misread team can name one Pokémon twice
+    const item = s.item ? [itemIcon(s.item, nameOf('item', s.item)), nameOf('item', s.item)] : [];
     const why = t(s.missing.length > 1 ? 'item and ability not read' : s.missing.length ? `${s.missing[0]} not read` : 'not read');
     if (s.fromPreview) {
-      return el('div', { className: 'team-set' },
+      return el('div', { className: 'team-set' }, picture,
         el('div', { className: 'team-set-head' }, el('strong', { textContent: nameOf('pokemon', s.species) })),
-        el('div', { className: 'supporting', textContent: [s.item && nameOf('item', s.item), t('from team preview, not on the sheet')].filter(Boolean).join(' · ') }));
+        el('div', { className: 'supporting' }, ...item, `${s.item ? ' · ' : ''}${t('from team preview, not on the sheet')}`));
     }
     const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: t(s.exact ? 'Exact' : 'Stat points not read') }) : null;
-    const facts = [s.item ? nameOf('item', s.item) : screen ? t('item not read') : null, s.ability && nameOf('ability', s.ability), s.nature && nameOf('nature', s.nature)].filter(Boolean).join(' · ');
-    return el('div', { className: 'team-set' },
+    const facts = [!s.item && screen ? t('item not read') : null, s.ability && nameOf('ability', s.ability), s.nature && nameOf('nature', s.nature)].filter(Boolean).join(' · ');
+    return el('div', { className: 'team-set' }, picture,
       el('div', { className: 'team-set-head' }, el('strong', { textContent: s.nickname ? `${s.nickname} (${nameOf('pokemon', s.species)})` : nameOf('pokemon', s.species) }), pill),
-      facts ? el('div', { className: 'supporting', textContent: facts }) : null,
+      s.item || facts ? el('div', { className: 'supporting' }, ...item, `${s.item && facts ? ' · ' : ''}${facts}`) : null,
       screen ? el('div', { className: s.exact ? 'sps' : 'supporting', textContent: s.exact ? spsText(s.sps) : t('Stat points assumed ({why})', { why }) }) : null,
       s.moves.length ? el('div', { className: 'moves' }, ...s.moves.map((m) => el('span', { className: 'pill', textContent: nameOf('move', m) }))) : null);
   }));

@@ -1,5 +1,6 @@
 // What both pages use: element helpers, the status line, and calls to ui/server.mjs.
 import { onLocaleChange, t, told } from './i18n.mjs';
+import { itemPicture } from './item-pictures.mjs';
 
 export const $ = (sel) => document.querySelector(sel);
 export const el = (tag, props = {}, ...children) => {
@@ -7,6 +8,19 @@ export const el = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c != null));
   return node;
 };
+// The picture of an item, its English name given. The first letter of `label` shows until it has loaded, and stays if
+// it can't be: a picture that loaded once is there at once the next time, so cards drawn again do not blink.
+const loaded = new Set();
+export function itemIcon(name, label) {
+  const box = el('span', { className: 'item-icon letter', textContent: label.slice(0, 1) }), src = itemPicture(name);
+  if (!src) return box;
+  const img = el('img', { alt: '' });
+  const show = () => { loaded.add(src); box.classList.remove('letter'); box.replaceChildren(img); };
+  img.addEventListener('load', show, { once: true });
+  img.src = src;
+  if (loaded.has(src)) show();
+  return box;
+}
 // say('Copying {name}…', { name }): a text of the page. say(error) and say(text) also take what the server wrote.
 // Kept in English, so that it changes with the language.
 let line = () => '';

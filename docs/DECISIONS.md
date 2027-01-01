@@ -639,3 +639,11 @@ The owner asked whether the review runs in real time, had it looked into ("Go ah
 - **After the wait between games** the tab goes back to Their sets when it was open before; the wait itself still opens Your team.
 - **Cards open from turn 1.** The owner tried it live: "I only check for one turn, and the card can't be expanded." A card nothing was read of had only "Spread unknown". They chose to have it open to the ladder's most used items and spreads and said "Accepted." to the sketch: grey and marked "usage", because everywhere else on this tab a % is a chance worked out. `reviewLog` returns `setsOf` for it, so the card starts from the very sets the review then narrows. The shares are the ladder's own figures: scaled up to 100% of the listed spreads, as a chance is, Rillaboom's top spread would say 28% where 6% of the ladder plays it.
 - **Not tried**: a real capture on the owner's Mac, Safari. Live help is never for official tournaments (`design.md`).
+
+## Pictures on Your team, sharper item pictures (2027-01-01)
+
+The owner, with a picture of Your team: "Pokemon sprite & item icon"; with one of Their sets: "The item sprite is low resolution".
+
+- **Your team**: each card has the Pokémon's sprite at its left and the item's picture before the item's name. Of two sketches he chose this one over the item at the card's right edge, as Their sets has it.
+- **Item pictures** were cut from Showdown's sheet, 24 px each and drawn at 24 and 32 px on screens with twice the pixels. They are now 160 px. No single collection found has all 178 items of the catalog at that size in one style, so two are used, `tmwork1/poke-sprites` and, for the newest Mega Stones and two more items, `PokeAPI/sprites`. The browser loads them from GitHub at a fixed commit, as it loads the sprites from Showdown; none is in this repository. An item that is in neither shows its first letter, and a test names any the catalog gains.
+- The Pokémon's sprites stay Showdown's.
