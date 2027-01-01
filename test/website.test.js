@@ -106,6 +106,9 @@ test('a saved OCR file is parsed in the browser into the battle the app makes of
     assert.ok(Object.keys(full.json.pokemon).length >= 4, 'the Pokémon come with their pictures and types');
   }
   await both('GET', '/api/logs');
+  // Totals: the same numbers for every game, from the moves the site carries.
+  const totals = await both('GET', '/api/totals');
+  assert.ok(Object.values(totals.json).flat().length >= 3 && Object.values(totals.json).flat().every((g) => g.sides.you.luck.crits.of >= 0));
 });
 
 test('the app answers while a long reading is parsed: a capture goes on giving its pictures', async () => {

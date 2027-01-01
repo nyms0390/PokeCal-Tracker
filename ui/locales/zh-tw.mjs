@@ -156,6 +156,27 @@ export const MESSAGES = {
   'Correct the name': '修正名稱', 'Correct your name': '修正你的名稱', 'Correct the name of {name}': '修正 {name} 的名稱', 'Your name': '你的名稱', 'Their name': '對手的名稱',
   'Star {title}': '為 {title} 加上星號', 'Remove the star from {title}': '移除 {title} 的星號', 'Name not read': '未讀到名稱', '{name}, not picked': '{name}，未出場', '{won} won, {lost} lost': '{won} 勝 {lost} 敗',
   '{kept} of {all} games': '{all} 場中的 {kept} 場', 'No game fits.': '沒有符合的對戰。', 'Delete "{title}" and all {n} of its games?': '要刪除「{title}」和其中全部 {n} 場對戰嗎？',
+
+  // Totals
+  Totals: '統計', 'Totals · PokéCal Tracker': '統計 · PokéCal 對戰紀錄', Games: '場數', 'Won, {won}–{lost}': '勝率，{won} 勝 {lost} 敗', 'Knock-outs, yours – theirs': '擊倒數，我方 – 對手',
+  'Knock-outs': '擊倒', 'Damage dealt a game': '每場造成的傷害', 'Damage dealt': '造成傷害', 'Damage taken': '受到傷害', 'Turns a game': '每場回合數', 'Won–Lost': '勝–敗', 'Last played': '最近對戰',
+  'Your teams': '你的隊伍', 'Team not read': '未讀到隊伍', 'Games with no team read': '未讀到隊伍的對戰', 'Every game': '所有對戰', 'All teams': '所有隊伍', 'Open {name}': '開啟{name}',
+  'Most knock-outs': '擊倒最多', 'Most damage a game': '每場傷害最高', 'Most picked': '最常出場', You: '我方', Them: '對手', 'About {title}': '關於「{title}」',
+  Luck: '運氣', 'Critical hits': '擊中要害', 'Missed moves': '招式未命中', 'Side effects triggered': '追加效果發動', '{n} expected': '預期 {n}',
+  'of {n} hit': '/ {n} 次命中', 'of {n} hits': '/ {n} 次命中', 'of {n} move': '/ {n} 次招式', 'of {n} moves': '/ {n} 次招式', 'of {n} chance': '/ {n} 次機會', 'of {n} chances': '/ {n} 次機會',
+  'How often each happened, against how often the moves’ own chances say it should: a critical hit once in 24 hits, a miss by the move’s accuracy, a side effect by its chance. Abilities, items and weather are not counted. Green is luckier than expected by one or more, red unluckier.': '各項實際發生的次數，對照招式本身的機率所預期的次數：擊中要害為每 24 次命中 1 次，未命中依招式的命中率，追加效果依其發動機率。特性、道具和天氣不列入計算。綠色表示比預期幸運 1 次以上，紅色表示比預期不幸 1 次以上。',
+  'Every Pokémon of theirs that fainted is one of yours, whatever made it faint, and the other way round.': '對手每有一隻寶可夢倒下，不論原因，都算我方的一次擊倒；反之亦然。',
+  'Added up over every Pokémon you hit, in % of that Pokémon’s own HP. Each of theirs has 100%, so one game can pass 100%.': '對你打中的每隻寶可夢造成的傷害加總，以該寶可夢自身 HP 的百分比計算。對手每隻寶可夢各有 100%，所以一場對戰可以超過 100%。',
+  'Added up over every Pokémon it hit, in % of that Pokémon’s own HP. Each of theirs has 100%, so one game can pass 100%.': '對它打中的每隻寶可夢造成的傷害加總，以該寶可夢自身 HP 的百分比計算。對手每隻寶可夢各有 100%，所以一場對戰可以超過 100%。',
+  'Here: for each game it was picked in.': '此處為它每場出場的平均。',
+  'The HP it lost for each game it was picked in, where its HP was read. Healing is not taken off, so it can pass 100%.': '它每場出場平均失去的 HP，只計算有讀到 HP 的部分。回復量不會扣除，所以可以超過 100%。',
+  'How many of this team’s games it was brought to.': '這支隊伍的對戰中，它被選上場的場數。',
+  'Side effects of its moves that came, such as a lowered stat or a status, for moves whose chance is below 100%.': '它的招式實際發動的追加效果，例如降低能力或異常狀態，只計算發動機率低於 100% 的招式。',
+  'What one hit took from one Pokémon on average, in % of its HP, over the hits whose damage was read.': '每次命中平均對一隻寶可夢造成的傷害，以其 HP 的百分比計算，只計算有讀到傷害的命中。',
+  Picked: '出場', Led: '首發', 'Turns on field': '在場回合', Crits: '要害', Missed: '未命中', Effects: '追加效果', '{n} of {all}': '{n} / {all}', 'of {n}': '/ {n}', Used: '使用', 'Damage a hit': '每次命中傷害',
+  Moves: '招式', 'Moves used': '使用的招式', 'No move read': '未讀到招式', Against: '對手', When: '時間', 'You picked': '你的出場', 'Open the game against {name}': '開啟與 {name} 的對戰',
+  'Picked {n} of {all}': '{all} 場中出場 {n} 場', 'led {n}': '首發 {n} 場', '{name}: choose another team': '{name}：選擇其他隊伍', 'How the team is shown': '隊伍的顯示方式', Table: '表格', Cards: '卡片',
+  'Against {name}': '對戰 {name}', 'Open the battle': '開啟對戰', 'Pokémon left': '剩餘寶可夢', '{n} with no result': '{n} 場無結果',
   vs: '對', Open: '開啟', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 

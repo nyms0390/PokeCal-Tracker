@@ -16,14 +16,14 @@ PokéCal is pinned to one commit, so its weekly data updates don't change review
 
 Checks on GitHub: `.github/workflows/ci.yml` runs `npm install` and `npm test` on Linux and Windows for every pull request and every push to `main` (no videos, ffmpeg or model needed, and no secrets). It shows a ✓ or ✗ on each PR.
 
-## App (Import and Battle)
+## App (Import, Battle and Totals)
 
 ```sh
 npm install   # once, and again after an update that adds a package
 npm start   # opens http://127.0.0.1:4173 in the browser; Ctrl-C stops it
 ```
 
-Two pages, on this machine only: **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
+Three pages, on this machine only: **Totals** adds up the saved games by team, by Pokémon and by move, with each battle's numbers and its luck against what the moves' chances give; **Import** takes a video, a live capture (share a window or screen from the browser, or pick OBS Virtual Camera, a capture card or the whole screen; it runs until you press Stop capture), a saved turn log or a saved OCR file and gives a turn log; **Battle** follows a live capture while you play, and plays a saved battle back step by step (field, HP, moves, switches) with play, pause, stepping and a turn bar. Its Edit button corrects the log: change, add or delete a step, start a new game at a step, or join a game with the one before. Imports are kept in `sessions/` (not in git). Design, what is built and what is not: [docs/ui.md](docs/ui.md).
 
 ## Desktop app
 

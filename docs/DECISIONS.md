@@ -654,3 +654,17 @@ The owner asked for a plan to manage saved battles and settled it in sketches. T
 - **A saved file says when it was played** (2027-01-01, the owner after moving his battles by Save and Import: "The battles is recognized as upload time, not play time.", "I can't upload multiple files at the same time."). Save writes a first line `{"type":"saved", created, played?, stars?, name?}`; Import reads it and leaves it out of the turn log, so the turn-log format is unchanged. Files saved earlier carry no time and cannot be dated. Import takes several files at once.
 - **Known limits**: a star goes by the game's start time, so it is lost when a correction removes or moves the game's first turn; a live game's time is off after the Game screen was changed mid-capture, because the reader's clock restarts.
 - **Not tried**: Safari, the website, the desktop app, a capture that is running.
+
+## Totals, and a mark on a move that missed (2027-01-01)
+
+The second part of the plan for saved battles, built to the sketches the owner accepted (the Totals tab and its three pages).
+
+- **A tab of its own.** Import, Battles and Totals are three tabs. The Battle page holds what happens in a game; statistics live under Totals and the Battle page gets none.
+- **Three pages**: all teams, one team, one battle, each reached from the one before by its rows, with a round arrow back and no text link. The team is the page's title and opens the menu of teams. Table is a team's first mode, Cards the other.
+- **Explained by an "i"**, a small drawn circle at the column's heading that opens a white note with a bold title. Never a line under a title or a footnote.
+- **One battle**: the three comparisons on top, then a thinner Luck line in this order: critical hits, missed moves, side effects triggered, each you against them as "N of M" with what was expected; then Yours and Theirs stacked at full width, with Crits, Missed and Effects as three grey columns after a thin line. The all-teams page has one such Luck line too.
+- **The turn log marks a missed move** ("Yes, add it to the move line"). The parser read the miss message and wrote nothing. A `move` line now carries `missed`, the places it missed as `targets` writes them, `[]` when the message names no target (`docs/design.md`). Nothing else in the turn log or in `ocr.jsonl` changed. Logs written before have no mark, so their games show no missed move.
+- **Records go by side**, as decided on 2026-12-31, and a team is its six.
+- **Decided while building** (the rules are in `docs/ui.md`, "Totals"): expected values use only the move's own accuracy, critical-hit ratio and side-effect chance from the pinned PokéCal catalog; HP lost that no message explained goes to the other side's last damaging move of the turn; a side effect counts only where the log can show it (a stat change or a status), so a flinch is left out; a figure is coloured where it is one or more away from what was expected, and no miss at all is never coloured, since an older log looks the same; a Pokémon's knock-outs are those its moves are credited with, a side's are the other side's faints.
+- **Differs from the sketches**: a team's last day and a game's time and turns are columns of their own, not a grey second line; the Luck line names its two sides; "Any time" and Rename are not built; the tables are not sortable.
+- **Not tried**: Safari, the desktop app, a capture that is running, a log that has a `missed` mark from a real game (none was recorded since the mark exists).

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The tracker's local app: two pages (Import, Battle) served on this machine only. docs/ui.md has the design.
+// The tracker's local app: three pages (Import, Battle, Totals) served on this machine only. docs/ui.md has the design.
 //   node ui/server.mjs [--port 4173] [--sessions <dir>] [--max-upload-gb 8] [--no-open]      (npm start)
 // This file answers HTTP requests and says what each import does. The sessions folder is ui/sessions.mjs and
 // running work is ui/jobs.mjs. None of them holds tracker logic: Import runs the same scripts the command
@@ -16,6 +16,7 @@ import { baseOf, isPlaying, splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
 import { gameKey } from './games-model.mjs';
+import { gameStats, moveFacts } from './totals-model.mjs';
 import { createJobs } from './jobs.mjs';
 import { createLocator } from './locator.mjs';
 import { createReviewer } from './reviewer.mjs';
@@ -31,7 +32,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/games-model.mjs': 'games-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/games-model.mjs': 'games-model.mjs', '/totals.html': 'public/totals.html', '/totals.js': 'public/totals.js', '/totals-model.mjs': 'totals-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -71,6 +72,10 @@ async function pokemonInfo(names) {
 }
 // Species -> sprite id for every Pokémon, for the Battles list, which shows many at once.
 const spriteIds = async () => { await pokemonInfo([]); return Object.fromEntries([...(await catalog)].map(([name, info]) => [name, info.spriteId])); };
+
+// A move of the pinned PokéCal catalog by name, for Totals: its accuracy, its category and the chance of its side effect.
+let moves;
+const moveLookup = () => (moves ??= (async () => moveFacts(JSON.parse(readFileSync(join(POKECAL_DIR, 'public/mcp-catalogs/moves.json'), 'utf8'))))().catch((e) => { moves = undefined; throw e; }));
 
 // The Traditional Chinese names of what a log and the review name, by kind and English name, as PokéCal shows them.
 let chinese;
@@ -182,6 +187,23 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
   const list = () => sessions.ids()
     .map((id) => { try { return status(id); } catch (e) { return { id, title: id, state: 'failed', message: e.message }; } })
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
+
+  // Totals: import -> the numbers of each of its games (ui/totals-model.mjs gameStats), in the order the list of
+  // battles has them (sessions.mjs summarize). Worked out again only for a log that changed.
+  const counted = new Map(); // id -> { rev, games }
+  async function totals() {
+    const moveOf = await moveLookup(), out = {};
+    for (const id of sessions.ids()) {
+      try {
+        if (!sessions.hasLog(id)) continue;
+        const rev = sessions.rev(id);
+        if (counted.get(id)?.rev !== rev) counted.set(id, { rev, games: splitGames(sessions.readLog(id)).filter((g) => g.events.length).map((g) => gameStats(g.events, moveOf)) });
+        out[id] = counted.get(id).games;
+      } catch { /* a folder removed meanwhile, or a log that cannot be read: the list of battles says so */ }
+    }
+    for (const id of counted.keys()) if (!(id in out)) counted.delete(id);
+    return out;
+  }
 
   async function importFile(name, text) {
     const lines = parseLines(text);
@@ -462,6 +484,7 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const p = url.pathname;
     if (req.method === 'GET' && STATIC[p]) return { file: join(here, STATIC[p]) };
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
+    if (req.method === 'GET' && p === '/api/totals') return { json: await totals() };
     if (req.method === 'GET' && p === '/api/limits') return { json: { maxUploadBytes } };
     if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
     if (req.method === 'GET' && p === '/api/captures') return { json: (await captureList()).map(({ id, label }) => ({ id, label })) };
