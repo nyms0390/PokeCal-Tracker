@@ -706,3 +706,9 @@ Step 1 is built: `game-state.mjs` (`docs/design.md`, "One game model"). `Battle`
 - **Differences between the parser's state and the loop's were kept, not settled**: they are listed in `docs/design.md`. Each one that is settled later changes output and is the owner's call.
 - **Not moved**: the faint counts, the last move, HP during a turn and the names met so far, each for the reason in that list.
 
+Step 2 is built (2027-01-02): `sightings.mjs` (`docs/design.md`, "Sightings") groups the reads of the message box and of the pop-up boxes into sightings, knowing nothing of the game, with one rule and two numbers.
+
+- **It changes no output**: the fixtures and the 14 saved readings (31 games) give the same turn logs and sentence lists, byte for byte; a review is made from the turn log alone.
+- **Gone from the parser**: the pop-up grouping of its own (`showings`' 2.5 s and 20 %), and the 1 s window of the start-lost rule, which asks the sighting instead.
+- **Kept until step 3, reading from sightings**: scroll carry, stray mark, start lost, the 2.5 s merge of equal sentences, unfinished tails and the vote. Scroll carry, stray mark and the merge were tried on the sighting alone, and so was leaving out every tail of a heavier candidate: each changed a line somewhere, some for the better. None of those changes was taken, since this step is to change nothing.
+- **Not done**: HP plates and choose screens as sightings.

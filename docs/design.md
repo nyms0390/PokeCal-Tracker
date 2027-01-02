@@ -53,6 +53,24 @@ This is step 1 of rebuilding the parser so that it needs no rule written for a s
 | HP | the last reading, in percent | worked out after all lines are read (`lastKnown`, `ownMax`) | not moved |
 | Names met so far | the Pokémon its events named | also the team preview and the plates of later screens (`known`) | not moved: it is a reading aid |
 
+## Sightings
+
+`sightings.mjs` is the evidence layer between the reader's samples and the parser. The reader samples the message box and the pop-up boxes several times while one text stands there, and each sample is a reading of its own: half typed, whole, with a glyph wrong, scrolled up a line, on its way out. A sighting is one text as it stood on screen:
+
+```
+{ kind: 'message' | 'popup', t0, t1,
+  reads: [{ t, frame, lines, head, text, x?, conf? }],   every reading, in order; head = the lines that had scrolled out above
+  texts: [{ text, reads, weight, first }] }              the distinct texts read, heaviest first
+```
+
+- **It knows nothing of the game**: no Pokémon, moves, sides, templates or language. It knows how a text comes to a place on a screen and leaves it. The parser hands it the lines it takes for text and gets sightings back.
+- **It drops nothing and chooses nothing.** A garbled read, a half-typed one and the tail of a message on its way out stay in the sighting as reads and as candidates; `weight` (the number of reads that gave the text, less what it lacks of the longest candidate's length) says how much speaks for each.
+- **One grouping rule.** A reading belongs to the open sighting when it comes within `SAME_GAP_S` of its last read and is (1) more of what the read before it gave, (2) a text the sighting already gave, but for a slip, (3) in a message box, the box scrolled: its first lines are the last lines of what stood there, so the lines above go before it (`head`), or (4) what is left of a text the sighting gave: its end in a message box, which scrolls up, its start in a pop-up, which slides back. Anything else starts a new sighting. A message is compared as one text, a pop-up line by line.
+- **Two numbers**, both at the top of the file: `SAME_GAP_S` = 2.5 s, the longest time between two reads of a text that still stands (the reader looks again every 2 s at the latest), and `SLIP_SHARE` = 0.2, the share of the longer line's glyphs in which two reads of it may differ.
+- The rule only looks back, so a reading that is still growing (a live capture is parsed again every 2 s) gives the same sightings as before, with the last one longer.
+
+This is step 2 of the rebuild (`docs/DECISIONS.md`, 2027-01-02) and changes no output. Pop-ups are grouped by it alone. For messages the parser still picks the sentences with its older rules (scroll carry, stray mark, start lost, the 2.5 s merge, unfinished tails, the vote), which now take their reads from the sightings; that part of `parse.mjs` is marked to be removed by step 3, whose solver reads `texts` instead. HP plates and choose screens are not sightings yet.
+
 ## Trial results (2026-10-30)
 
 | Trial | Source | Result |

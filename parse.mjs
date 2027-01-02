@@ -8,6 +8,7 @@ import { creditDisguise } from './disguise.mjs';
 import { canTarget, GameState, hpShareOf, SETTERS, SETTING_ABILITIES, SETTING_MOVES, SINGLE_TARGET, SPREAD_TARGET, TEAM_SIZE } from './game-state.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm, speciesName, battleForm, sameInBattle } from './lexicon.mjs';
+import { messageSightings, popupSightings } from './sightings.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
@@ -130,27 +131,12 @@ const nameSide = (who) => {
 
 // ---------- pop-ups ----------
 // A pop-up (an ability, an item) stays up for a second or two and is read several times, as it slides in, stands and
-// goes; the reader looks at a standing one again every 2 s at least. Reads in a row whose lines are near each other
-// are one showing, dated from the first. Its reads come in the order to try them: what most reads say first, of
-// those the longer (the pop-up further in). Another Pokémon's pop-up differs by a name, which is no near line.
-const SHOWING_GAP_S = 2.5;
-const nearLine = (a, b) => a.startsWith(b) || b.startsWith(a) || levenshtein(a, b) <= Math.floor(Math.max(a.length, b.length) * 0.2);
+// goes. Each showing is one sighting (sightings.mjs), dated from its first read. Its reads come in the order to try
+// them: the sighting's candidates, what most reads say first, of those the longer (the pop-up further in). A pop-up
+// has two lines: a read of fewer is none.
 function showings(frames, region) {
-  const texts = (f) => lines(f, region).map((l) => l.text.trim());
-  const key = (f) => texts(f).join('\n');
-  const out = [];
-  for (const f of frames) {
-    if (lines(f, region).length < 2) continue;
-    const ls = texts(f), last = out.at(-1);
-    if (last && f.t - last.end <= SHOWING_GAP_S && ls.length === last.lines.length && ls.every((l, i) => nearLine(l, last.lines[i]))) { last.end = f.t; last.lines = ls; last.reads.push(f); }
-    else out.push({ t: f.t, end: f.t, lines: ls, reads: [f] });
-  }
-  return out.map(({ t, reads }) => {
-    const count = new Map();
-    for (const f of reads) count.set(key(f), (count.get(key(f)) ?? 0) + 1);
-    const fs = [...new Map(reads.map((f) => [key(f), f])).values()].sort((a, b) => count.get(key(b)) - count.get(key(a)) || key(b).length - key(a).length);
-    return { t, fs };
-  });
+  const readings = frames.filter((f) => lines(f, region).length >= 2).map((f) => ({ t: f.t, frame: f.frame, f, lines: lines(f, region).map((l) => ({ ...l, text: l.text.trim() })) }));
+  return popupSightings(readings).map((s) => ({ t: s.t0, fs: s.texts.map((c) => s.reads[c.first].f) }));
 }
 
 // ---------- nicknames ----------
@@ -333,7 +319,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const endsResult = (l, before) => !EN && before != null && RESULT.test(before.text.replace(/\s+/g, '')) && /\S\s*[！!]\s*$/.test(l.text);
   const frameLines = (f) => rows(lines(f, 'msg'))
     .filter((l, i, all) => endsResult(l, all[i - 1]) || (!JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text))))
-    .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, ''))));
+    .map((l) => ({ ...l, text: EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, '')) }));
   // The recogniser can return Simplified forms of the template keywords: map those characters only.
   const toTraditional = (t) => t.replace(/复制/g, '複製').replace(/./gu, (c) => SIMPLIFIED[c] ?? c);
   // OCR drops spaces in tight kerning: "Kingambit'sAttack rose!", "Aerodactyl usedTailwind!", "Attackrose!".
@@ -373,16 +359,25 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   const sameBox = (a, b) => { const A = bare(a), B = bare(b); return !!A && levenshtein(A, B) <= Math.max(1, Math.floor(Math.max(A.length, B.length) * 0.1)); };
 
   const aMessage = (r) => TEMPLATES.some((tp) => tp.re.test(r));
-  const boxes = []; // the message box on each sample: {f, msg, parts, rest, pieces}
+  // The evidence: each message as it stood in the box, with every read of it (sightings.mjs).
+  const sightings = messageSightings(frames.map((f) => ({ t: f.t, frame: f.frame, f, lines: frameLines(f) })).filter((r) => r.lines.length), { joiner: EN ? ' ' : '' });
+  // ---- TO BE REMOVED BY STEP 3 (docs/DECISIONS.md, 2027-01-02): the text of a sighting, chosen the old way. ----
+  // From here to the sentences' vote, the rules that were written for single cases still pick the sentences, so
+  // that this step changes no output. They take their reads from the sightings, never from the frames. The
+  // solver of step 3 reads a sighting's candidates instead, and these go: the scroll carry (a sighting's reads
+  // already have their `head`), strayMark, midway, the 2.5 s dedupe, the tails and the vote.
+  const boxes = []; // each read of each sighting: {f, s: its sighting, msg, parts, rest, pieces}
   const sentences = []; // {text, t, frame, last}
   const tails = []; // text after the last sentence end in a frame: {text, t, frame}
   const shown = []; // the message box as read on the samples before, whole messages: {ls, t}
   let carry = null; // the lines that scrolled out above the message now in the box: {head, under: the line it goes on from, t}
-  for (const f of frames) {
-    let ls = frameLines(f);
-    if (!ls.length) continue;
+  for (const { s, r } of sightings.flatMap((s) => s.reads.map((r) => ({ s, r })))) {
+    const f = r.f;
+    let ls = r.lines;
     // The two-line box scrolls a long message: the old 2nd line moves up ("對手的大狃拉和 / 對手的烈咬陸鯊的" then
-    // "對手的烈咬陸鯊的 / 攻擊降低了！"). When this frame starts with the last line of a message read in the 2 s before,
+    // "對手的烈咬陸鯊的 / 攻擊降低了！"). A sighting's reads say the same as `head`, and once more often: where a comma is
+    // read in the second half only some of the time, this rule lets go of the first half and the sighting keeps it.
+    // When this frame starts with the last line of a message read in the 2 s before,
     // one that ended mid-sentence, the two are one message. Both halves are read many times: the first half is
     // worded as most of its reads say, and goes before every read of the second.
     const follows = (line) => levenshtein(ls[0], line) <= Math.floor(ls[0].length * 0.2);
@@ -400,7 +395,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const msg = joinLines(ls);
     const parts = splitSentences(msg, f.t);
     const rest = msg.match(EN ? /(?:[^!.…]|\.(?=[A-Za-z]))+$/ : /[^！。!…]+$/)?.[0].trim();
-    boxes.push({ f, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0) });
+    boxes.push({ f, s, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0) });
   }
   // A read with a stray mark in it ("The opposing. Froslass fainted!") is still the message that stands in the box,
   // not two new ones: a box read in several pieces is left out when most reads of the same text within 2.5 s, before
@@ -410,12 +405,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const same = boxes.filter((o) => Math.abs(o.f.t - b.f.t) <= 2.5 && sameBox(o.msg, b.msg));
     return same.filter((o) => o.pieces === 1).length > same.length / 2;
   };
-  // A message stands in the box for longer than a second. So a text read once between two reads of one message less than
-  // that apart is no message of its own but the same one with its start lost ("麗麗使出了水流噴射！" amid
-  // "瑪力露麗使出了水流噴射！"): the end of that message, give or take a glyph.
+  // A text read once between two equal reads of one message, in one sighting with them, is no message of its own
+  // but the same one with its start lost ("麗麗使出了水流噴射！" amid "瑪力露麗使出了水流噴射！"): the end of that
+  // message, give or take a glyph.
   const midway = (i) => {
     const [m, b, after] = [boxes[i - 1], boxes[i], boxes[i + 1]];
-    if (!m || !after || m.msg !== after.msg || after.f.t - m.f.t > 1 || !END.test(b.msg) || !aMessage(m.msg)) return false;
+    if (!m || !after || m.msg !== after.msg || m.s !== b.s || after.s !== b.s || !END.test(b.msg) || !aMessage(m.msg)) return false;
     const whole = [...bare(m.msg)], cut = [...bare(b.msg)];
     return cut.length < whole.length && levenshtein(whole.slice(-cut.length).join(''), cut.join('')) <= 1;
   };
