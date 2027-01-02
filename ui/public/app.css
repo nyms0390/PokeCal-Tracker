@@ -815,9 +815,10 @@ button.team-pick h1 { color: var(--ink); }
 .overlay-yours .overlay-ko { position: absolute; right: 0; top: calc(100% + .85em); font-size: .82em; }
 
 .overlay .about { color: var(--dim); padding-bottom: .32em; margin-bottom: .3em; border-bottom: var(--rule) solid rgb(255 255 255 / 38%); }
-.overlay-theirs .grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; align-items: center; column-gap: .4em; row-gap: .1em; }
-.overlay-theirs .grid.two { grid-template-columns: repeat(6, auto); }
+.overlay-theirs .grid { display: grid; grid-template-columns: auto minmax(0, auto) auto; justify-content: start; align-items: center; column-gap: .4em; row-gap: .1em; }
+.overlay-theirs .grid.two { grid-template-columns: auto minmax(0, auto) auto auto minmax(0, auto) auto; }
 .overlay-theirs .on { font-weight: 700; } .overlay-theirs .move { font-weight: 600; }
+.overlay-theirs :is(.on, .move) { overflow: hidden; text-overflow: ellipsis; }
 .overlay-theirs .rule { align-self: stretch; width: var(--rule); margin: .1em .9em; background: rgb(255 255 255 / 38%); }
 .overlay-theirs .result { justify-self: end; margin-left: .5em; } .overlay-theirs .result .figure { font-size: 1.1em; }
 .overlay-theirs .hp-left { padding: .05em 0 .3em; }

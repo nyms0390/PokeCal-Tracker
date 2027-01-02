@@ -10,6 +10,7 @@ const NEEDS_TEAM = new Set(['yours', 'theirs']); // worked out from your own sta
 const KEY = 'pokecal-tracker.overlay'; // the hidden sections, in the browser
 const LOOK_MS = 250, LOOK_WIDTH = 960;
 const STILL_MS = 2500; // the full screen's buttons go away this long after the pointer stopped, where they cover the game
+const GAP_EM = 1.8, SMALLEST = 0.72; // between Their hits and Your hits, and how small the first may be set for it
 const SIDE_PX = 72; // their column's width
 
 const span = (className, ...children) => el('span', { className }, ...children);
@@ -206,7 +207,21 @@ export function overlay({ sprite, picture }) {
       wants('yours') ? yoursPart(screen) : null,
       wants('theirs') ? theirsPart(theirs) : null,
     ].filter(Boolean)));
+    apart();
   }
+  // Their hits stands left of Your hits (of the game's move list, with that section away): set smaller when its names
+  // do not fit there, and below SMALLEST the names are cut. Said again whenever the picture changes size.
+  function apart() {
+    const theirs = layer.querySelector('.overlay-theirs'), yours = layer.querySelector('.overlay-yours .panel-shade');
+    if (!theirs || !layer.clientWidth) return;
+    theirs.style.fontSize = theirs.style.maxWidth = '';
+    const box = theirs.getBoundingClientRect(), all = layer.getBoundingClientRect(), gap = GAP_EM * parseFloat(getComputedStyle(theirs).fontSize);
+    const edge = yours ? yours.getBoundingClientRect().left : all.left + all.width * (1 - SCREENS[about.screen].help.yours.right / 100), room = edge - gap - box.left;
+    if (box.width <= room) return;
+    theirs.style.fontSize = `${Math.max(SMALLEST, room / box.width)}em`;
+    theirs.style.maxWidth = `${room}px`;
+  }
+  new ResizeObserver(apart).observe(layer);
   onLocaleChange(() => { drawn = null; controls(); draw(); });
 
   // again: what the app was asked for changed although the turn did not (a team was pasted, a form chosen).
