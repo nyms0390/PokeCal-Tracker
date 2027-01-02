@@ -65,11 +65,46 @@ This is step 1 of rebuilding the parser so that it needs no rule written for a s
 
 - **It knows nothing of the game**: no Pokémon, moves, sides, templates or language. It knows how a text comes to a place on a screen and leaves it. The parser hands it the lines it takes for text and gets sightings back.
 - **It drops nothing and chooses nothing.** A garbled read, a half-typed one and the tail of a message on its way out stay in the sighting as reads and as candidates; `weight` (the number of reads that gave the text, less what it lacks of the longest candidate's length) says how much speaks for each.
-- **One grouping rule.** A reading belongs to the open sighting when it comes within `SAME_GAP_S` of its last read and is (1) more of what the read before it gave, (2) a text the sighting already gave, but for a slip, (3) in a message box, the box scrolled: its first lines are the last lines of what stood there, so the lines above go before it (`head`), or (4) what is left of a text the sighting gave: its end in a message box, which scrolls up, its start in a pop-up, which slides back. Anything else starts a new sighting. A message is compared as one text, a pop-up line by line.
+- **One grouping rule.** A reading belongs to the open sighting when it comes within `SAME_GAP_S` of its last read and is (1) more of what the read before it gave, (2) a text the sighting already gave, but for a slip or, in a message box, with lines under its first line not read, (3) in a message box, the box scrolled: its first lines are the last lines of what stood there, so the lines above go before it (`head`), or (4) what is left of a text the sighting gave: its end in a message box, which scrolls up, its start in a pop-up, which slides back. (5) A reading that is a text the sighting *before* the open one gave, within `SAME_GAP_S` of that sighting's last read, joins the two: the text stood there all the while, and the reads in between were reads of it. Anything else starts a new sighting. A message is compared as one text, a pop-up line by line.
 - **Two numbers**, both at the top of the file: `SAME_GAP_S` = 2.5 s, the longest time between two reads of a text that still stands (the reader looks again every 2 s at the latest), and `SLIP_SHARE` = 0.2, the share of the longer line's glyphs in which two reads of it may differ.
-- The rule only looks back, so a reading that is still growing (a live capture is parsed again every 2 s) gives the same sightings as before, with the last one longer.
+- The rule only looks back, and no further than `SAME_GAP_S`: a reading that is still growing (a live capture is parsed again every 2 s) gives the same sightings as before, but for the last two, which can still grow or join.
 
-This is step 2 of the rebuild (`docs/DECISIONS.md`, 2027-01-02) and changes no output. Pop-ups are grouped by it alone. For messages the parser still picks the sentences with its older rules (scroll carry, stray mark, start lost, the 2.5 s merge, unfinished tails, the vote), which now take their reads from the sightings; that part of `parse.mjs` is marked to be removed by step 3, whose solver reads `texts` instead. HP plates and choose screens are not sightings yet.
+This is step 2 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). Pop-ups are grouped by it alone. HP plates and choose screens are not sightings yet.
+
+## Turn solver
+
+Step 3 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). The parser no longer decides a line by the line before it. It collects what was seen, and of the accounts the game allows it takes the one that explains most. It has two parts.
+
+### Which message a sighting is
+
+- **Evidence**: a sighting's candidate texts (`texts`), each with the number of reads that gave it.
+- **Choices**, made without the game's state: a lighter candidate is a read of a heavier one when it is that text but for a slip or a mark, its start (half typed, or its end not read), or what is left of it as it scrolls out. What is left is read at most `LEAVING_READS` times, so a text read more often is a message of its own. What remains is split into sentences, and the ways one sentence was read are kept side by side (`alts`).
+- **Legality**, asked when the sentence's turn comes in the loop over the lines: a way of reading is unfit when it matches no template, names a move or Pokémon the catalog does not have, or says something `GameState.illegal` refuses (a move by, a faint of or a Mega Evolution of a Pokémon that is not on the field). The first fit way is taken. A sentence read only without its end that is unfit is dropped. A sentence whose move or Pokémon is unknown is dropped when a neighbour within `SAME_GAP_S` says the same kind of thing about the same subject and is known: it is that message read badly.
+- **Gone from the parser**: the scroll carry, the stray-mark rule, the start-lost rule, the 2.5 s merge of equal sentences, the ±3 s window for unfinished tails, the vote between reads, and the splice of a garbled move line onto the next one.
+
+### Which move a result belongs to
+
+`turn-solver.mjs` (`explain`). A turn is the stretch between two choose screens.
+
+- **Evidence**: the move lines read, and each result: a line that says how a hit went, a knock-out, a critical hit, a miss, a Pokémon that protected itself, a flinch, and an HP drop on a plate that no line explains. Each has its time and the place of the Pokémon it names.
+- **Choices**: each result is given to a move whose line was read, to a move nobody read (by a Pokémon of the other side that has yet to move; it is never written to the turn log), or to nothing.
+- **Legality**, from `game-state.mjs`: a move reaches only the places its target kind allows; a move for one target has one; one hit on one Pokémon is one HP drop; damage comes from a damaging move; a result follows its move's line; a plate's number starts to run down within `DROP_WINDOW_S` (8 s) of it; no more unread moves on a side than Pokémon that have yet to move.
+- **Cost**: one table, `COST` in `turn-solver.mjs`. The cheapest account wins. Where two cheapest accounts give a result to different moves, it is given to none.
+
+| Constant | Value | What an account pays it for |
+| --- | --- | --- |
+| `UNSEEN_MOVE` | 4 | a move nobody read |
+| `UNSEEN_RESULT` | 1 | each result given to such a move |
+| `ACROSS` | 1 | a result given to a move across an earlier result that nothing explains |
+| `UNEXPLAINED_DROP` | 6 | an HP drop that no move explains |
+| `LATE` | 7 | a result given to a move with a later move's line between them, for each such line |
+| `OWN_SIDE` | 7 | a move for one target aimed at its user's partner |
+| `UNEXPLAINED_LINE` | 8 | a result line that no move explains |
+| `LEAVING_READS` | 2 | not a cost: the most reads a message gets as what is left of it |
+
+- **Gone from the parser**: the critical hit patched onto the last hp line, the miss given to the last move, the target added to the last move (with a foe replacing an ally), the bare critical hit given to the foe whose number ran down, the search for the move behind a drop, and the critical hit with no hp line.
+- **Not in the solver yet**: what a spread move hit when no line said so, who set a weather or terrain, the side a name without "對手的" belongs to, the pairing of plate steps into one drop, and the places themselves. These still read the last move or a time window, and are steps 4 and 5.
+- The turn log's format did not change. A drop the solver gives to a move is written as the parser already wrote such drops ("HP plate after …", `src: inferred`, `cause: move`).
 
 ## Trial results (2026-10-30)
 

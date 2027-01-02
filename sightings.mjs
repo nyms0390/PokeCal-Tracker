@@ -55,6 +55,13 @@ function sightingsOf(kind, readings, { joiner, leaves, byLine }) {
     const W = glyphs(was), n = glyphs(now).length;
     return n > 0 && n <= W.length && alike((leaves === 'start' ? W.slice(-n) : W.slice(0, n)).join(''), now);
   };
+  // `now` is `was` with lines not read: its first line, and of the lines under it some, in their order (a box
+  // whose lines are one text).
+  const firstLines = (was, now) => {
+    if (byLine || now.length >= was.length || !alike(now[0], was[0])) return false;
+    let i = 1;
+    return now.slice(1).every((l) => { while (i < was.length && !alike(l, was[i])) i++; return i++ < was.length; });
+  };
   const out = [];
   let open = null;
   let given = new Map(); // the open sighting's distinct readings, by their lines: the newest read of each
@@ -67,7 +74,7 @@ function sightingsOf(kind, readings, { joiner, leaves, byLine }) {
     if (open && read.t - open.t1 <= SAME_GAP_S) {
       const last = open.reads.at(-1);
       // 1. More of what the read before it gave. 2. A text this sighting already gave, read again.
-      const from = (each(grown, last.lines, lines) ? last : null) ?? given.get(join(lines)) ?? [...given.values()].findLast((r) => each(alike, r.lines, lines));
+      const from = (each(grown, last.lines, lines) ? last : null) ?? given.get(join(lines)) ?? [...given.values()].findLast((r) => each(alike, r.lines, lines) || firstLines(r.lines, lines));
       if (from) { same = true; read.head = from.head; }
       else {
         // 3. A box that scrolled: its first lines are the last lines of what stood there before it, so the lines
@@ -84,14 +91,27 @@ function sightingsOf(kind, readings, { joiner, leaves, byLine }) {
         else if (of) { same = true; read.head = of.head; }
       }
     }
+    // 5. A text the sighting before this one gave, read again while it can still stand: it stood there all the
+    // while, and the reads in between (a line not read, a garbled one) were reads of it too. The two are one.
+    const before = out.at(-2);
+    if (before && read.t - before.t1 <= SAME_GAP_S) {
+      const from = before.given.get(join(lines)) ?? [...before.given.values()].findLast((r) => each(alike, r.lines, lines) || firstLines(r.lines, lines));
+      if (from) {
+        read.head = from.head;
+        before.reads.push(...out.pop().reads);
+        for (const [k, r] of given) if (!before.given.has(k)) before.given.set(k, r);
+        same = true; open = before; given = before.given;
+      }
+    }
     read.text = join([...read.head, ...lines]);
-    if (!same) { out.push(open = { kind, t0: read.t, t1: read.t, reads: [], texts: [] }); given = new Map(); }
+    if (!same) { given = new Map(); out.push(open = { kind, t0: read.t, t1: read.t, reads: [], texts: [], given }); }
     given.delete(join(lines));
     given.set(join(lines), read);
     open.t1 = read.t;
     open.reads.push(read);
   }
   for (const s of out) {
+    delete s.given;
     const by = new Map();
     s.reads.forEach((r, i) => { const c = by.get(r.text) ?? { text: r.text, reads: 0, weight: 0, first: i }; c.reads++; by.set(r.text, c); });
     const longest = Math.max(...[...by.keys()].map((k) => glyphs(k).length));

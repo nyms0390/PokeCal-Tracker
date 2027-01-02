@@ -96,6 +96,30 @@ test('the same text shown twice with a gap between is two sightings; read again 
   assert.deepEqual(once.map((x) => x.reads.length), [3]);
 });
 
+test('a text that comes back after a read of something else stood there all the while: one sighting', () => {
+  const [s, ...more] = messageSightings(at(10, [WHOLE, WHOLE, 'Aldr thw te lng ble bal', WHOLE, WHOLE]));
+  assert.equal(more.length, 0);
+  assert.deepEqual(s.texts.map((c) => [c.text, c.reads]), [[WHOLE, 4], ['Aldr thw te lng ble bal', 1]]);
+  assert.deepEqual([s.t0, s.t1, s.reads.length], [10, 11, 5]);
+  // Also when the read in between was typed on before the text came back.
+  const typed = messageSightings(at(10, [WHOLE, 'Alder', 'Alder threw', WHOLE]));
+  assert.deepEqual(typed.map((x) => x.reads.length), [4]);
+  // Not once it has been gone for longer than a text stands between two reads.
+  const late = messageSightings([...at(10, [WHOLE, OTHER]), ...at(10.01 + SAME_GAP_S, [WHOLE])]);
+  assert.deepEqual(late.map(texts), [[WHOLE], [OTHER], [WHOLE]]);
+});
+
+test('a read of a message box with a line not read is a read of the text that stood there', () => {
+  const a = 'Alder threw', b = 'the long blue', c = 'ball at Birch!';
+  for (const cut of [[a], [a, b], [a, c]]) {
+    const s = messageSightings(at(10, [[a, b, c], cut, [a, b, c]]));
+    assert.deepEqual(s.map((x) => x.reads.length), [3], cut.join(' / '));
+    assert.equal(s[0].texts[0].text, a + b + c);
+  }
+  // Its last line alone is the box scrolled: the lines above it still go before it.
+  assert.deepEqual(messageSightings(at(10, [[a, b, c], [c]]))[0].reads[1].head, [a, b]);
+});
+
 test('a read keeps where its first line began, its least sure line and whatever else the reading carried', () => {
   const [s] = messageSightings([{ t: 1, frame: 60, from: 'here', lines: [{ text: 'Alder threw', x: 0.17, y: 0.4, conf: 0.9 }, { text: 'the ball!', x: 0.17, y: 0.7, conf: 0.6 }] }]);
   assert.deepEqual(s.reads[0], { t: 1, frame: 60, from: 'here', lines: ['Alder threw', 'the ball!'], head: [], x: 0.17, conf: 0.6, text: 'Alder threwthe ball!' });
