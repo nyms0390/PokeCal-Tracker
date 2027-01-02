@@ -145,3 +145,41 @@ test('an HP account has no change the numbers do not need, and one where they do
   assert.deepEqual(stay([100, 80, 52, 52, 52]).steps.map((s) => [s.assumed.key, s.from, s.to]), [['drop', 100, 52]]);
   assert.equal(stay([100, 52, 52, 5, 52], [hit]).cost, COST.HP_SLIP, 'the 5 is 52 with a digit lost');
 });
+
+test('one read past the closing number is weighed as a stray read against the HP going further and coming back', () => {
+  const assume = ({ up }) => [{ key: up ? 'rise' : 'drop', cost: up ? COST.UNEXPLAINED_DROP : 0 }];
+  const stay = (reads) => hpAccounts({ start: 100, end: 80, max: 100, unit: 'pct', t0: 0, t1: 40, lines: [], assume, runs: [{ v: 55, t0: 22, t1: 22 + (reads - 1) / 4, reads, on: false }] });
+  const brief = (acc) => [acc.cost, acc.steps.map((s) => [s.assumed.key, s.from, s.to])];
+  // Read once, it is a number nothing explains: one drop to where the screen has the HP.
+  assert.deepEqual(brief(stay(1)[0]), [COST.HP_STRAY, [['drop', 100, 80]]]);
+  assert.ok(stay(1).some((acc) => acc.steps.length === 2), 'there and back is weighed beside it');
+  // Read three times, the HP was there: it went further and came back.
+  assert.deepEqual(brief(stay(3)[0]), [COST.UNEXPLAINED_DROP, [['drop', 100, 55], ['rise', 55, 80]]]);
+});
+
+test('through the parser: a single plate read under the next screen\'s number is no drop and rise', () => {
+  const b = battle();
+  b.choose(10, { opp_left: ['Whimsicott', 100], opp_right: ['Garchomp', 100], you_left: ['Clefable', 100], you_right: ['Incineroar', 100] });
+  b.say(20, 'Incineroar used Flare Blitz!');
+  b.plate(22, 'opp_left', 'Whimsicott', 55);
+  b.choose(40, { opp_left: ['Whimsicott', 80], opp_right: ['Garchomp', 100], you_left: ['Clefable', 100], you_right: ['Incineroar', 100] });
+  const hp = b.log().filter((e) => e.type === 'hp' && e.species === 'Whimsicott').map((e) => [e.from, e.to, e.cause]);
+  assert.deepEqual(hp, [[100, 80, 'move']]);
+});
+
+test('a change whose end was never read has its cause\'s size: the number is worked out, and the line is not sure of it', () => {
+  const turn = () => {
+    const b = opening();
+    b.say(20, 'Sneasler used Dire Claw!');
+    b.plate(22, 'opp_right', 'Glimmora', 100, 75, 50, 50, 50);
+    b.say(33, 'The opposing Glimmora restored a little HP using its Leftovers!');
+    return b;
+  };
+  const heal = (log) => { const e = log.find((x) => x.type === 'hp' && x.cause === 'item'); return [e.from, e.to, e.src, e.conf]; };
+  // The capture ends with the line: nothing read says where the HP went.
+  assert.deepEqual(heal(turn().log()), [50, 56, 'ocr', 'likely']);
+  // The next screen shows the number: it was read.
+  const read = turn();
+  read.choose(40, { ...START, opp_right: ['Glimmora', 56] });
+  assert.deepEqual(heal(read.log()), [50, 56, 'ocr', 'sure']);
+});

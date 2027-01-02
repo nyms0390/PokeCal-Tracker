@@ -13,10 +13,11 @@
 // has to assume is worth. The cheapest account wins. Where two cheapest accounts give a result to different moves,
 // it is given to none: nothing is claimed that the evidence does not settle.
 //
-// Nothing here knows a language, a template or a reader. Nothing here names a situation: every rule is one of the
-// game's (what a move can be aimed at, one target for a one-target move, one drop for each hit, a result after its
-// move's line) and every preference is a number in COST.
-import { canTarget, SINGLE_TARGET } from './game-state.mjs';
+// Nothing here knows a language, a template or a reader. Every rule is one of the game's (what a move can be aimed
+// at, one target for a one-target move, one drop for each hit, a result after its move's line), every preference is
+// a number in COST, and every limit of a search is a number in CAPS. One rule for a single situation is left, marked
+// TO BE REMOVED where it stands (the closing number read with a digit wrong, in hpAccounts).
+import { canTarget, SINGLE_TARGET, sizeRange } from './game-state.mjs';
 
 // What an account pays for, all of it. The numbers only matter against each other.
 export const COST = {
@@ -43,6 +44,10 @@ export const COST = {
   // A drop that goes on from the drop before it on the same Pokémon, given to the same move: one hit whose
   // number stood for a moment on its way. Cheaper than a second move nobody read.
   SAME_HIT: 2,
+  // Not a cost but a margin, in points of a percent: a share of the full HP is written as one whole number of
+  // percent, where the end of its change was not read, when it is this near to one (a sixteenth, 6.25, is 6; an
+  // eighth, 12.5, can show as 12 or 13 and is not written).
+  WHOLE_PERCENT: 0.25,
   // Not a cost but a count: a message is read at most this many times as what is left of it while it leaves the
   // box (the reader looks four or five times a second, and a message is gone in under half a second). A text that
   // is the end of the message before it and was read more often stood there, and is a message of its own.
@@ -57,25 +62,46 @@ export const COST = {
   // A faint whose line nobody read. Dearer than a call-back: a faint is told by a drop to nothing and a line
   // that stands longer. With its send-out still cheaper than a Pokémon that left alive in the middle of a turn.
   UNSEEN_FAINT: 4,
-  // A Pokémon that left alive after the turn's first move, by a line nobody read: a move that takes its user
-  // back, an item. Such a turn prints a move line, a way back and a send-out, and all of them were missed.
+  // A Pokémon that had moved and left alive after it, by a line nobody read: its move took it back. Such a turn
+  // prints a way back and a send-out, and they were missed.
   UNSEEN_BACK: 6,
+  // The same of a Pokémon that had not moved yet: an item or another Pokémon's move took it out. Rarer still:
+  // dearer than a choose screen that was missed and the call-back after it (MISSED_SCREEN + UNSEEN_OUT).
+  UNSEEN_TAKEN_OUT: 9,
   // Partners that changed places with no line read: it is a move of one of them, whose line was missed too.
   UNSEEN_SWAP: 6,
   // A choose screen that was not read, so that two turns look like one. Together with a faint nobody read it is
   // still likelier than a Pokémon that left alive mid-turn and a partner made to move twice.
   MISSED_SCREEN: 5,
-  // A Pokémon's second move in one turn: only another Pokémon's move makes it do that.
+  // A Pokémon's second move in one turn: only another Pokémon's move makes it do that. Dearer than a missed
+  // screen, so two moves by one Pokémon are two turns wherever a screen can have been missed between them.
   SECOND_MOVE: 6,
   // A plate of the next choose screen that is not believed: a name read there that nobody stands under, or a
-  // place read as empty where somebody stands. A plate is only doubted on what the screen after it shows, and
-  // then a name read wrong once is likelier than a call-back and a send-out both missed in two turns running,
-  // and less likely than their being missed once.
+  // place read as empty where somebody stands. What speaks against a plate is the turn after it (its chain is
+  // counted in): a name read wrong once is likelier than a call-back and a send-out both missed in two turns
+  // running, and less likely than their being missed once.
   PLATE_MISREAD: 5,
   PLATE_EMPTY: 6,
+  // More for each such plate where no screen follows the turn after it: nothing read later can speak against the
+  // plate, so it is the last word on who stands there unless the turn's own lines cannot end at it for less than
+  // a line nothing explains.
+  PLATE_UNCHECKED: 8,
   // A line about something else that names a Pokémon which is not on the field then: its name was read wrong, or
   // the line was read late. (A call-back, send-out, faint or move that cannot happen is a line nothing explains.)
   OFF_FIELD: 5,
+  // Of two chains that cost the same, which one the order of things speaks for. These are never weighed against
+  // the costs above: each is counted for every line read before the assumption, and the lower sum wins. A
+  // call-back nobody read, and the send-out into a place left alive, come as soon as they can (they stand at the
+  // start of a turn); a faint, a way back in the middle of a turn, a send-out after a faint, partners changing
+  // places and a missed screen come as late as they can (nearest the screen that shows them).
+  // In an HP account: a change nobody told of and nobody saw, put anywhere among the lines but where it is put
+  // first (a drop before them, a rise after them), for each place further on. Less than a second of distance
+  // between a line and its change, which is what the HP account's ties are counted in.
+  TIE: { SOONER: 1, LATER: -1, ELSEWHERE: 0.01 },
+  // A Pokémon that comes in under a name beyond the four its side brings: one of the side's names was read wrong
+  // somewhere (this one or an earlier one). As likely as a plate read wrong, and likelier than a send-out line that
+  // belongs to nothing.
+  BEYOND_TEAM: 5,
 
   // ----- HP over a turn -----
   // A number the HP is said to have run through, for each read of it after the first: a number on its way is
@@ -96,15 +122,38 @@ export const COST = {
   // A Pokémon in range of a move that hits everyone around, left out of it with no line that says why (it
   // protected itself, the move missed it, it is immune): that line was not read.
   SPARED: 2,
-  // A line taken for a change of another cause than the one it was read as, where its words name none (a heal
-  // while Grassy Terrain is on that is not the terrain's).
+  // A line whose words name no cause, and which was given one from what is on the field, taken for a change of
+  // another cause (and so of no fixed size): the field's effect is the likelier, and its size has to fail first.
   OTHER_CAUSE: 5,
+  // A line taken for a change that the plate showed further from the line than DROP_WINDOW_S, or that no number
+  // read near the line shows: the line was read, so it is this Pokémon's, but it tells of its change late. As dear
+  // as a line nothing explains, so that every change the numbers show near a line is taken first.
+  HP_FAR: 8,
 };
 // A plate's number starts to run down within this many seconds of the line of the move that does it.
 export const DROP_WINDOW_S = 8;
-// The accounts kept while the evidence is gone through in order. A turn has a handful of moves and results, so this
-// is every account in practice.
-const WIDTH = 400;
+
+// The limits of the searches, all of them. None is a preference: each is a safety net that a real turn should not
+// reach, and each counts in `cuts` when it did cut, so that an answer found under a limit is known as one (the
+// parser prints the counts with its summary).
+export const CAPS = {
+  // explain: the accounts kept while the evidence is gone through in order.
+  WIDTH: 400,
+  // chain: the states one search goes through.
+  MOST_CHAINS: 200000,
+  // chain: the events nobody read that one chain may assume.
+  MOST_ASSUMED: 6,
+  // hpAccounts: the accounts of one Pokémon's HP kept at each point of the search, and handed on. This one is a
+  // width, not a net: the search keeps the cheapest few that differ in what they assume, and the cheapest of all
+  // is never cut. It is counted where it left out accounts from those handed on to be weighed with the turn.
+  HP_KEPT: 2,
+  // The whole-turn accounts (one HP account of each Pokémon) the parser weighs with the turn's moves and results.
+  MOST_WHOLES: 256,
+};
+// explain's first look: the accounts it keeps to find some whole account. It only sets the bound for the search
+// proper, so it cuts nothing from the answer.
+const FIRST_LOOK = 24;
+export const cuts = Object.fromEntries(Object.keys(CAPS).map((k) => [k, 0]));
 
 const sideOf = (place) => place.split('.')[0];
 const at = (place) => { const [side, slot] = place.split('.'); return { side, slot }; };
@@ -148,13 +197,35 @@ export function explain({ moves, free, evidence }) {
     return out;
   });
 
-  // An account so far: what each piece of evidence was given to, and its cost.
-  let accounts = [{ given: [], cost: 0 }];
+  // An account so far: what each piece of evidence was given to, and its cost. `split`: the results that accounts
+  // as cheap as this one, and in the same state, give to something else.
+  const key = (c) => (c.move != null ? `m${c.move}${c.own ? 'o' : ''}` : 'unseen' in c ? `u${c.unseen}|${c.gap}` : '');
+  const dropOrPaired = (k) => evidence[k].kind === 'drop' || Boolean(evidence[k].paired);
   const targetsOf = (given, i) => given.flatMap((c, j) => (c.move === i && !c.own && evidence[j].place != null ? [evidence[j].place] : []));
-  const unseenOf = (given) => new Set(given.filter((c) => c.unseen).map((c) => `${c.unseen}|${c.gap}`));
+  const unseenOf = (given) => new Set(given.filter((c) => 'unseen' in c).map((c) => `${c.unseen}|${c.gap}`));
+  // The state of an account after the first `n` results: all that the results still to come depend on. Two
+  // accounts in the same state go on alike, so the cheaper stands for both, and the search loses nothing.
+  const single = moves.map((m, i) => (SINGLE_TARGET.has(m.kind) ? i : -1)).filter((i) => i >= 0);
+  const stateOf = (given, n) => JSON.stringify([
+    // the target each one-target move has
+    single.map((i) => [...new Set(targetsOf(given, i))].sort()),
+    // the hits that have their HP drop, of moves read and not read
+    given.flatMap((c, k) => (dropOrPaired(k) && (c.move != null || 'unseen' in c) ? [`${key(c)}>${evidence[k].place}`] : [])).sort(),
+    // what a result that a later drop goes on from was given to
+    evidence.flatMap((x, k) => (k >= n && x.on != null && x.on < n ? [key(given[x.on])] : [])),
+    // the moves nobody read, and which of them have a result with a time
+    [...unseenOf(given)].sort(), [...new Set(given.flatMap((c, k) => ('unseen' in c && !anytime(evidence[k]) ? [c.gap] : [])))].sort(),
+    // for each move, the results after its line that nothing explains
+    moves.map((m) => given.filter((c, k) => c.move == null && !('unseen' in c) && !anytime(evidence[k]) && evidence[k].t > m.t).length),
+  ]);
+  // The search, with at most `width` accounts kept after each result, and none dearer than `bound`: costs only
+  // add up, so an account dearer than a whole account already found cannot become the cheapest.
+  const run = (width, bound, counted) => {
+  let accounts = [{ given: [], cost: 0, split: new Set() }];
   for (const [j, e] of evidence.entries()) {
     const next = [];
     for (const a of accounts) {
+      const add = (c, cost) => { if (cost <= bound) next.push({ given: [...a.given, c], cost, split: a.split }); };
       for (const c of choices[j]) {
         let cost = a.cost + (c.cost ?? 0);
         if (c.move != null && !c.own && e.place != null) {
@@ -162,7 +233,7 @@ export function explain({ moves, free, evidence }) {
           // A move for one target has one.
           if (SINGLE_TARGET.has(m.kind) && had.some((p) => p !== e.place)) continue;
           // One hit of a move on one Pokémon is one HP drop.
-          const dropped = (m.hits ?? []).includes(e.place) || a.given.some((o, k) => o.move === c.move && evidence[k].place === e.place && (evidence[k].kind === 'drop' || evidence[k].paired));
+          const dropped = (m.hits ?? []).includes(e.place) || a.given.some((o, k) => o.move === c.move && evidence[k].place === e.place && dropOrPaired(k));
           if (dropped && (e.kind === 'drop' || e.paired)) {
             // But for a drop that goes on from the one before it (`on`: that one's index): one hit, seen in two parts.
             if ((e.on == null || a.given[e.on]?.move !== c.move) && e.onHit !== c.move) continue;
@@ -173,37 +244,54 @@ export function explain({ moves, free, evidence }) {
         // result, the move read before it has had all of its own.
         if (c.move != null && !anytime(e) && a.given.some((o, k) => 'unseen' in o && !anytime(evidence[k]) && o.gap === gap(e) && moves.filter((x) => x.t <= e.t).at(-1) === moves[c.move])) continue;
         if (c.move != null && !anytime(e)) cost += COST.ACROSS * a.given.filter((o, k) => o.move == null && !('unseen' in o) && !anytime(evidence[k]) && evidence[k].t > moves[c.move].t).length;
-        if ('unseen' in c) {
+        if (!('unseen' in c)) { add(c, cost); continue; }
+        cost += COST.UNSEEN_RESULT;
+        const seen = [...unseenOf(a.given)].map((k) => { const [side, g] = k.split('|'); return { unseen: side, gap: g === 'any' ? g : +g }; });
+        // The moves nobody read that this result can be of: the one at its own place among the move lines; what
+        // has no time of its own joins any that is there already of that side; a critical hit that names nobody
+        // joins one that something else speaks for.
+        const joins = c.unseen == null ? seen.filter((u) => u.gap === c.gap)
+          : c.gap === 'any' && seen.some((u) => u.unseen === c.unseen) ? seen.filter((u) => u.unseen === c.unseen)
+            : [{ unseen: c.unseen, gap: c.gap }];
+        for (const u of joins) {
+          let price = cost;
           // One hit on one Pokémon is one HP drop, of a move nobody read as well.
-          if ((e.kind === 'drop' || e.paired) && a.given.some((o, k) => 'unseen' in o && o.unseen === c.unseen && o.gap === c.gap && evidence[k].place === e.place && (evidence[k].kind === 'drop' || evidence[k].paired))) {
+          if ((e.kind === 'drop' || e.paired) && a.given.some((o, k) => 'unseen' in o && o.unseen === u.unseen && o.gap === u.gap && evidence[k].place === e.place && dropOrPaired(k))) {
             const before = a.given[e.on];
-            if (!before || !('unseen' in before) || before.unseen !== c.unseen || before.gap !== c.gap) continue;
-            cost += COST.SAME_HIT;
+            if (!before || !('unseen' in before) || before.unseen !== u.unseen || before.gap !== u.gap) continue;
+            price += COST.SAME_HIT;
           }
-          cost += COST.UNSEEN_RESULT;
-          const seen = unseenOf(a.given);
-          if (c.unseen == null) {
-            // A critical hit that names nobody can only join a move nobody read that something else speaks for.
-            for (const k of [...seen].filter((x) => x.endsWith(`|${c.gap}`))) next.push({ given: [...a.given, { unseen: k.split('|')[0], gap: c.gap }], cost });
-            continue;
-          } else if (!seen.has(`${c.unseen}|${c.gap}`)) {
-            // What has no time of its own joins a move nobody read that is there already.
-            if (c.gap === 'any' && [...seen].some((k) => k.startsWith(`${c.unseen}|`))) { next.push({ given: [...a.given, { ...c, gap: [...seen].find((k) => k.startsWith(`${c.unseen}|`)).split('|')[1] }], cost }); continue; }
-            if ([...seen].filter((k) => k.startsWith(`${c.unseen}|`)).length >= (free[c.unseen] ?? 0)) continue;
-            cost += COST.UNSEEN_MOVE;
+          if (!seen.some((o) => o.unseen === u.unseen && o.gap === u.gap)) {
+            // No more moves nobody read on a side than Pokémon that have yet to move.
+            if (seen.filter((o) => o.unseen === u.unseen).length >= (free[u.unseen] ?? 0)) continue;
+            price += COST.UNSEEN_MOVE;
           }
+          add(u, price);
         }
-        next.push({ given: [...a.given, c], cost });
       }
     }
-    accounts = next.sort((x, y) => x.cost - y.cost).slice(0, WIDTH);
+    // Accounts in the same state are one: the cheapest, with what the others as cheap give differently.
+    const merged = new Map();
+    for (const a of next) {
+      const state = stateOf(a.given, j + 1), had = merged.get(state);
+      if (!had || a.cost < had.cost) { merged.set(state, a); continue; }
+      if (a.cost > had.cost) continue;
+      const split = new Set([...had.split, ...a.split]);
+      a.given.forEach((c, k) => { if (key(c) !== key(had.given[k])) split.add(k); });
+      merged.set(state, { ...had, split });
+    }
+    accounts = [...merged.values()].sort((x, y) => x.cost - y.cost);
+    if (accounts.length > width) { if (counted) cuts.WIDTH++; accounts.length = width; }
   }
+  return accounts;
+  };
+  // A first look with few accounts kept gives a whole account, and with it the bound for the search proper.
+  const accounts = run(CAPS.WIDTH, run(FIRST_LOOK, Infinity, false)[0].cost, true);
   const best = accounts.filter((a) => a.cost === accounts[0].cost);
-  const key = (c) => (c.move != null ? `m${c.move}${c.own ? 'o' : ''}` : 'unseen' in c ? `u${c.unseen}|${c.gap}` : '');
   // The answer carries what the cheapest account costs (`cost`), for whoever weighs it with more.
   return Object.assign(evidence.map((_, j) => {
     const c = best[0].given[j];
-    if (!best.every((a) => key(a.given[j]) === key(c))) return {};
+    if (!best.every((a) => !a.split.has(j) && key(a.given[j]) === key(c))) return {};
     return c.move != null ? { move: c.move, own: c.own } : 'unseen' in c ? { unseen: `${c.unseen}|${c.gap}` } : {};
   }), { cost: best[0].cost });
 }
@@ -235,63 +323,112 @@ export function dropPrice({ moves, free, place, t, from, until, line = false }) 
 //   faints: [t]               when a faint line of either side was read
 //   end: { left, right } | null   the next choose screen: a name, null (read as empty), undefined (not read);
 //           null: no screen follows, and the chain may end anywhere
-//   zero: [name]              who was read at 0 HP during the turn
+//   zero: [{ name, reads }]   who was read at 0 HP during the turn, and on how many samples: it has fainted, or each
+//           read is a number nothing explains (COST.HP_STRAY)
 // }
-// -> { cost, steps, places, open } | null (no chain found). steps, in order:
+// -> { cost, steps, places, open, cut: the search was stopped by a limit } | null (no chain the game allows ends at
+//    `end`). steps, in order:
 //      { kind: 'in' | 'out' | 'faint' | 'swap' | 'screen' | 'skip', name, slot, line: index | null (assumed),
 //        at: the index of the line it stands before (lines.length: after the last), called?, left? }
 //    `left` on an 'in': what emptied its place { how: 'exit' | 'faint' | 'drag' | 'unknown', name, by: the step }.
 //    `open`: a step the cheapest chains do not agree on has `open: true` and no place (slot null).
-const MOST_ASSUMED = 6, MOST_CHAINS = 6000;
-function chain({ places, lines, moves = [], faints = [], end = null, zero = [] }) {
+// The search: the states are gone through cheapest first, and two chains that stand in the same state (the same
+// line reached, the same places, the same Pokémon moved, come and gone) are one from there on: the cheaper is kept.
+// So the first chain that reaches the end is a cheapest one. Before that, the chains that assume nothing until the
+// last line is read are gone through alone (`plain`): they are few, they give a chain whenever the lines can be
+// left out and the screen reached from where the turn began, and nothing dearer than the cheapest of them is looked
+// at after it. Where CAPS.MOST_CHAINS stops the search, the cheapest chain found by then is the answer (`cut`).
+function chain(turn) {
+  const plain = search(turn, { plain: true });
+  const full = search(turn, { bound: plain.found[0]?.cost ?? Infinity });
+  if (full.cut) cuts.MOST_CHAINS++;
+  if (full.capped) cuts.MOST_ASSUMED++;
+  const found = !full.cut || (full.found.length && full.found[0].cost <= (plain.found[0]?.cost ?? Infinity)) ? full.found : plain.found;
+  return agreed(found, Boolean(full.cut));
+}
+function search({ places, lines, moves = [], faints = [], end = null, zero = [] }, { plain = false, bound = Infinity } = {}) {
   // When something was done that is only done once a turn's moves have begun: a move, a faint.
   const acted = [...moves, ...faints];
   const n = lines.length;
   // Who can have come in unread: whom the next screen shows, and whoever acts.
   const comers = [...new Set([...Object.values(end ?? {}), ...lines.filter((l) => l.kind !== 'in').map((l) => l.name)].filter((x) => typeof x === 'string'))];
-  let queue = [{ i: 0, p: places, cost: 0, tie: 0, steps: [], since: -Infinity, assumed: 0, overAt: null }];
+  // The state a chain stands in: everything that what follows depends on. Of when the turn began (`since`) only
+  // whether something was done since then counts. `late`: the turn's moves were over (a place a faint emptied
+  // was filled) before a move that was read.
+  const unreadCall = (a) => (a.who === null && a.by?.called && a.by.line == null ? 'c' : '');
+  const begunBy = (st) => { const before = lines[st.i - 1]?.t ?? -Infinity; return acted.some((t) => t > st.since && t <= before) ? 1 : 0; };
+  const keyOf = (st) => `${st.done ? 'end' : st.i}|${begunBy(st)}|${st.late ? 1 : 0}|${st.p.key()}|${unreadCall(st.p.at.left)}${unreadCall(st.p.at.right)}|${[...st.p.team].sort()}`;
+  // The queue, cheapest first; of two that cost the same the one the order of things speaks for (COST.TIE), then
+  // the one made first.
+  const queue = [], ahead = (x, y) => x.cost - y.cost || x.tie - y.tie || x.seq - y.seq;
+  const push = (st) => {
+    if (st.cost > bound) return;
+    st.key = keyOf(st);
+    if (seen.has(st.key)) return;
+    st.seq = made++;
+    let k = queue.push(st) - 1;
+    while (k > 0) { const up = (k - 1) >> 1; if (ahead(queue[up], st) <= 0) break; queue[k] = queue[up]; k = up; }
+    queue[k] = st;
+  };
+  const pop = () => {
+    const top = queue[0], last = queue.pop();
+    if (queue.length) {
+      let k = 0;
+      for (;;) { let c = 2 * k + 1; if (c >= queue.length) break; if (c + 1 < queue.length && ahead(queue[c + 1], queue[c]) < 0) c++; if (ahead(queue[c], last) >= 0) break; queue[k] = queue[c]; k = c; }
+      queue[k] = last;
+    }
+    return top;
+  };
   const seen = new Set(), found = [];
-  let tried = 0;
-  while (queue.length && tried++ < MOST_CHAINS) {
-    let b = 0;
-    for (let k = 1; k < queue.length; k++) if (queue[k].cost < queue[b].cost || (queue[k].cost === queue[b].cost && queue[k].tie < queue[b].tie)) b = k;
-    const st = queue.splice(b, 1)[0];
+  let tried = 0, made = 0, cut = false, atCap = Infinity;
+  push({ i: 0, p: places, cost: 0, tie: 0, steps: [], since: -Infinity, assumed: 0, late: false });
+  while (queue.length) {
+    const st = pop();
     if (found.length && st.cost > found[0].cost) break;
-    const key = `${st.i}|${st.since}|${st.p.key()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(st.key)) continue;
+    if (tried++ >= CAPS.MOST_CHAINS) { cut = true; break; }
+    seen.add(st.key);
     const line = lines[st.i], now = line?.t ?? Infinity, before = lines[st.i - 1]?.t ?? -Infinity;
     // Moves were made since the turn began, as far as the line before this moment says (what nobody read can have
     // happened right after it); moves follow a place filled after a faint.
     const moving = acted.some((t) => t > st.since && t <= before);
-    const late = st.p.over && moves.some((t) => t > st.overAt);
-    if (st.i === n && !late && st.p.fits(end, zero)) { found.push(st); continue; }
-    const go = (out, cost, step, more = {}) => queue.push({ ...st, p: out.to, cost: st.cost + cost, steps: step ? [...st.steps, step] : st.steps, ...more });
+    if (st.done) { found.push(st); continue; }
+    if (st.i === n && !(st.p.over && st.late) && st.p.fits(end)) {
+      // Who was read at 0 HP has fainted, or each such read was a number nothing explains.
+      const stray = zero.reduce((c, z) => c + (st.p.gone.has(z.name) ? 0 : COST.HP_STRAY * z.reads), 0);
+      if (!stray) { found.push(st); continue; }
+      push({ ...st, cost: st.cost + stray, done: true });
+    }
+    const go = (out, cost, step, more = {}) => push({ ...st, p: out.to, cost: st.cost + cost, steps: step ? [...st.steps, step] : st.steps, ...more });
     // A step that empties a place is kept with the place, for the send-out that fills it.
     const emptied = (out, step) => { out.to.at[out.slot] = { ...out.to.at[out.slot], by: step }; return out; };
+    // `tie`: what the order of things says of an assumption, for each line read before it (COST.TIE).
     const assume = (out, cost, step, tie, more = {}) => go(out, cost, step, { assumed: st.assumed + 1, tie: st.tie + tie * (st.i + 1), ...more });
+    // The turn's moves are over once a place a faint emptied is filled, at `t`.
+    const overAt = (out, t) => (out.to.over && !st.p.over ? { late: moves.some((x) => x > t) } : {});
     const unread = { line: null, at: st.i };
     // ----- what nobody read -----
-    if (st.assumed < MOST_ASSUMED) {
+    if (st.assumed >= CAPS.MOST_ASSUMED) atCap = Math.min(atCap, st.cost);
+    else if (!plain || st.i === n) {
       for (const slot of ['left', 'right']) {
         const who = st.p.who(slot);
         if (typeof who === 'string') {
           const faint = { kind: 'faint', name: who, slot, ...unread };
-          for (const out of st.p.faint(who)) assume(emptied(out, faint), COST.UNSEEN_FAINT, faint, -1);
+          for (const out of st.p.faint(who)) assume(emptied(out, faint), COST.UNSEEN_FAINT, faint, COST.TIE.LATER);
           // Called back (before the turn's first move), or gone back alive after it.
           for (const called of [true, false]) {
             if (called ? moving : !acted.some((t) => t > st.since && t < now)) continue;
             const gone = { kind: 'out', name: who, slot, called, ...unread };
-            for (const out of st.p.leave(who, null, { called })) assume(emptied(out, gone), called ? COST.UNSEEN_OUT : COST.UNSEEN_BACK, gone, called ? 1 : -1);
+            for (const out of st.p.leave(who, null, { called })) assume(emptied(out, gone), called ? COST.UNSEEN_OUT : st.p.moved.has(who) ? COST.UNSEEN_BACK : COST.UNSEEN_TAKEN_OUT, gone, called ? COST.TIE.SOONER : COST.TIE.LATER);
           }
         } else if (who === null) {
           // A place is filled at once: after a call-back nobody read, before any move.
           if (st.p.at[slot].by?.called && moving) continue;
-          for (const name of comers) for (const out of st.p.enter(name)) if (out.slot === slot) assume(out, COST.UNSEEN_IN, { kind: 'in', name, slot, left: out.left, ...unread }, out.left.how === 'exit' ? 1 : -1, out.to.over && !st.p.over ? { overAt: now - 1e-6 } : {});
+          for (const name of comers) for (const out of st.p.enter(name)) if (out.slot === slot) assume(out, COST.UNSEEN_IN + (out.beyond ? COST.BEYOND_TEAM : 0), { kind: 'in', name, slot, left: out.left, ...unread }, out.left.how === 'exit' ? COST.TIE.SOONER : COST.TIE.LATER, overAt(out, now - 1e-6));
         }
       }
-      for (const mover of ['left', 'right'].map((slot) => st.p.who(slot)).filter((x) => typeof x === 'string')) for (const out of st.p.swap(mover)) assume(out, COST.UNSEEN_SWAP, { kind: 'swap', name: mover, slot: null, ...unread }, -1);
-      if (st.p.over || st.p.moved.size || st.p.came.size) for (const out of st.p.newTurn()) assume(out, COST.MISSED_SCREEN, { kind: 'screen', name: null, slot: null, ...unread }, -1, { since: before, overAt: null });
+      for (const mover of ['left', 'right'].map((slot) => st.p.who(slot)).filter((x) => typeof x === 'string')) for (const out of st.p.swap(mover)) assume(out, COST.UNSEEN_SWAP, { kind: 'swap', name: mover, slot: null, ...unread }, COST.TIE.LATER);
+      if (st.p.over || st.p.moved.size || st.p.came.size) for (const out of st.p.newTurn()) assume(out, COST.MISSED_SCREEN, { kind: 'screen', name: null, slot: null, ...unread }, COST.TIE.LATER, { since: before, late: false });
     }
     if (!line) continue;
     // ----- the line -----
@@ -315,9 +452,13 @@ function chain({ places, lines, moves = [], faints = [], end = null, zero = [] }
       for (const out of st.p.faint(line.name)) { const step = { kind: 'faint', name: line.name, slot: out.slot, ...read }; go(emptied(out, step), 0, step, next); }
     } else if (line.kind === 'in') {
       const begun = acted.some((t) => t > st.since && t < line.t);
-      for (const out of line.dragged ? st.p.drag(line.name) : st.p.enter(line.name)) if (!(out.left.by?.called && out.left.by.line == null && begun)) go(out, 0, { kind: 'in', name: line.name, slot: out.slot, left: out.left, ...read }, { ...next, ...(out.to.over && !st.p.over ? { overAt: line.t } : {}) });
+      for (const out of line.dragged ? st.p.drag(line.name) : st.p.enter(line.name)) if (!(out.left.by?.called && out.left.by.line == null && begun)) go(out, out.beyond ? COST.BEYOND_TEAM : 0, { kind: 'in', name: line.name, slot: out.slot, left: out.left, ...read }, { ...next, ...overAt(out, line.t) });
     }
   }
+  // MOST_ASSUMED cut where a chain that had assumed that much was cheaper than the answer, and so might have gone on.
+  return { found, cut, capped: !plain && atCap < (found[0]?.cost ?? Infinity) };
+}
+function agreed(found, cut) {
   if (!found.length) return null;
   // What the cheapest chains agree on. A step they do not agree on is left open.
   const [best, ...rest] = found;
@@ -325,7 +466,7 @@ function chain({ places, lines, moves = [], faints = [], end = null, zero = [] }
   const steps = best.steps.map((x) => (rest.every((o) => o.steps.some((y) => same(x, y))) ? x : { ...x, slot: null, left: null, open: true }));
   const board = best.p.board();
   for (const slot of ['left', 'right']) if (rest.some((o) => o.p.who(slot) !== board[slot])) board[slot] = undefined;
-  return { cost: best.cost, steps, places: best.p, board, open: steps.some((x) => x.open) };
+  return { cost: best.cost, steps, places: best.p, board, open: steps.some((x) => x.open), cut };
 }
 
 // The chain of one turn, with the next choose screen's plates weighed too: a plate can be read wrong, so each is
@@ -334,19 +475,25 @@ function chain({ places, lines, moves = [], faints = [], end = null, zero = [] }
 // -> chain()'s answer, with `doubted`: the places of the next screen that are not believed.
 export function settle(turn, after = null) {
   const SLOTS = ['left', 'right'];
-  const ways = (end) => {
+  // `unchecked`: no screen follows the turn after, so nothing read later can speak against these plates.
+  const ways = (end, unchecked = false) => {
     if (!end) return [{ end: null, cost: 0, doubted: [] }];
     const read = SLOTS.filter((slot) => end[slot] !== undefined), out = [];
     for (let mask = 0; mask < 1 << read.length; mask++) {
       const doubted = read.filter((_, k) => mask >> k & 1);
-      out.push({ end: Object.fromEntries(SLOTS.map((slot) => [slot, doubted.includes(slot) ? undefined : end[slot]])), doubted, cost: doubted.reduce((c, slot) => c + (end[slot] === null ? COST.PLATE_EMPTY : COST.PLATE_MISREAD), 0) });
+      out.push({ end: Object.fromEntries(SLOTS.map((slot) => [slot, doubted.includes(slot) ? undefined : end[slot]])), doubted, cost: doubted.reduce((c, slot) => c + (end[slot] === null ? COST.PLATE_EMPTY : COST.PLATE_MISREAD) + (unchecked ? COST.PLATE_UNCHECKED : 0), 0) });
     }
     return out;
   };
   let best = null;
-  for (const way of ways(turn.end)) {
-    // With no screen after the next one nothing speaks against a plate: it is doubted only if no chain ends at it.
-    if (way.doubted.length && !after?.end && best) continue;
+  // The turn after starts from the same places in many of the ways: its chain is searched once for each.
+  const memo = new Map();
+  const next = (p, end) => {
+    const key = JSON.stringify([p.key(), ['left', 'right'].map((slot) => [p.at[slot].who, p.at[slot].how, p.at[slot].name]), [...p.team].sort(), end]);
+    if (!memo.has(key)) memo.set(key, chain({ ...after, places: p, end }));
+    return memo.get(key);
+  };
+  for (const way of ways(turn.end, !after?.end)) {
     const found = chain({ ...turn, end: way.end });
     if (!found) continue;
     let cost = found.cost + way.cost;
@@ -358,14 +505,13 @@ export function settle(turn, after = null) {
         if (who !== p.who(slot)) p.at[slot] = { who, how: who === null ? 'faint' : null, name: null, by: null };
       }
       p.seenLater = new Set(after.seenLater ?? []);
-      const then = ways(after.end).map((w) => { const c = chain({ ...after, places: p, end: w.end }); return c ? c.cost + w.cost : Infinity; });
+      const then = ways(after.end).map((w) => { const c = next(p, w.end); return c ? c.cost + w.cost : Infinity; });
       const least = Math.min(...then);
       if (Number.isFinite(least)) cost += least;
     }
     if (!best || cost < best.total || (cost === best.total && way.doubted.length < best.doubted.length)) best = { ...found, total: cost, doubted: way.doubted };
   }
-  // No chain at all with a Pokémon read at 0 HP: that reading is the thing not to believe.
-  return best ?? (turn.zero?.length ? settle({ ...turn, zero: [] }, after) : null);
+  return best;
 }
 
 
@@ -406,7 +552,8 @@ export function settle(turn, after = null) {
 // -> the cheapest accounts, at most `keep`, each different in what it assumes:
 //    { cost, steps: [{ line: index | null, assumed: what assume() gave | null, from, to, t: when the number was
 //      first seen to have moved (null: not seen), seen: its end was read off the plate, worked: its size is what
-//      the numbers around it leave, other: the line was taken for another cause, since, until }],
+//      the numbers around it leave, figured: its numbers are what its fixed size makes them, with no number read
+//      on one side of it, other: the line was taken for another cause, since, until }],
 //      left: the lines left out, last: the HP it ends with, endSlip: the closing number was read wrong }
 const inside = (x, a, b) => x > Math.min(a, b) && x < Math.max(a, b);
 // One number read with a digit lost or added is the other.
@@ -415,18 +562,17 @@ const digitSlip = (a, b) => {
   const [short, long] = [String(a), String(b)].sort((x, y) => x.length - y.length);
   return long.length === short.length + 1 && [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
 };
-export function hpAccounts({ start = null, end = null, endSince = null, later, max, unit, t0, t1, runs = [], lines = [], assume }, { keep = 4, window = DROP_WINDOW_S } = {}) {
+export function hpAccounts({ start = null, end = null, endSince = null, later, max, unit, t0, t1, runs = [], lines = [], assume }, { keep = CAPS.HP_KEPT } = {}) {
   const m = runs.length, n = lines.length;
   const val = (a) => (a < 0 ? start : a === m ? end : runs[a].v);
-  // The size of a fixed change: exactly in HP; in percent within the rounding (sizeFits), and the one number to
-  // write where its end was not read, which a share has when it is within a quarter point of a whole percent.
+  // The size of a fixed change, as the game model rounds it (sizeRange): exactly in HP, a range in percent. `by`:
+  // the one number to write where its end was not read: the size in HP; in percent the whole number the share
+  // comes to, where it is within COST.WHOLE_PERCENT of one.
   const sizeOf = (l) => {
     if (l.sign === 0) return { lo: 0, hi: 0, by: 0 };
     if (!l.row || !max) return null;
-    const share = Math.abs(l.row.share), exact = Math.max(1, Math.floor(share * max));
-    if (unit === 'hp') return { lo: exact, hi: exact, by: exact };
-    const pct = share * 100;
-    return { lo: pct - 2, hi: pct + 1, by: Math.abs(pct - Math.round(pct)) <= 0.25 ? Math.round(pct) : null };
+    const { lo, hi } = sizeRange(Math.abs(l.row.share), max, unit), pct = Math.abs(l.row.share) * 100;
+    return { lo, hi, by: unit === 'hp' ? lo : Math.abs(pct - Math.round(pct)) <= COST.WHOLE_PERCENT ? Math.round(pct) : null };
   };
   const clamp = (v) => Math.max(0, Math.min(max ?? Infinity, v));
   // The changes `items` ([{ sign, size }], in order) as what happened between `va` and `vb`: each one's from and
@@ -494,7 +640,10 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
   };
   // The numbers between two stops: the number before or after read again costs nothing; one the number ran
   // through costs what it stood for; one of the two read with a digit wrong, or a number nothing explains.
-  const between = (a, b) => {
+  // One number past where the stretch ends can be either: the HP went there and came back (`back`), or the number
+  // is one of the others. Both are priced, so a stretch has one or two ways to read its numbers.
+  const between = (a, b) => { const there = numbers(a, b, true); return there.turn ? [there, numbers(a, b, false)] : [there]; };
+  const numbers = (a, b, back) => {
     const va = val(a), vb = val(b);
     let cost = 0, off = 0, at = null, ran = null, way = va != null && vb != null ? Math.sign(vb - va) : null, turn = 0, far = null;
     for (let j = a + 1; j < b; j++) {
@@ -503,7 +652,7 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
       at ??= r.t0;
       // The first number seen may be past where the stretch ends: the HP went further with nobody looking and
       // was on its way back (`turn`: which way it went first, `far`: the furthest it was seen).
-      if (ran == null && way && Math.sign(r.v - vb) === way && (r.v - va) * way > 0) { turn = way; far = r.v; way = -way; ran = r.v; cost += COST.HP_STOOD * (r.reads - 1); continue; }
+      if (back && ran == null && way && Math.sign(r.v - vb) === way && (r.v - va) * way > 0) { turn = way; far = r.v; way = -way; ran = r.v; cost += COST.HP_STOOD * (r.reads - 1); continue; }
       const onward = way == null || Math.sign(r.v - (ran ?? va)) === way;
       const passing = onward && (va == null || (vb == null ? b === m : inside(r.v, ran != null && turn ? ran : va, vb)));
       // A number on its way is read once or twice, and each read of it more makes that less likely.
@@ -532,12 +681,12 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
       const on = (i, what) => choice.some((c, k) => c.i === i && c.what === what && mask >> k & 1);
       const taken = idx.filter((i) => !on(i, 'left'));
       if (choice.some((c, k) => c.what === 'other' && mask >> k & 1 && on(c.i, 'left'))) continue;
-      // A line's change shows on the plate within the window of the line.
-      if (taken.some((i) => (at != null ? Math.abs(lines[i].t - at) > window : lines[i].t < ta - window || lines[i].t > tb + window))) continue;
+      // A line's change shows on the plate within the window of the line: one that does not is paid for.
+      const far = taken.filter((i) => (at != null ? Math.abs(lines[i].t - at) > DROP_WINDOW_S : lines[i].t < ta - DROP_WINDOW_S || lines[i].t > tb + DROP_WINDOW_S)).length;
       // And not before what the line tells the result of (`since`).
       if (at != null && taken.some((i) => lines[i].sign && lines[i].since > at)) continue;
       const going = taken.some((i) => lines[i].sign && lines[i].row && !on(i, 'other'));
-      const cost = idx.reduce((c, i) => c + (on(i, 'left') ? lines[i].skip ?? 0 : (lines[i].take ?? 0) + (on(i, 'other') ? lines[i].other : 0)), 0) - (going ? gap.off : 0);
+      const cost = idx.reduce((c, i) => c + (on(i, 'left') ? lines[i].skip ?? 0 : (lines[i].take ?? 0) + (on(i, 'other') ? lines[i].other : 0)), 0) - (going ? gap.off : 0) + far * COST.HP_FAR;
       // Of two accounts that cost the same, the one whose lines stand nearer the changes they tell of; a change
       // that was not seen is as far as one can be.
       const tie = taken.reduce((x, i) => x + (at != null ? Math.abs(lines[i].t - at) : DROP_WINDOW_S), 0);
@@ -546,7 +695,10 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
       // `worked`: the one change of no fixed size between two numbers that were read is what the others leave.
       const steps = (its, f, how) => {
         const worked = both && its.filter((x) => x.size?.by == null).length === 1;
-        return its.map((x, k) => ({ line: x.i ?? null, assumed: x.i == null ? how : null, from: f[k].from, to: f[k].to, t: at, seen: false, worked, ...(x.i != null && on(x.i, 'other') ? { other: true } : {}), ...(x.i == null ? { since: ta, until: tb } : {}) }));
+        // `figured`: with one of the two numbers around them not read, the numbers of a change of a fixed size
+        // are what its size makes them, not what was seen.
+        const figured = (x, k) => !both && x.sign !== 0 && x.size?.by != null && f[k].from != null && f[k].to != null;
+        return its.map((x, k) => ({ line: x.i ?? null, assumed: x.i == null ? how : null, from: f[k].from, to: f[k].to, t: at, seen: false, worked, ...(figured(x, k) ? { figured: true } : {}), ...(x.i != null && on(x.i, 'other') ? { other: true } : {}), ...(x.i == null ? { since: ta, until: tb } : {}) }));
       };
       const left = idx.filter((i) => on(i, 'left'));
       // What took the HP to where it ended is not older than `endSince`.
@@ -577,7 +729,7 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
         const more = [...items.slice(0, where), { sign: up ? 1 : -1, size: null }, ...items.slice(where)];
         const f = inTime(more) ? back(more, fill(va, vb, more)) : null;
         if (!f) return;
-        for (const how of assume({ up, t: at, from: ta, until: tb })) out.push({ cost: cost + how.cost, tie: tie + nth / 100, steps: steps(more, f, how), left });
+        for (const how of assume({ up, t: at, from: ta, until: tb })) out.push({ cost: cost + how.cost, tie: tie + nth * COST.TIE.ELSEWHERE, steps: steps(more, f, how), left });
       });
     }
     for (const w of out) if (seen && w.steps.length) w.steps.at(-1).seen = true;
@@ -595,20 +747,23 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
     const same = list.findIndex((o) => sign(o) === sign(x));
     if (same >= 0) { if (better(x, list[same]) < 0) list[same] = x; } else list.push(x);
     list.sort(better);
-    if (list.length > keep) list.length = keep;
+    if (list.length > keep) { list.length = keep; list.cut = true; }
   };
   for (let a = -1; a < m; a++) for (let i = 0; i <= n; i++) {
     const here = at[a + 1][i];
     if (!here.length) continue;
     for (let b = a + 1; b <= m; b++) {
-      const gap = between(a, b), va = val(a), vb = val(b);
+      const va = val(a), vb = val(b);
       // A stop read once may be a number passing by; the closing number read with a digit wrong is not the HP.
-      // The closing number may be the number before it with a digit wrong, where that number is read again after
-      // it: else the HP went there and came back, a change nothing tells of.
+      // TO BE REMOVED: a rule for one situation. The closing number may be the number before it with a digit wrong,
+      // where that number is read again after it (`later`): else the HP went there and came back, a change nothing
+      // tells of. What it needs to be general: whether the closing screen's number is the HP is told by the turn
+      // after (its lines and numbers have to start from it), so the two turns' HP accounts would have to be weighed
+      // together, as `settle` weighs a doubted plate with the chain of the turn after. An HP account is one turn's.
       const slips = b === m && later !== undefined && later === va && digitSlip(va, vb);
       const ends = [{ cost: b < m && runs[b].reads < 2 && vb !== va ? COST.HP_GLIMPSE : slips ? COST.UNEXPLAINED_DROP : 0 }];
       if (slips) ends.push({ cost: COST.HP_SLIP, slip: true });
-      for (const e of ends) for (let j = b === m ? n : i; j <= n; j++) {
+      for (const gap of between(a, b)) for (const e of ends) for (let j = b === m ? n : i; j <= n; j++) {
         const ways = e.slip ? stretch(a, b, i, j, gap, va) : stretch(a, b, i, j, gap);
         for (let w of ways) for (const h of here) {
           // One change of a key that comes once, unless it goes on from the step before: then it is that change,
@@ -625,5 +780,6 @@ export function hpAccounts({ start = null, end = null, endSince = null, later, m
       }
     }
   }
+  if (at[m + 1][n].cut) cuts.HP_KEPT++;
   return at[m + 1][n].map((x) => ({ cost: x.cost, steps: x.steps, left: x.left, endSlip: Boolean(x.endSlip), last: x.last }));
 }

@@ -5,11 +5,11 @@
 // It sets the message language (zh-TW or en templates) and how own HP reads (hp or pct).
 // No dependencies. Code only: regex templates + catalog fuzzy matching.
 import { creditDisguise } from './disguise.mjs';
-import { canTarget, DURING_A_TURN, END_OF_TURN, GameState, namedAs, SETTERS, SETTING_ABILITIES, SETTING_MOVES, SITRUS, SPREAD_TARGET, TEAM_SIZE } from './game-state.mjs';
+import { BRINGS_BACK, canTarget, DURING_A_TURN, END_OF_TURN, faintsItsUser, GameState, shownAlive, namedAs, SETTERS, SETTING_ABILITIES, SETTING_MOVES, SITRUS, SPREAD_TARGET, TEAM_SIZE } from './game-state.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadLexicon, match, levenshtein, megaForm, speciesName, battleForm, sameInBattle } from './lexicon.mjs';
 import { alike, messageSightings, popupSightings, SAME_GAP_S, valueSighting } from './sightings.mjs';
-import { COST, dropPrice, explain, hpAccounts, settle } from './turn-solver.mjs';
+import { CAPS, COST, cuts, dropPrice, explain, hpAccounts, settle } from './turn-solver.mjs';
 import * as zh from './templates.mjs';
 import * as en from './templates-en.mjs';
 import { assignSheets, sheetPaste, sheetsFromReads } from './team-sheet.mjs';
@@ -891,7 +891,12 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   };
   const shownAt = (tu, side) => { const snap = ahead(tu); return Object.fromEntries(['left', 'right'].map((slot) => [slot, snap.active[side][slot]?.species
     ?? (tu.frames.some((f) => lines(f, `${side}_${slot}_hp`).length) ? undefined : null)])); };
-  const comesBack = sentences.some((x) => tpOf(x.text)?.kind === 'move' && match(lex.moves, tpOf(x.text).re.exec(x.text).groups.move)?.name === 'Revival Blessing');
+  // When each side used a move that brings a fainted Pokémon back (game-state.mjs, BRINGS_BACK).
+  const revivedAt = { you: [], opp: [] };
+  for (const x of sentences) {
+    const g = tpOf(x.text)?.kind === 'move' ? tpOf(x.text).re.exec(x.text).groups : null;
+    if (g && BRINGS_BACK.has(moveId(match(lex.moves, g.move)?.name ?? ''))) revivedAt[nameSide(g.who).side]?.push(x.t);
+  }
   // The evidence of one side's stretch from `t0` to `t1`, for the solver. `screen`: the choose screen that closes it
   // (null: none, or one that says nothing of how the stretch ended). `learn`: the Pokémon its send-outs name are
   // known from here on.
@@ -904,7 +909,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (learn && l.kind === 'in' && !known[side].includes(sp.name)) known[side].push(sp.name);
       out.push({ t: s.t, kind: l.kind, name: sp?.name ?? null, takesBack: Boolean(sp && l.takesBack?.(sp)), dragged: Boolean(l.dragged), s, sp });
     }
-    // Read at 0 HP on two samples: a number seen once is one passing by.
+    // Who was read at 0 HP, and on how many samples (the solver weighs a faint against that many stray reads).
     const zeros = new Map();
     for (const f of frames) {
       if (f.t < t0 || f.t >= t1 || isChoose(f)) continue;
@@ -917,7 +922,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     }
     const when = (kind) => said.filter((x) => tpOf(x.text)?.kind === kind).map((x) => x.t);
     return { lines: out, moves: when('move'), faints: when('faint'), end: screen ? shownAt(screen, side) : null,
-      zero: [...zeros].filter(([, k]) => k >= 2).map(([name]) => name) };
+      zero: [...zeros].map(([name, reads]) => ({ name, reads })) };
   }
   function settlePlaces(t0) {
     looking = true;
@@ -930,12 +935,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const from = state.placesOf(side, base0);
       for (const [slot, doubt] of Object.entries(doubted[side])) if (from.who(slot) === doubt.name) from.at[slot] = { ...from.at[slot], who: doubt.was, how: doubt.was === null ? 'faint' : null };
       doubted[side] = {};
-      // Who is seen on a later screen has not fainted in this turn (a Revival Blessing aside).
-      from.seenLater = new Set(closes && !comesBack ? turns.filter((tu) => tu.t > next.t).flatMap((tu) => Object.values(shownAt(tu, side)).filter((x) => typeof x === 'string')) : []);
+      // Who is seen on a later screen has not fainted in this turn, unless its side brought it back in between.
+      from.seenLater = new Set(closes ? turns.filter((tu) => tu.t > next.t && shownAlive(t0, tu.t, revivedAt[side])).flatMap((tu) => Object.values(shownAt(tu, side)).filter((x) => typeof x === 'string')) : []);
       const then = closes && closing(next.t);
       const after = closes ? stretch(side, next.t, then?.t ?? Infinity, then, false) : null;
       const found = settle({ ...turn, places: from }, after);
-      if (!found) continue;
+      // No chain the game allows: nothing is said of the places, and a send-out that was read is written without one.
+      if (!found) { for (const l of turn.lines) if (l.kind === 'in') places.set(l.s, { sp: l.sp, slot: null, out: null }); continue; }
       for (const slot of found.doubted) doubted[side][slot] = { name: turn.end[slot], was: found.board[slot] };
       const fills = new Map(found.steps.filter((x) => x.kind === 'in' && x.left?.by).map((x) => [x.left.by, x]));
       const lineOf = (x) => (x.line != null ? turn.lines[x.line] : null);
@@ -1013,6 +1019,10 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           if (state.megaFormOf(side, a.species)) a.mega = true;
           const st = state.statusOf(side, a.species);
           if (st) a.status = st;
+          // A plate the turn's chain does not believe is no fact: the state is told who the chain has standing
+          // there, with the HP that was read (nobody where the chain has the place empty).
+          const doubt = doubted[side][slot];
+          if (doubt && doubt.name === a.species && doubt.was !== undefined) { if (doubt.was !== null) stands[side][slot] = { ...a, species: doubt.was }; continue; }
           stands[side][slot] = a;
         }
       }
@@ -1088,6 +1098,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // "X was dragged out!" (Roar, Dragon Tail, Red Card): the side is in the name.
           const side = tp.kind === 'drag-out' ? nameSide(g.who).side : tp.kind === 'sendout-opp' ? 'opp' : 'you';
           if (side === 'opp' && g.player && !playerNames.opp && !GENERIC_PLAYER.test(g.player)) playerNames.opp = g.player;
+          // No entry: the name was not made out, or the turn's chain leaves the line out as one the game does not
+          // allow (the Pokémon stands on the field already, or has fainted).
           const pl = places.get(s);
           if (!pl?.sp) break;
           const { sp, out, slot } = pl;
@@ -1187,7 +1199,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const m = monOf(g.who);
           // "X restored a little HP using its Leftovers!": an item heal of a known size.
           const item = g.item ? revealItem(base, m, g.item) : null;
-          hpEvent(base, m, item ? 'item' : told.terrain === 'grassy' ? 'terrain' : 'heal', item ? { item } : {});
+          // The words name no cause: it is taken from what is on the field (`byField`), and may be another.
+          hpEvent(base, m, item ? 'item' : told.terrain === 'grassy' ? 'terrain' : 'heal', item ? { item } : told.terrain === 'grassy' ? { byField: true } : {});
           break;
         }
         case 'protected': {
@@ -1701,7 +1714,6 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // showed are explained by the changes the game allows (hpAccounts), and the drops no line tells of are weighed
   // with the moves and their results (explain). What the account assumes is written as the events nobody read.
   const lastKnown = {}; // "side:species" -> its HP when it was last on the field (null: not known)
-  const MOST_WHOLES = 16; // the whole-turn accounts weighed: more than a turn has in practice
   for (let i = 0; i < turns.length; i++) {
     const a = turns[i].snapshot?.active, b = turns[i + 1]?.snapshot?.active, c = turns[i + 2]?.snapshot?.active;
     const tEnd = turns[i + 1]?.t ?? Infinity;
@@ -1750,9 +1762,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       for (const e of told) {
         const head = lines.at(-1);
         if (e.ev && head?.e.ev && gap(head.e) === gap(e)) { head.more.push(e); if (e.effect === 'immune') head.sign = 0; continue; }
-        // A heal whose line names no cause was read as the terrain's while Grassy Terrain is on: it may be another.
+        // A line whose words name no cause was given the cause the field has on (`byField`): it may be another.
         // A move's results come after its line.
-        lines.push({ t: e.t, e, more: [], sign: e.effect === 'immune' ? 0 : isHeal(e) ? 1 : -1, row: rowOf(e), ...(e.ev ? { since: turnMoves.findLast((mv) => mv.t <= e.t)?.t } : {}), ...(e.cause === 'terrain' ? { other: COST.OTHER_CAUSE } : {}) });
+        lines.push({ t: e.t, e, more: [], sign: e.effect === 'immune' ? 0 : isHeal(e) ? 1 : -1, row: rowOf(e), ...(e.ev ? { since: turnMoves.findLast((mv) => mv.t <= e.t)?.t } : {}), ...(e.byField ? { other: COST.OTHER_CAUSE } : {}) });
       }
       // A move that hits everyone around it hit this Pokémon too, unless a line after it says otherwise: the game
       // prints nothing for an ordinary hit.
@@ -1776,7 +1788,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           const told = Boolean(faint && t == null);
           // A move that takes its user out did that.
           const last = turnMoves.findLast((mv) => mv.t <= (told ? faint.t : t ?? until) && `${mv.side}.${mv.slot}` === me);
-          const own = faint && last && MOVE_DATA.get(last.move)?.selfdestruct && !turnMoves.some((mv) => mv.t > last.t && mv.t < faint.t) ? last : null;
+          const own = faint && last && faintsItsUser(MOVE_DATA.get(last.move)) && !turnMoves.some((mv) => mv.t > last.t && mv.t < faint.t) ? last : null;
           return [...(own ? [{ key: `own|${own.t}`, cost: COST.UNSEEN_RESULT, own }] : []), { key: 'drop', cost: sure ? COST.UNEXPLAINED_DROP : dropPrice({ moves, free, place: me, t: told ? faint.t : t, from, until, line: told }) }];
         }
         // A move's results come before the next move's line: the rise after its own healing move is that move's.
@@ -1789,11 +1801,8 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const endSince = faint ? turnMoves.findLast((mv) => mv.t <= faint.t)?.t ?? null : null;
       const evidence = { start: m.start ?? null, end, endSince, later: then ?? undefined, max: pctSide(m.side) ? 100 : m.max, unit: unitOf(m.side), t0: m.t0, t1, runs, lines };
       // The accounts to weigh with the rest of the turn: the cheapest where a drop nobody told of is dear, and
-      // the cheapest where it is as cheap as the turn's moves can make it. A line whose change shows nowhere near
-      // it is still a line of this Pokémon: then the window is not held to.
-      const both = (more) => [...hpAccounts({ ...evidence, assume: assume(true) }, { keep: 2, ...more }), ...hpAccounts({ ...evidence, assume: assume(false) }, { keep: 2, ...more })];
-      let accounts = both({});
-      if (!accounts.length) accounts = both({ window: Infinity });
+      // the cheapest where it is as cheap as the turn's moves can make it.
+      let accounts = [...hpAccounts({ ...evidence, assume: assume(true) }), ...hpAccounts({ ...evidence, assume: assume(false) })];
       const sig = (acc) => JSON.stringify([acc.steps.map((st) => [st.line, st.assumed?.key ?? null, st.from, st.to, st.t]), acc.left, acc.endSlip]);
       accounts = accounts.filter((acc, j) => accounts.findIndex((o) => sig(o) === sig(acc)) === j);
       if (accounts[0]) left[k] = accounts[0].last;
@@ -1818,12 +1827,25 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       hits: stays.flatMap((s, j) => picked[j].steps.filter((st) => st.line != null && s.lines[st.line].implied).map((st) => ({ move: s.lines[st.line].implied, place: s.me }))),
       stepped: new Set(stays.flatMap((s, j) => picked[j].steps.filter((st) => st.line != null && s.lines[st.line].e && s.lines[st.line].sign).map((st) => s.lines[st.line].e))),
     });
-    let combos = [[]];
-    for (const s of stays) {
-      const few = s.accounts.slice(0, combos.length > MOST_WHOLES ? 1 : s.accounts.length);
-      combos = combos.flatMap((cmb) => few.map((acc) => [...cmb, acc]));
-    }
     const own = (acc) => acc.cost - acc.steps.reduce((x, st) => x + (st.assumed?.key === 'drop' ? st.assumed.cost : 0), 0);
+    // What an account hands to the turn's results: its drops nobody told of and the lines it counts, in their order.
+    // Accounts of one Pokémon that hand over the same differ only in their own cost: the cheapest stands for them.
+    const handed = (acc) => JSON.stringify(acc.steps.map((st) => (st.line != null ? ['line', st.line] : st.assumed.key === 'drop' ? ['drop', st.t, st.from, st.to, st.since, st.until] : ['other'])));
+    const ways = stays.map((s) => {
+      const by = new Map();
+      for (const acc of s.accounts) { const h = handed(acc); if (!by.has(h) || own(acc) < own(by.get(h))) by.set(h, acc); }
+      return [...by.values()].sort((x, y) => own(x) - own(y));
+    });
+    // The limit on the wholes (CAPS.MOST_WHOLES): where there are more, the account that is dearest beside its
+    // Pokémon's cheapest is left out, whichever Pokémon's it is, until they fit.
+    const wholes = () => ways.reduce((x, w) => x * w.length, 1);
+    if (wholes() > CAPS.MOST_WHOLES) cuts.MOST_WHOLES++;
+    while (wholes() > CAPS.MOST_WHOLES) {
+      const over = (w) => own(w.at(-1)) - own(w[0]);
+      ways.filter((w) => w.length > 1).reduce((x, w) => (over(w) > over(x) ? w : x)).pop();
+    }
+    let combos = [[]];
+    for (const w of ways) combos = combos.flatMap((cmb) => w.map((acc) => [...cmb, acc]));
     let best = null;
     for (const picked of combos) {
       const extra = extraOf(picked), found = combos.length > 1 ? results(turns[i].t, tEnd, starts, extra) : null;
@@ -1857,7 +1879,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         if (!head || !hit || head.hit !== hit || Math.sign(head.to - head.from) !== Math.sign(st.to - st.from)) { steps.push(st); continue; }
         const [keep, drop] = st.rank > head.rank ? [st, head] : [head, st];
         if (drop.line != null && lines[drop.line].e && events.includes(lines[drop.line].e)) events.splice(events.indexOf(lines[drop.line].e), 1);
-        steps[steps.length - 1] = { ...keep, from: head.from, to: st.to, t: keep.rank ? keep.t : head.t, seen: head.seen || st.seen, worked: keep.worked };
+        steps[steps.length - 1] = { ...keep, from: head.from, to: st.to, t: keep.rank ? keep.t : head.t, seen: head.seen || st.seen, worked: keep.worked, figured: head.figured || st.figured };
       }
       steps.forEach((st, q) => {
         if (st.line != null) {
@@ -1896,15 +1918,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       const read = inTurn.some((e) => e.type === 'faint' && e.src !== 'inferred' && e.side === m.side && (!e.slot || e.slot === m.slot));
       const zero = faint?.src === 'inferred' && !read ? s.runs.find((r) => r.v === 0) : null;
       if (zero) faint.t = Math.max(zero.t0, +((written.at(-1)?.t ?? -Infinity) + 0.01).toFixed(2));
-      // A change that was worked out from the numbers around it, not read with its line, is likely at most.
-      for (const st of steps) if (st.worked && st.line != null && lines[st.line].e.conf === 'sure') lines[st.line].e.conf = 'likely';
+      // A change that was worked out, not read with its line, is likely at most: from the numbers around it
+      // (`worked`), or from its cause's size alone where no number was read on one side of it (`figured`).
+      for (const st of steps) if ((st.worked || st.figured) && st.line != null && lines[st.line].e.conf === 'sure') lines[st.line].e.conf = 'likely';
       if (m.fresh && m.start != null && written[0]) written[0].conf = 'likely';
       // The closing number was read with a digit wrong: the screen's plate says what the account ends with.
       if (acc.endSlip && s.shown?.hp) s.shown.hp = pctSide(m.side) ? { pct: acc.last } : { ...s.shown.hp, cur: acc.last };
       lastKnown[k] = acc.last ?? null;
     });
   }
-  for (const e of events) for (const k of ['tgt', 'ev']) delete e[k];
+  for (const e of events) for (const k of ['tgt', 'ev', 'byField']) delete e[k];
   events.sort((a, b) => (a.type === 'match' ? -1 : b.type === 'match' ? 1 : a.t - b.t));
 
   function emitMatch() {
@@ -2271,4 +2294,6 @@ const events = results.flatMap((r) => r.events);
 writeFileSync(outPath, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
 writeFileSync(outPath.replace(/\.jsonl$/, '.sentences.txt'), results.map((r, i) => (results.length > 1 ? `# game ${i + 1}\n` : '')
   + r.sentences.map((s) => `${s.t.toFixed(1).padStart(6)}  ${(s.kind ?? '?').padEnd(13)} ${s.text}`).join('\n')).join('\n') + '\n');
-console.error(`${allFrames.length} frames, ${results.length} game(s), ${results.reduce((n, r) => n + r.sentences.length, 0)} sentences (${results.reduce((n, r) => n + r.sentences.filter((s) => s.unmatched).length, 0)} unmatched), ${results.reduce((n, r) => n + r.turns.length, 0)} turns, ${events.length} events`);
+console.error(`${allFrames.length} frames, ${results.length} game(s), ${results.reduce((n, r) => n + r.sentences.length, 0)} sentences (${results.reduce((n, r) => n + r.sentences.filter((s) => s.unmatched).length, 0)} unmatched), ${results.reduce((n, r) => n + r.turns.length, 0)} turns, ${events.length} events`
+  // Where a limit of the turn solver's searches cut one, the answer may not be the cheapest account: say how often.
+  + `, search limits cut ${Object.values(cuts).reduce((n, k) => n + k, 0)} time(s)${Object.entries(cuts).filter(([, k]) => k).map(([name, k]) => ` ${name} ${k}`).join(',')}`);

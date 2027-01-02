@@ -3,7 +3,7 @@
 // These tests drive it with small built logs and ask it the questions both of them ask.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ABILITY_FIELD, canTarget, GameState, hpShareOf, MOVE_FIELD, NOT_IN_THE_LOOP, SETS_ON_ENTRY, SETTING_ABILITIES, SETTING_MOVES, TEAM_SIZE } from '../game-state.mjs';
+import { ABILITY_FIELD, canTarget, faintsItsUser, GameState, shownAlive, hpShareOf, MOVE_FIELD, NOT_IN_THE_LOOP, SETS_ON_ENTRY, SETTING_ABILITIES, SETTING_MOVES, TEAM_SIZE } from '../game-state.mjs';
 import { battleOf, loadContext } from '../review.mjs';
 
 const MOVES = {
@@ -202,6 +202,12 @@ test('what a move can be aimed at from a place', () => {
   assert.equal(canTarget('allAdjacentFoes', me, foe), true);
   assert.equal(canTarget('allAdjacent', me, partner), true);
   assert.equal(canTarget(undefined, me, partner), true, 'a move the catalog does not know can reach anyone else');
+  // A move for foes does not reach the partner, and a move for the user's own side reaches no foe.
+  for (const kind of ['adjacentFoe', 'randomNormal', 'scripted']) assert.deepEqual([canTarget(kind, me, partner), canTarget(kind, me, foe)], [false, true], kind);
+  for (const kind of ['adjacentAlly', 'adjacentAllyOrSelf', 'allies']) assert.deepEqual([canTarget(kind, me, partner), canTarget(kind, me, foe)], [true, false], kind);
+  for (const kind of ['normal', 'any']) assert.equal(canTarget(kind, me, partner), true, `${kind}: one Pokémon next to the user, its partner too`);
+  assert.equal(faintsItsUser({ name: 'Explosion', selfdestruct: 'always' }), true);
+  assert.equal(faintsItsUser(MOVES['Heat Wave']), false);
 
   const state = after(leads());
   assert.equal(state.reach(MOVES['Expanding Force']), 'normal');
@@ -287,4 +293,11 @@ test('the review\'s loop is this state: a log replayed and the same log applied 
   assert.equal(state.hasMoved('you', 'Politoed'), battle.hasMoved('you', 'Politoed'));
   assert.equal(battle.hpOf('opp', 'Dragapult'), 0);
   assert.equal(battle.fallen('opp'), 1);
+});
+
+test('who is seen later had not fainted, unless its side brought a fainted Pokémon back in between', () => {
+  assert.equal(shownAlive(100, 200), true);
+  assert.equal(shownAlive(100, 200, [150]), false, 'a Revival Blessing between the two');
+  assert.equal(shownAlive(100, 200, [50]), true, 'one before does not count: the rule holds again from the move on');
+  assert.equal(shownAlive(100, 200, [250]), true, 'nor one after the Pokémon was seen');
 });

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Places } from '../game-state.mjs';
-import { COST, settle } from '../turn-solver.mjs';
+import { CAPS, COST, cuts, settle } from '../turn-solver.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const line = (text) => [{ text, conf: 1, x: 0, y: 0 }];
@@ -150,7 +150,7 @@ test('a weather set on entry is its setter\'s, however long the message took', (
 const side = (more = {}) => new Places({ left: 'A', right: 'B' }, { team: ['A', 'B'], ...more });
 const said = (t, kind, name, more = {}) => ({ t, kind, name, takesBack: false, dragged: false, ...more });
 const turnOf = (lines, end, more = {}) => ({ places: side(more.places), lines, moves: lines.filter((l) => l.kind === 'move').map((l) => l.t),
-  faints: lines.filter((l) => l.kind === 'faint').map((l) => l.t), end, zero: more.zero ?? [] });
+  faints: lines.filter((l) => l.kind === 'faint').map((l) => l.t), end, zero: (more.zero ?? []).map((name) => ({ name, reads: 2 })) });
 const steps = (found) => found.steps.map((x) => [x.kind, x.name, x.slot, x.line == null ? 'assumed' : 'read']);
 
 test('the game\'s rules for a side\'s two places', () => {
@@ -221,4 +221,103 @@ test('a plate that names another Pokémon for one screen is doubted when the tur
   assert.deepEqual([steps(found), found.doubted], [[], ['left']]);
   const acts = { lines: [said(50, 'move', 'C')], moves: [50], faints: [], end: { left: 'C', right: 'B' }, zero: [] };
   assert.deepEqual(settle(turn, acts).doubted, [], 'the newcomer acts: the plate was right');
+});
+
+// ---------- a name read wrong is a cost, never a ban ----------
+// A game in which the opponent brings four, with the plate of its left place at the turn-2 screen read as `plate`.
+const fourCome = (plate) => {
+  const b = battle();
+  b.say(20, '皮可西使出了守住！');
+  b.choose(40, { ...START, opp_left: [plate, '100%'] });
+  b.say(50, '對手的風妖精使出了守住！');
+  b.choose(70, START);
+  b.say(80, '訓練家收回了風妖精！'); b.say(82, '訓練家派出了大嘴鷗！');
+  b.choose(100, { ...START, opp_left: ['大嘴鷗', '100%'] });
+  b.say(110, '訓練家收回了烈咬陸鯊！'); b.say(112, '訓練家派出了米立龍！');
+  b.say(116, '對手的米立龍使出了守住！');
+  b.choose(130, { ...START, opp_left: ['大嘴鷗', '100%'], opp_right: ['米立龍', '100%'] });
+  const log = b.log();
+  return { changes: changes(log), moves: log.filter((e) => e.type === 'move').map((e) => [e.side, e.slot, e.species]) };
+};
+
+test('a plate read as another Pokémon on one screen does not keep the side\'s fourth Pokémon from coming in', () => {
+  const right = fourCome('風妖精'), wrong = fourCome('巨金怪');
+  assert.deepEqual(right.changes, [['opp', 'left', 'Whimsicott', 'Pelipper'], ['opp', 'right', 'Garchomp', 'Tatsugiri']]);
+  assert.deepEqual(wrong, right, 'the same lines as with the plate read right');
+});
+
+test('a name beyond the four a side brings can come in, at the cost of a name read wrong somewhere', () => {
+  const full = new Places({ left: 'A', right: null }, { team: ['A', 'B', 'C', 'D'] });
+  assert.deepEqual(full.enter('E').map((x) => [x.slot, x.beyond]), [['right', true]]);
+  assert.deepEqual(full.enter('B').map((x) => [x.slot, x.beyond]), [['right', false]]);
+  const found = settle({ places: full, lines: [said(20, 'in', 'E')], moves: [], faints: [], end: { left: 'A', right: 'E' }, zero: [] });
+  assert.deepEqual([steps(found), found.cost], [[['in', 'E', 'right', 'read']], COST.BEYOND_TEAM]);
+});
+
+// ---------- the search never gives up where leaving lines out is allowed ----------
+// Lines that go back and forth between two Pokémon on the field and two that are not: most have to be left out.
+const muddle = (n) => {
+  const names = ['A', 'B', 'C', 'D'], lines = Array.from({ length: n }, (_, i) => said(i, i % 3 === 0 ? 'move' : 'on', names[i % 4]));
+  return { places: new Places({ left: 'A', right: 'B' }, { team: names }), lines, moves: lines.filter((l) => l.kind === 'move').map((l) => l.t), faints: [], end: null, zero: [] };
+};
+
+test('a turn whose lines can all be left out always has a chain, however many lines it has', () => {
+  for (const n of [6, 8, 10, 12, 14, 24]) {
+    const found = settle(muddle(n));
+    assert.ok(found, `${n} lines`);
+    assert.ok(found.cost <= muddle(n).lines.reduce((c, l) => c + (l.kind === 'on' ? COST.OFF_FIELD : COST.UNEXPLAINED_LINE), 0), `${n} lines: no dearer than leaving every line out`);
+  }
+});
+
+test('where the limit on the search cuts it, the cheapest chain found by then is the answer, and the cut is counted', () => {
+  const free = settle(muddle(10)), before = cuts.MOST_CHAINS, cap = CAPS.MOST_CHAINS;
+  assert.equal(free.cut, false, 'ten lines are searched to the end');
+  CAPS.MOST_CHAINS = 20;
+  try {
+    const cut = settle(muddle(10));
+    assert.ok(cut && cut.cut, 'an answer, marked as cut');
+    assert.ok(cut.cost >= free.cost);
+    assert.ok(cuts.MOST_CHAINS > before, 'counted');
+  } finally { CAPS.MOST_CHAINS = cap; }
+});
+
+test('two chains that differ only in how a place was left are not one: a way out in mid-turn is found beside a call-back', () => {
+  // C comes in for A by a line read after a move, and A is seen later. A call-back nobody read is cheaper and gives
+  // the same places, but no send-out follows it once moves were made: it must not hide the way out in mid-turn.
+  const found = settle({ places: side({ seenLater: ['A'] }), lines: [said(30, 'in', 'C')], moves: [18], faints: [], end: { left: 'C', right: 'B' }, zero: [] });
+  assert.deepEqual([steps(found), found.cost], [[['out', 'A', 'left', 'assumed'], ['in', 'C', 'left', 'read']], COST.UNSEEN_TAKEN_OUT]);
+  // One that had moved went back by its move.
+  const moved = settle({ places: side({ seenLater: ['A'] }), lines: [said(18, 'move', 'A'), said(30, 'in', 'C')], moves: [18], faints: [], end: { left: 'C', right: 'B' }, zero: [] });
+  assert.deepEqual([steps(moved), moved.cost], [[['out', 'A', 'left', 'assumed'], ['in', 'C', 'left', 'read']], COST.UNSEEN_BACK]);
+});
+
+// ---------- each of these costs decides an answer ----------
+test('a line about a Pokémon that is not on the field is left out sooner than switches are made up around it, and explained where the screen shows the Pokémon', () => {
+  // C is named in a line, and the screen after it shows A and B as before: the name was read wrong (OFF_FIELD), for
+  // two switches and a missed screen nobody read would be dearer.
+  const misread = settle(turnOf([said(20, 'on', 'C')], { left: 'A', right: 'B' }));
+  assert.deepEqual([steps(misread), misread.cost], [[['skip', 'C', null, 'read']], COST.OFF_FIELD]);
+  // The screen shows C in A's place: it came in before the line, and the line is explained, not left out.
+  const came = settle(turnOf([said(20, 'on', 'C')], { left: 'C', right: 'B' }));
+  assert.deepEqual([steps(came), came.open], [[['out', 'A', 'left', 'assumed'], ['in', 'C', 'left', 'assumed']], false]);
+});
+
+test('a plate read as empty is a faint nobody read, unless the Pokémon acts in the turn after', () => {
+  const turn = turnOf([said(20, 'move', 'B')], { left: null, right: 'B' });
+  // The screen after that one did not show the place: nothing speaks against the empty plate, and A has fainted.
+  const quiet = settle(turn, { lines: [], moves: [], faints: [], end: { left: undefined, right: 'B' }, zero: [] });
+  assert.deepEqual([steps(quiet), quiet.doubted], [[['faint', 'A', 'left', 'assumed']], []]);
+  // A moves in the turn after and stands there on the next screen: the plate was not read (PLATE_EMPTY).
+  const acts = settle(turn, { lines: [said(50, 'move', 'A')], moves: [50], faints: [], end: { left: 'A', right: 'B' }, zero: [] });
+  assert.deepEqual([steps(acts), acts.doubted], [[], ['left']]);
+});
+
+test('both Pokémon of a side moving twice is two turns with the screen between them missed, not two second moves', () => {
+  const lines = [said(20, 'move', 'A'), said(22, 'move', 'B'), said(40, 'move', 'A'), said(42, 'move', 'B')];
+  const found = settle(turnOf(lines, { left: 'A', right: 'B' }));
+  assert.deepEqual([steps(found), found.cost], [[['screen', null, null, 'assumed']], COST.MISSED_SCREEN]);
+  // One Pokémon made to move again by its partner's move (a second move, SECOND_MOVE) is dearer than that screen:
+  // told apart only by what else the turn holds, so one more move by the same Pokémon is also read as a new turn.
+  const again = settle(turnOf(lines.slice(0, 3), { left: 'A', right: 'B' }));
+  assert.ok(again.cost <= COST.SECOND_MOVE);
 });

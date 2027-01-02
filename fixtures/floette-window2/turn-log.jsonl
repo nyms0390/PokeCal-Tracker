@@ -35,7 +35,7 @@
 {"t":202.75,"src":"ocr","raw":"Floette fainted!","type":"hp","conf":"likely","side":"you","slot":"left","species":"Floette","from":9,"to":0,"unit":"pct","cause":"move"}
 {"t":202.75,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Floette"}
 {"t":210.25,"src":"ocr","raw":"The opposing Glimmora had its HP restored:","type":"hp","conf":"likely","side":"opp","slot":"right","species":"Glimmora","from":null,"to":null,"unit":"pct","cause":"terrain"}
-{"t":213.75,"src":"ocr","raw":"Rillaboom had its HP restored.","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":87,"to":93,"unit":"pct","cause":"terrain"}
+{"t":213.75,"src":"ocr","raw":"Rillaboom had its HP restored.","type":"hp","conf":"likely","side":"you","slot":"right","species":"Rillaboom","from":87,"to":93,"unit":"pct","cause":"terrain"}
 {"t":215.5,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":93,"to":null,"unit":"pct","cause":"status","status":"psn"}
 {"t":220,"src":"ocr","raw":"The battle has ended due to a forfeit.","type":"end","conf":"unsure","winner":null,"forfeit":true}
 {"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
@@ -210,10 +210,12 @@
 {"t":1482.25,"src":"ocr","raw":"The opposing Glimmora used Power Gem!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Glimmora","move":"Power Gem","targets":["you.left"]}
 {"t":1484.25,"src":"ocr","raw":"Incineroar fainted!","type":"hp","conf":"likely","side":"you","slot":"left","species":"Incineroar","from":39,"to":0,"unit":"pct","cause":"move"}
 {"t":1484.25,"src":"ocr","raw":"Incineroar fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Incineroar"}
-{"t":1485.75,"src":"ocr","raw":"Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"you","slot":null,"species":"Floette","move":"Dazzling Gleam","targets":[]}
+{"t":1485.74,"src":"inferred","raw":"no line read","type":"switch","conf":"unsure","side":"you","slot":"left","out":null,"in":"Floette"}
+{"t":1485.75,"src":"ocr","raw":"Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"you","slot":"left","species":"Floette","move":"Dazzling Gleam","targets":[]}
 {"t":1488,"src":"ocr","raw":"The opposing Glimmora fainted!","type":"faint","conf":"sure","side":"opp","slot":null,"species":"Glimmora"}
-{"t":1489.75,"src":"ocr","raw":"The opposing Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Floette-Mega","move":"Dazzling Gleam","targets":[]}
-{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":null,"species":"Floette"}
+{"t":1489.75,"src":"ocr","raw":"The opposing Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Floette-Mega","move":"Dazzling Gleam","targets":["you.left"]}
+{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"hp","conf":"likely","side":"you","slot":"left","species":"Floette","from":100,"to":0,"unit":"pct","cause":"move"}
+{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Floette"}
 {"t":1493.75,"src":"ocr","raw":"Sneasler used Dire Claw!","type":"move","conf":"likely","side":"you","slot":null,"species":"Sneasler","move":"Dire Claw","targets":[]}
 {"t":1495.5,"src":"ocr","raw":"The opposing Indeedee fainted!","type":"faint","conf":"sure","side":"opp","slot":null,"species":"Indeedee"}
 {"t":1496.75,"src":"ocr","raw":"Sneasler used Dire Claw!","type":"move","conf":"likely","side":"you","slot":null,"species":"Sneasler","move":"Dire Claw","targets":[]}

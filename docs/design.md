@@ -32,7 +32,7 @@ Inference rules for the review:
 
 ## One game model
 
-`game-state.mjs` is the one place that knows the state of a battle and the rules that say what follows from a line. It takes one event at a time (`apply`) and answers in between: who stands where on each side, who has fainted, who is on the bench, HP where it was read, stat stages, statuses, Mega forms, the field, who has moved this turn, what a move can be aimed at from a place, and whether an event can happen now (`illegal`). It also holds the game's tables: what sets a weather or a terrain, the end-of-turn HP changes with their sizes, the target kinds.
+`game-state.mjs` is the one place that knows the state of a battle and the rules that say what follows from a line. It takes one event at a time (`apply`) and answers in between: who stands where on each side, who has fainted, who is on the bench, HP where it was read, stat stages, statuses, Mega forms, the field, who has moved this turn, what a move can be aimed at from a place, and whether an event can happen now (`illegal`). It also holds the game's tables: what sets a weather or a terrain, the end-of-turn HP changes with their sizes and how a share of the full HP rounds (`sizeRange`), the target kinds (a move for foes does not reach its user's partner, a move for the user's side reaches no foe: `FOES_ONLY`, `OWN_SIDE_ONLY`), the moves whose target kind hangs on the field (`TARGET_ON_FIELD`: Expanding Force), the moves that make their user faint (`faintsItsUser`) and the moves that bring a fainted Pokémon back (`BRINGS_BACK`, `shownAlive`).
 
 Two users stand on it:
 
@@ -90,6 +90,7 @@ Step 3 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). The parser no longer de
 - **Choices**: each result is given to a move whose line was read, to a move nobody read (by a Pokémon of the other side that has yet to move; it is never written to the turn log), or to nothing.
 - **Legality**, from `game-state.mjs`: a move reaches only the places its target kind allows; a move for one target has one; one hit on one Pokémon is one HP drop; damage comes from a damaging move; a result follows its move's line; a plate's number starts to run down within `DROP_WINDOW_S` (8 s) of it; no more unread moves on a side than Pokémon that have yet to move.
 - **Cost**: one table, `COST` in `turn-solver.mjs`. The cheapest account wins. Where two cheapest accounts give a result to different moves, it is given to none.
+- **The search** goes through the results in order. Two accounts that are in the same state (the same targets of the one-target moves, the same hits with their drop, the same moves nobody read, the same results left unexplained after each move) go on alike, so the cheaper stands for both; a first look with few accounts gives a whole account, and nothing dearer than it is kept. This is exact. The limits that remain are safety nets, all in `CAPS` in `turn-solver.mjs` (`WIDTH`, `MOST_CHAINS`, `MOST_ASSUMED`, `HP_KEPT`, `MOST_WHOLES`); each counts when it cuts, and the parser prints the counts with its summary line ("search limits cut N time(s)").
 
 | Constant | Value | What an account pays it for |
 | --- | --- | --- |
@@ -110,9 +111,10 @@ Step 3 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). The parser no longer de
 
 Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`), one side at a time.
 
-- **Evidence**: who stood in the side's two places as the turn began; each line read in it that moves a Pokémon (called back, sent out, fainted, dragged out, partners changing places, a move that takes its user back) or names one that must be on the field (any other line about it); the plates of the choose screen that closes the turn; who was read at 0 HP on two samples; who is seen on a later screen.
+- **Evidence**: who stood in the side's two places as the turn began; each line read in it that moves a Pokémon (called back, sent out, fainted, dragged out, partners changing places, a move that takes its user back) or names one that must be on the field (any other line about it); the plates of the choose screen that closes the turn; who was read at 0 HP, and on how many samples; who is seen on a later screen.
 - **Choices**: each line is taken as read or left unexplained, and between the lines events nobody read can be assumed: a faint, a call-back before the turn's first move, a way back in the middle of it, a send-out, partners changing places, a choose screen that was missed. A plate of the closing screen is believed or doubted (read wrong, or read as empty).
-- **Legality**, from `Places` in `game-state.mjs`: a place holds one Pokémon; only who is on the field moves, faints or leaves; who fainted does not come back, and who is seen later did not faint (a Revival Blessing aside); a call-back comes before the turn's moves and instead of its own; who came in this turn does not move in it, nor come in for itself; a place a faint emptied is filled when the turn's moves are over; a place left alive is filled before the next screen; a side brings four; who was read at 0 HP has fainted.
+- **Legality**, from `Places` in `game-state.mjs`: a place holds one Pokémon; only who is on the field moves, faints or leaves; who fainted does not come back, and who is seen later did not faint (unless its own side used Revival Blessing between the two: the rule holds per side, and again from that move on); a call-back comes before the turn's moves and instead of its own; who came in this turn does not move in it, nor come in for itself; a place a faint emptied is filled when the turn's moves are over; a place left alive is filled before the next screen.
+- **Priced, not refused**, because they rest on reads that can be wrong: a name beyond the four a side brings (`BEYOND_TEAM`: one of the side's names was read wrong; it is not a ban, so one misread plate cannot keep the real fourth Pokémon out), and a Pokémon read at 0 HP that has not fainted (`HP_STRAY` for each read, as any number nothing explains). A plate of the closing screen that the chain doubts does not go into the game state: the state is told who the chain has standing there.
 - **Cost**: the same table. A doubted plate is weighed with the turn after it, whose cheapest chain is counted in, so a name shown on one screen only is a misread when the Pokémon before it acts again and a switch when the newcomer does. Where the cheapest chains differ on a step, that step's place is left open (`slot: null`).
 
 | Constant | Value | What a chain pays it for |
@@ -120,7 +122,11 @@ Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`),
 | `UNSEEN_OUT` | 3 | a call-back nobody read, before the turn's first move |
 | `UNSEEN_IN` | 3 | a send-out nobody read |
 | `UNSEEN_FAINT` | 4 | a faint nobody read |
-| `UNSEEN_BACK` | 6 | a way back nobody read, in the middle of the turn |
+| `UNSEEN_BACK` | 6 | a way back nobody read, in the middle of the turn, of a Pokémon that had moved (its move took it back) |
+| `UNSEEN_TAKEN_OUT` | 9 | the same of a Pokémon that had not moved yet (an item, another Pokémon's move): dearer than a missed screen with a call-back |
+| `BEYOND_TEAM` | 5 | a Pokémon that comes in under a name beyond the four its side brings |
+| `PLATE_UNCHECKED` | 8 | more for a doubted plate where no screen follows the turn after, so nothing read later can speak against it |
+| `TIE` | `SOONER` 1, `LATER` −1 | not weighed against the costs: of two chains that cost the same, a call-back and the send-out after it stand as early as they can, everything else nobody read as late as it can |
 | `UNSEEN_SWAP` | 6 | partners changing places with no line |
 | `MISSED_SCREEN` | 5 | a choose screen that was not read: the next turn began |
 | `SECOND_MOVE` | 6 | a second move by one Pokémon in one turn |
@@ -129,6 +135,7 @@ Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`),
 | `OFF_FIELD` | 5 | a line about a Pokémon that the chain does not have on the field, left unexplained |
 | `UNEXPLAINED_LINE` | 8 | a line that moves a Pokémon and fits no chain |
 
+- **The search** goes through the states cheapest first. Two chains in the same state (the line reached, the places and how each empty one was left, who has moved, come and fainted, whether the turn has begun) are one, so the first chain to reach the end is a cheapest one. The chains that assume nothing until the last line are gone through first: they give a chain whenever one exists that leaves lines out, and a bound for the rest. Where `CAPS.MOST_CHAINS` stops a search, the cheapest chain found by then is the answer and the cut is counted; no turn is left without a chain because the search ran out. On the 14 saved captures no search is cut; in `fixtures/floette-window2` the highlight replay after game 3 (12 lines of one side from t=1334, which fit no game) is searched to the end in about 24,000 states, where the search was cut at 6,000 before and the side was left unsolved. The lines that stretch then lacked (a place for Floette, the target of a move, the HP of a knock-out) were lost to that cut, not judged away.
 - **What is written**: an assumed faint or switch becomes a line of the turn log as before (`src: inferred`; "choose-screen diff" where the next screen shows it, "no line read" where only the HP does). A call-back is placed at the turn's start, anything else before the line that follows it. Nothing is written for a missed screen or a doubted plate.
 - **The last turn of a game and a capture that was cut** have no closing screen: the chain then only has to explain the lines and the HP read at 0, and a place two chains disagree on stays open. A side of which nothing is known yet (a capture that starts before its leads are read) takes its first screen as where the game begins.
 - **Closed turns**: a turn is settled when its closing screen is read and again when the screen after that is, which is the one look ahead. Parsing prefixes of two saved captures gave the same lines as before this step for every turn before the last two screens.
@@ -141,13 +148,14 @@ Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`),
 Step 5 (2027-01-02). Each Pokémon's HP is known on the choose screen before a turn and on the one after it. What happened between is one account for the whole turn.
 
 - **The evidence**: the Pokémon's lines (a hit's result, recoil, an end-of-turn effect, an item's or an ability's heal, a faint) and the numbers its plate showed, as a value sighting (`sightings.mjs`, `valueSighting`): the runs of equal reads, each with its count of reads and whether the next number was seen to follow it. The sighting knows nothing of the game.
-- **The account** (`turn-solver.mjs`, `hpAccounts`): some of the runs are numbers the HP stood at (stops). Between two stops the lines read there have to make up the change. Each other run has to be explained too: the number before or after read again (free), a number the HP ran through (`HP_STOOD` for each read after the first), a stop with a digit lost or added (`HP_SLIP`), or nothing (`HP_STRAY` a read).
+- **The account** (`turn-solver.mjs`, `hpAccounts`): some of the runs are numbers the HP stood at (stops). Between two stops the lines read there have to make up the change. Each other run has to be explained too: the number before or after read again (free), a number the HP ran through (`HP_STOOD` for each read after the first), a stop with a digit lost or added (`HP_SLIP`), or nothing (`HP_STRAY` a read). A number past where the stretch ends is weighed both ways: the HP went there and came back (two changes), or it is one of the others (a stray read, a slip); the cheaper wins. A line whose change the plate shows further from it than `DROP_WINDOW_S` is not refused but paid for (`HP_FAR`).
 - **What the game allows**: a change goes one way; a change the model's table gives a size has that size (`END_OF_TURN` and the rows beside it: exact in HP, within the rounding in percent), unless it ends at full HP or at none; HP never goes under none or over all; a result's change is not older than its move's line; what took a fainted Pokémon's last HP is not older than the last move before the faint; in percent a change of under half a point shows none.
 - **What nobody told of**: where the lines do not make up a stretch, one change more is assumed. A rise after the Pokémon's own healing move is that move's; a drop to 0 after a move that takes its user out is that move's; any other drop goes to `explain` as evidence, with the turn's moves and result lines, and the accounts of all Pokémon of the turn are weighed together with it: the cheapest whole wins. So a drop, a result line and a move are judged in one account.
 - **A spread move's hit with no line** is a line of the account that may be left out (`SPARED`): counted, it is a change like any other and is written as "no result line after …"; its size is what the numbers leave.
 - **One hit seen in parts**: a drop that goes on from the drop or the hit before it, on the same Pokémon with nothing between, may be the same move's (`SAME_HIT`), and is then written as one event. The same for the rises of one healing move.
 - **The closing number read wrong**: a closing screen that differs from the number before it by one digit, with that number read again right after and never read of this Pokémon before, is a digit lost (`HP_SLIP`); the screen's plate is corrected in the turn line.
 - **An assumed faint** is dated when the plate first read 0, where it did.
+- **A number that was not read** is not written as sure: a change sized by its cause alone, with no number read on one side of it (the game ended, the Pokémon left), keeps its line's `src` and gets `conf: likely`, as a change worked out from the numbers around it does.
 
 | Cost | Value | What it is for |
 |---|---|---|
@@ -157,11 +165,15 @@ Step 5 (2027-01-02). Each Pokémon's HP is known on the choose screen before a t
 | `HP_SLIP` | 3 | a number that is a stop with a digit lost or added, however often read |
 | `HP_STRAY` | 3 | a number nothing explains, for each read |
 | `SPARED` | 2 | a Pokémon in range of a spread move left out of it with no line that says why |
-| `OTHER_CAUSE` | 5 | a heal line read as Grassy Terrain's taken for another heal, of no fixed size |
+| `OTHER_CAUSE` | 5 | a line whose words name no cause, given the one the field has on, taken for a change of another cause and of no fixed size |
+| `HP_FAR` | 8 | a line taken for a change the plate showed further from it than `DROP_WINDOW_S` |
+| `WHOLE_PERCENT` | 0.25 | not a cost: how near a share is to a whole percent for that number to be written where the end was not read |
+| `TIE.ELSEWHERE` | 0.01 | not weighed against the costs: a change nobody saw, put further on among the lines than where it is put first |
 | `SAME_HIT` | 2 | a drop given to the move that made the drop before it on the same Pokémon |
 
 - **Gone from the parser**: `settled` (two reads within 0.5 s, "still running"), `stepsOf`, `dropDigitSlips`, `pairSteps` and its 1 s, `sized`/`deltaOf`, the run joining, the spread-move block, the knock-out written at the faint line, and the closing difference with its `short`/`untold` cases.
 - **Still marked TO BE REMOVED, and why**:
+  - *The closing number read with a digit wrong* is only weighed where the old number is read again right after it. Whether the screen's number is the HP is told by the turn after; the HP account is one turn's, so the two turns would have to be weighed together, as the places do for a doubted plate.
   - *The Rocky Helmet banner* is given to the last contact move when it is read. The account explains one Pokémon's stay at a time and the stays meet only in the moves' results; this line may be either of two Pokémon's, so exactly one of two stays has to take it.
   - *The pop-up of a setting ability* writes the weather's start when no message did. Lines are read in order against the state as it is then (a heal with no cause is the terrain's while Grassy Terrain is on), so the field has to be known before the next line, and the account is made after all of them.
   - *`endByFaints`*, and with it the cut of a recording into games (`ranOut`, `doubleOut`, the idle gap) and a highlight replay read as battle lines: the recording is cut from its sentences before any turn is solved, so no account can say that a stretch is not the game going on.

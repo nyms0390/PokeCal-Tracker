@@ -65,15 +65,27 @@ const TRICK_ROOM_TURNS = 5;
 export const SINGLE_TARGET = new Set(['normal', 'any', 'adjacentFoe', 'randomNormal', 'adjacentAlly', 'adjacentAllyOrSelf', 'scripted']);
 export const SPREAD_TARGET = new Set(['allAdjacent', 'allAdjacentFoes']);
 export const NO_TARGET = new Set(['self', 'allySide', 'foeSide', 'all', 'allyTeam']);
+// The kinds that reach only the other side (a move for a foe, a move that picks a foe by itself, a move that hits
+// every foe, a move that answers the foe that hit its user), and those that reach only the user's own.
+export const FOES_ONLY = new Set(['adjacentFoe', 'randomNormal', 'allAdjacentFoes', 'scripted']);
+export const OWN_SIDE_ONLY = new Set(['adjacentAlly', 'adjacentAllyOrSelf', 'allies']);
 // Whether a move of this kind, used from `from` ({ side, slot }), can have the Pokémon at `to` as a target: never its
-// user, nobody for a move that aims at no one, no partner for a move that hits every foe. This is as far as the
-// parser went: a kind the three sets do not name ('allies', or none) can reach anyone but the user, and a move for a
-// foe can still be given its user's partner.
+// user, nobody for a move that aims at no one, no partner for a move for foes, no foe for a move for the user's own
+// side. A move for any one Pokémon next to its user ('normal', 'any') reaches the partner too, as does a move that
+// hits everyone around ('allAdjacent'). A kind the catalog does not name can reach anyone but the user.
 export function canTarget(kind, from, to) {
   if (to.side === from.side && to.slot === from.slot) return false;
   if (NO_TARGET.has(kind)) return false;
-  return !(kind === 'allAdjacentFoes' && to.side === from.side);
+  return !(to.side === from.side ? FOES_ONLY : OWN_SIDE_ONLY).has(kind);
 }
+// The moves whose target kind hangs on the field: the kind they have while `terrain` is on.
+export const TARGET_ON_FIELD = { 'Expanding Force': { terrain: 'psychic', target: 'allAdjacentFoes' } };
+// A move that makes its user faint (Explosion, Memento, Healing Wish): the catalog's `selfdestruct`.
+export const faintsItsUser = (move) => Boolean(move?.selfdestruct);
+// Whether a Pokémon seen on the field at `seenAt` shows that it had not fainted at `t`: it does, unless its side used
+// a move that brings a fainted Pokémon back in between (`revivedAt`: when that side used one).
+export const BRINGS_BACK = new Set(['revivalblessing']);
+export const shownAlive = (t, seenAt, revivedAt = []) => seenAt > t && !revivedAt.some((r) => r >= t && r < seenAt);
 
 // ---------- HP changes of a fixed size ----------
 
@@ -134,15 +146,19 @@ export const namedAs = (row, e) => (e.cause ?? 'unknown') === 'unknown' || (e.ca
 // full HP or at none may be smaller than the row says. In HP the game rounds the share down. A percent is the
 // difference of two whole numbers, each up to one off, of a share that was rounded down in HP first: up to 2 under
 // the share and 1 over it (a sixteenth reads as 5, 6 or 7, an eighth as 11, 12 or 13).
+// sizeRange: the sizes a share of the full HP can show as, { lo, hi } (in HP one number, in percent that range).
+export function sizeRange(share, max, unit) {
+  if (unit === 'hp') { const exact = Math.max(1, Math.floor(share * max)); return { lo: exact, hi: exact }; }
+  return { lo: share * 100 - 2, hi: share * 100 + 1 };
+}
 export function sizeFits(row, { from, to }, max, unit) {
   const change = to - from;
   if (!change || Math.sign(change) !== Math.sign(row.share)) return false;
   if (row.loose) return true;
   const capped = to >= max || to <= 0, by = Math.abs(change);
   for (let n = 1; n <= (row.steps ?? 1); n++) {
-    const size = Math.abs(row.share) * n * max;
-    const fits = unit === 'hp' ? by === Math.max(1, Math.floor(size)) : by >= size - 2 && by <= size + 1;
-    if (fits || (capped && by < size)) return true;
+    const size = Math.abs(row.share) * n, { lo, hi } = sizeRange(size, max, unit);
+    if ((by >= lo && by <= hi) || (capped && by < size * max)) return true;
   }
   return false;
 }
@@ -211,7 +227,7 @@ export class GameState {
     else if (e.type === 'move') {
       const move = this.know.moveOf?.(e.move) ?? null;
       this.moved(e);
-      if (move?.id === 'revivalblessing') this.revive(e.side);
+      if (BRINGS_BACK.has(move?.id)) this.revive(e.side);
       if (move) this.moveSetsField(e, move);
     }
     return this;
@@ -428,9 +444,10 @@ export class GameState {
     const id = this.ref(side, species);
     return this.turnMoves.some((m) => this.ref(m.side, m.species) === id);
   }
-  // The target kind a move has now: Expanding Force hits both foes in the Psychic Terrain the messages told of.
+  // The target kind a move has now: its own, or the one the terrain the messages told of gives it (TARGET_ON_FIELD).
   reach(move) {
-    return move?.name === 'Expanding Force' && this.told.terrain === 'psychic' ? 'allAdjacentFoes' : move?.target;
+    const onField = TARGET_ON_FIELD[move?.name];
+    return onField && this.told.terrain === onField.terrain ? onField.target : move?.target;
   }
   // Whether a Pokémon in `from` ({ side, slot }) can aim this move at the one in `to` now.
   canTarget(move, from, to) { return canTarget(this.reach(move), from, to); }
@@ -481,7 +498,8 @@ export class GameState {
 //  - a Pokémon can stand there under the name of another of its side until it is shown for what it is (Illusion);
 //  - a Pokémon that came in this turn does not move in it: coming in took the place of its move;
 //  - a Pokémon does not come into the place it has just left, one that fainted does not come in again, and one that is seen later in the game has not fainted;
-//  - a side brings TEAM_SIZE Pokémon: once that many are known, nobody else comes in;
+//  - a side brings TEAM_SIZE Pokémon. The names known of a side were read, and a read can be wrong, so a name beyond
+//    that many is not refused: whoever comes in under one is marked (`beyond`), and the solver prices it;
 //  - a place a Pokémon left alive (called back, a move that takes its user back, an item, dragged out) is filled at
 //    once; a place a faint emptied is filled when the turn is over, after which nobody moves until the next turn.
 const other = (slot) => (slot === 'left' ? 'right' : 'left');
@@ -539,7 +557,9 @@ export class Places {
     if (this.seenLater.has(name)) return [];
     return this.standing(name).map((slot) => { const to = this.fork({ [slot]: { who: null, how: 'faint', name, by } }); to.gone.add(name); return { to, slot }; });
   }
-  canCome(name) { return this.slotOf(name) == null && !this.gone.has(name) && (this.team.has(name) || this.team.size < TEAM_SIZE); }
+  canCome(name) { return this.slotOf(name) == null && !this.gone.has(name); }
+  // Whether `name` would be one more than the side can have brought: one of the names known of it was read wrong.
+  beyond(name) { return !this.team.has(name) && this.team.size >= TEAM_SIZE; }
   // It comes into an empty place, or into one of which nothing says who stood there. `left`: what emptied the place.
   enter(name) {
     if (!this.canCome(name)) return [];
@@ -547,7 +567,7 @@ export class Places {
       const was = this.at[slot], to = this.fork({ [slot]: { who: name, how: null, name: null, by: null } });
       to.came.add(name); to.team.add(name);
       if (was.who === null && was.how !== 'exit') to.over = true;
-      return { to, slot, left: was.who === undefined ? { how: 'unknown', name: null, by: null } : { how: was.how, name: was.name, by: was.by } };
+      return { to, slot, beyond: this.beyond(name), left: was.who === undefined ? { how: 'unknown', name: null, by: null } : { how: was.how, name: was.name, by: was.by } };
     });
   }
   // It is dragged in: whoever stands in the place goes out alive.
@@ -556,7 +576,7 @@ export class Places {
     return SLOTS.filter((slot) => this.at[slot].who !== null).map((slot) => {
       const to = this.fork({ [slot]: { who: name, how: null, name: null, by: null } });
       to.came.add(name); to.team.add(name);
-      return { to, slot, left: { how: 'drag', name: this.at[slot].who ?? null, by: null } };
+      return { to, slot, beyond: this.beyond(name), left: { how: 'drag', name: this.at[slot].who ?? null, by: null } };
     });
   }
   // Partners change places. `mover`: the one whose move it was, where that is known.

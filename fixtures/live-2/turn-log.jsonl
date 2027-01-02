@@ -16,7 +16,7 @@
 {"t":728.02,"src":"ocr","raw":"對手的賽富豪使出了暗影球！","type":"move","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","move":"Shadow Ball","targets":["you.right"]}
 {"t":733.02,"src":"ocr","raw":"烏賊王倒下了！","type":"hp","conf":"likely","side":"you","slot":"right","species":"Malamar-Mega","from":191,"to":0,"unit":"hp","cause":"move"}
 {"t":733.02,"src":"ocr","raw":"烏賊王倒下了！","type":"faint","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega"}
-{"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"hp","conf":"sure","side":"opp","slot":"left","species":"Gholdengo","from":100,"to":90,"unit":"pct","cause":"item","item":"Life Orb"}
+{"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Gholdengo","from":100,"to":90,"unit":"pct","cause":"item","item":"Life Orb"}
 {"t":739.02,"src":"ocr","raw":"對手的賽富豪的生命被削減了一些！","type":"reveal","conf":"likely","side":"opp","species":"Gholdengo","item":"Life Orb"}
 {"t":765.02,"src":"ocr","raw":"打敗了！","type":"end","conf":"likely","winner":"opp","forfeit":true}
 {"type":"match","schema":1,"source":"ocr-prototype","language":"zh-TW","video":null,"profile":"ipad-zh","game":2,"players":{"you":"nyms","opp":"RivalTwo"},"yourTeam":"","oppPreview":[],"t":767.02,"src":"ocr","conf":"unsure","raw":""}
@@ -76,6 +76,6 @@
 {"t":1113.7,"src":"ocr","raw":"對對手的賽富豪效果絕佳！","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Gholdengo","from":100,"to":0,"unit":"pct","cause":"move","effect":"super"}
 {"t":1115.95,"src":"ocr","raw":"對手的賽富豪倒下了！","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Gholdengo"}
 {"t":1119.7,"src":"ocr","raw":"烏賊王拍落了對手的賽富豪的生命寶珠！","type":"reveal","conf":"sure","side":"opp","species":"Gholdengo","item":"Life Orb"}
-{"t":1123.2,"src":"ocr","raw":"八爪武師的體力回復了！","type":"hp","conf":"sure","side":"you","slot":"left","species":"Grapploct","from":54,"to":65,"unit":"hp","cause":"terrain"}
-{"t":1126.7,"src":"ocr","raw":"烏賊王的體力回復了！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Malamar-Mega","from":123,"to":134,"unit":"hp","cause":"terrain"}
+{"t":1123.2,"src":"ocr","raw":"八爪武師的體力回復了！","type":"hp","conf":"likely","side":"you","slot":"left","species":"Grapploct","from":54,"to":65,"unit":"hp","cause":"terrain"}
+{"t":1126.7,"src":"ocr","raw":"烏賊王的體力回復了！","type":"hp","conf":"likely","side":"you","slot":"right","species":"Malamar-Mega","from":123,"to":134,"unit":"hp","cause":"terrain"}
 {"t":1131.7,"src":"ocr","raw":"成功戰勝了RivalTwo！","type":"end","conf":"likely","winner":"you","forfeit":true}

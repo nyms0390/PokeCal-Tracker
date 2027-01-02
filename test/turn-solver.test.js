@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COST, explain } from '../turn-solver.mjs';
+import { CAPS, COST, cuts, explain } from '../turn-solver.mjs';
 
 // ---------- the solver alone ----------
 const attack = (t, side, slot, kind = 'normal') => ({ t, side, slot, kind, damaging: true });
@@ -65,6 +65,38 @@ test('where two moves explain a drop equally well, neither is said to have done 
   // A line that settles one of them settles the other too.
   const more = [{ t: 26, kind: 'hit', place: 'you.right' }, ...evidence];
   assert.deepEqual(moveOf(explain({ moves, free: NONE, evidence: more })), [1, 0]);
+});
+
+test('one hit is one HP drop, also of a move nobody read and for a drop with no time', () => {
+  // Two drops on one Pokémon, one seen at a time and one only between two screens, and one foe that can have moved
+  // unread: the one move is one hit, so it explains one of them.
+  const evidence = [{ t: 5, kind: 'drop', place: 'you.left' }, { t: null, from: 0, until: 10, kind: 'drop', place: 'you.left' }];
+  const given = explain({ moves: [], free: { opp: 1, you: 0 }, evidence });
+  // Which of them, nothing says: the cheapest accounts do not agree, so neither is given.
+  assert.deepEqual([moveOf(given), given.cost], [[null, null], COST.UNSEEN_MOVE + COST.UNSEEN_RESULT + COST.UNEXPLAINED_DROP]);
+  // The same as with both drops timed.
+  const timed = explain({ moves: [], free: { opp: 1, you: 0 }, evidence: [evidence[0], { t: 6, kind: 'drop', place: 'you.left' }] });
+  assert.deepEqual([moveOf(timed), timed.cost], [moveOf(given), given.cost]);
+  // Where the second goes on from the first (`on`), it is the same hit seen in two parts.
+  const parts = explain({ moves: [], free: { opp: 1, you: 0 }, evidence: [evidence[0], { ...evidence[1], on: 0 }] });
+  assert.deepEqual([moveOf(parts), parts.cost], [['unseen', 'unseen'], COST.UNSEEN_MOVE + 2 * COST.UNSEEN_RESULT + COST.SAME_HIT]);
+});
+
+test('a turn with nine results and three moves is searched to the end: the limit on the search does not cut it', () => {
+  const moves = [attack(20, 'you', 'left', 'allAdjacent'), attack(30, 'opp', 'left', 'allAdjacentFoes'), attack(40, 'you', 'right')];
+  const evidence = [
+    { t: 21, kind: 'hit', place: 'opp.left' }, { t: 22, kind: 'drop', place: 'opp.right' }, { t: 23, kind: 'crit', place: null },
+    { t: 24, kind: 'drop', place: 'you.right' }, { t: 31, kind: 'hit', place: 'you.left' }, { t: 32, kind: 'drop', place: 'you.right' },
+    { t: 33, kind: 'miss', place: 'you.right' }, { t: 41, kind: 'hit', place: 'opp.left' }, { t: 42, kind: 'drop', place: 'opp.right' },
+  ];
+  const before = cuts.WIDTH, cap = CAPS.WIDTH;
+  const capped = explain({ moves, free: FREE, evidence });
+  assert.equal(cuts.WIDTH, before, 'no account was cut');
+  CAPS.WIDTH = Infinity;
+  try {
+    const lifted = explain({ moves, free: FREE, evidence });
+    assert.deepEqual([[...capped], capped.cost], [[...lifted], lifted.cost]);
+  } finally { CAPS.WIDTH = cap; }
 });
 
 test('a critical hit that names nobody is of the move before it', () => {
