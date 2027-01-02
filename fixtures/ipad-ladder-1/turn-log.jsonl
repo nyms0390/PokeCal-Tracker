@@ -67,5 +67,5 @@
 {"t":482.75,"src":"ocr","raw":"對手的大狃拉倒下了！","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Sneasler","from":73,"to":0,"unit":"pct","cause":"move"}
 {"t":482.75,"src":"ocr","raw":"對手的大狃拉倒下了！","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Sneasler"}
 {"type":"reveal","t":486.5,"src":"ocr","conf":"sure","raw":"幽尾玄魚使用了 / 生命寶珠！","side":"you","species":"Basculegion","item":"Life Orb"}
-{"t":488.5,"src":"ocr","raw":"幽尾玄魚的生命被削減了一些！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Basculegion","from":114,"to":null,"unit":"hp","cause":"item","item":"Life Orb"}
+{"t":488.5,"src":"ocr","raw":"幽尾玄魚的生命被削減了一些！","type":"hp","conf":"sure","side":"you","slot":"right","species":"Basculegion","from":114,"to":95,"unit":"hp","cause":"item","item":"Life Orb"}
 {"t":491.25,"src":"ocr","raw":"成功戰勝了RivalOne！","type":"end","conf":"likely","winner":"you"}

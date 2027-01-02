@@ -47,7 +47,7 @@ This is step 1 of rebuilding the parser so that it needs no rule written for a s
 | A place whose plate was not read on a choose screen | empty | whoever stood there before | the parser hands the state that board |
 | A Mega form's name | also before the Mega Evolution, where the log names it early | from the Mega Evolution on | `nameNow`, which `Battle` overrides |
 | Chilly Reception | does not set snow for the moves after it | names it as the setter of snow | `NOT_IN_THE_LOOP` |
-| End-of-turn sizes in percent | a range (a sixteenth is 5, 6 or 7) | one number for a gain and for a Life Orb (6, 25, 10), none for a loss | `sizeFits` and the parser's `deltaOf`; the shares are one table |
+| End-of-turn sizes in percent | a range (a sixteenth is 5, 6 or 7) | one number for a gain and for a Life Orb (6, 25, 10), none for a loss | `sizeFits`; the parser's HP account takes the row's share (exact in HP; in percent the range, and the one number where the share is within a quarter point of a whole percent); the shares are one table |
 | Who has fainted | until a choose screen shows it again, or a Revival Blessing | the state's for who stands where and for a result line that names nobody (`hasNoneLeft`); two counts of its own are left (`endByFaints`, `splitGames`), each with another rule for a sign of life | not moved: marked in the code, it waits for the game boundaries |
 | The last move | reset at each choose screen | the same, since step 4 | one |
 | HP | the last reading, in percent | worked out after all lines are read (`lastKnown`, `ownMax`) | not moved |
@@ -103,7 +103,7 @@ Step 3 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). The parser no longer de
 | `LEAVING_READS` | 2 | not a cost: the most reads a message gets as what is left of it |
 
 - **Gone from the parser**: the critical hit patched onto the last hp line, the miss given to the last move, the target added to the last move (with a foe replacing an ally), the bare critical hit given to the foe whose number ran down, the search for the move behind a drop, and the critical hit with no hp line.
-- **Not in the solver yet**: what a spread move hit when no line said so, the side a name without "對手的" belongs to, and the pairing of plate steps into one drop. These are step 5.
+- **In the solver since step 5**: what a spread move hit when no line said so, and which plate numbers are one drop (below, "HP over a turn"). **Not in the solver**: the side a name without "對手的" belongs to.
 - The turn log's format did not change. A drop the solver gives to a move is written as the parser already wrote such drops ("HP plate after …", `src: inferred`, `cause: move`).
 
 ### Who stands where
@@ -134,7 +134,42 @@ Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`),
 - **Closed turns**: a turn is settled when its closing screen is read and again when the screen after that is, which is the one look ahead. Parsing prefixes of two saved captures gave the same lines as before this step for every turn before the last two screens.
 - **Also by the turn now, not by seconds**: who set a weather or terrain (the last move, send-out or pop-up of the turn that can; else the one Pokémon on the field whose ability does it on entry, written as a `likely` reveal where it could have another ability), the pop-up that says a weather is on when its message was not read, the Life Orb banner before a recoil line, the confusion line before a self-hit, the attacker a Rocky Helmet hurt, and the move behind a knock-out with no result line.
 - **Gone from the parser**: `settlePlaces` as a list of cases (a second move means the next turn, a send-out into a full side in the last turn, ways out taken in order, partners shown swapped, "switch if moves follow, else faint", a plate unread or misread for one screen, a Pokémon shown on one screen only), `placesUntold`, `onBoard`, the board kept beside the state's, the last move kept across a choose screen, and the 5 s, 8 s, 10 s and 12 s windows of the setters above.
-- **Kept, marked TO BE REMOVED in the code**: the hit a spread move made with no line, the knock-out with no result line, the Rocky Helmet banner and the pop-up of a setting ability are still decided on their own, each from the turn's moves: they assume HP or field events, which are not in the solver's evidence until step 5. `endByFaints` still counts faints itself, because it reads a Pokémon acting after its faint as a misread faint where the review's loop reads it as a replay; that is the game boundaries' question.
+- **Kept, marked TO BE REMOVED in the code** (the hit a spread move made with no line and the knock-out with no result line went into the HP account in step 5): the Rocky Helmet banner, the pop-up of a setting ability and `endByFaints`. Why each is still there is in "HP over a turn", at its end.
+
+### HP over a turn
+
+Step 5 (2027-01-02). Each Pokémon's HP is known on the choose screen before a turn and on the one after it. What happened between is one account for the whole turn.
+
+- **The evidence**: the Pokémon's lines (a hit's result, recoil, an end-of-turn effect, an item's or an ability's heal, a faint) and the numbers its plate showed, as a value sighting (`sightings.mjs`, `valueSighting`): the runs of equal reads, each with its count of reads and whether the next number was seen to follow it. The sighting knows nothing of the game.
+- **The account** (`turn-solver.mjs`, `hpAccounts`): some of the runs are numbers the HP stood at (stops). Between two stops the lines read there have to make up the change. Each other run has to be explained too: the number before or after read again (free), a number the HP ran through (`HP_STOOD` for each read after the first), a stop with a digit lost or added (`HP_SLIP`), or nothing (`HP_STRAY` a read).
+- **What the game allows**: a change goes one way; a change the model's table gives a size has that size (`END_OF_TURN` and the rows beside it: exact in HP, within the rounding in percent), unless it ends at full HP or at none; HP never goes under none or over all; a result's change is not older than its move's line; what took a fainted Pokémon's last HP is not older than the last move before the faint; in percent a change of under half a point shows none.
+- **What nobody told of**: where the lines do not make up a stretch, one change more is assumed. A rise after the Pokémon's own healing move is that move's; a drop to 0 after a move that takes its user out is that move's; any other drop goes to `explain` as evidence, with the turn's moves and result lines, and the accounts of all Pokémon of the turn are weighed together with it: the cheapest whole wins. So a drop, a result line and a move are judged in one account.
+- **A spread move's hit with no line** is a line of the account that may be left out (`SPARED`): counted, it is a change like any other and is written as "no result line after …"; its size is what the numbers leave.
+- **One hit seen in parts**: a drop that goes on from the drop or the hit before it, on the same Pokémon with nothing between, may be the same move's (`SAME_HIT`), and is then written as one event. The same for the rises of one healing move.
+- **The closing number read wrong**: a closing screen that differs from the number before it by one digit, with that number read again right after and never read of this Pokémon before, is a digit lost (`HP_SLIP`); the screen's plate is corrected in the turn line.
+- **An assumed faint** is dated when the plate first read 0, where it did.
+
+| Cost | Value | What it is for |
+|---|---|---|
+| `HP_STOOD` | 4 | a number the HP is said to have run through, for each read after the first |
+| `HP_RAN_ON` | 5 | the most that costs where a line of a known size says the number had further to go (a count slows as it arrives) |
+| `HP_GLIMPSE` | 1 | a stop read once |
+| `HP_SLIP` | 3 | a number that is a stop with a digit lost or added, however often read |
+| `HP_STRAY` | 3 | a number nothing explains, for each read |
+| `SPARED` | 2 | a Pokémon in range of a spread move left out of it with no line that says why |
+| `OTHER_CAUSE` | 5 | a heal line read as Grassy Terrain's taken for another heal, of no fixed size |
+| `SAME_HIT` | 2 | a drop given to the move that made the drop before it on the same Pokémon |
+
+- **Gone from the parser**: `settled` (two reads within 0.5 s, "still running"), `stepsOf`, `dropDigitSlips`, `pairSteps` and its 1 s, `sized`/`deltaOf`, the run joining, the spread-move block, the knock-out written at the faint line, and the closing difference with its `short`/`untold` cases.
+- **Still marked TO BE REMOVED, and why**:
+  - *The Rocky Helmet banner* is given to the last contact move when it is read. The account explains one Pokémon's stay at a time and the stays meet only in the moves' results; this line may be either of two Pokémon's, so exactly one of two stays has to take it.
+  - *The pop-up of a setting ability* writes the weather's start when no message did. Lines are read in order against the state as it is then (a heal with no cause is the terrain's while Grassy Terrain is on), so the field has to be known before the next line, and the account is made after all of them.
+  - *`endByFaints`*, and with it the cut of a recording into games (`ranOut`, `doubleOut`, the idle gap) and a highlight replay read as battle lines: the recording is cut from its sentences before any turn is solved, so no account can say that a stretch is not the game going on.
+- **The full-HP start** is the model's: a Pokémon first seen coming in has all its HP, and in a game the recording cut into its HP is not known.
+
+#### What the rebuild removed and what it did not
+
+The rebuild (steps 1 to 5) replaced the rules for single situations in sentence building, attribution, places and HP with four parts: one game model, sightings, one table of costs, and the accounts that use it. It did not touch how characters are corrected, what counts as game text, which screen a frame is, or nicknames and forms. It did not reach the game boundaries, the field's starts and ends, or a line two Pokémon may own; those three are marked in the code.
 
 ## Trial results (2026-10-30)
 

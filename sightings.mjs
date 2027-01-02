@@ -125,3 +125,19 @@ function sightingsOf(kind, readings, { joiner, leaves, byLine }) {
 export const messageSightings = (readings, { joiner = '' } = {}) => sightingsOf('message', readings, { joiner, leaves: 'start', byLine: false });
 // A pop-up's box: it slides in, stands and slides back, so a cut reading is the start of its lines.
 export const popupSightings = (readings, { joiner = '\n' } = {}) => sightingsOf('popup', readings, { joiner, leaves: 'end', byLine: true });
+
+// A number as one place on the screen showed it over a stretch of time (an HP plate during a turn): every read of
+// it, in order, as the runs of equal reads.
+//   readings: [{ t, v }] in order -> { kind: 'value', t0, t1, reads, runs: [{ v, t0, t1, reads, on }] }
+//   on: the next run began before the place can have been away (SAME_GAP_S): the number was seen to go over.
+// A number that stands is read again and again, one that is running is read once or twice on its way, and a
+// number read wrong comes back the same from the same picture. Which a run is, is for the user to decide.
+export function valueSighting(readings) {
+  const runs = [];
+  for (const r of readings) {
+    const last = runs.at(-1);
+    if (last && last.v === r.v) { last.t1 = r.t; last.reads++; } else runs.push({ v: r.v, t0: r.t, t1: r.t, reads: 1 });
+  }
+  runs.forEach((r, j) => { r.on = j + 1 < runs.length && runs[j + 1].t0 - r.t1 <= SAME_GAP_S; });
+  return { kind: 'value', t0: readings[0]?.t ?? null, t1: readings.at(-1)?.t ?? null, reads: readings.length, runs };
+}
