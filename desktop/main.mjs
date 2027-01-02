@@ -3,13 +3,15 @@
 //   - the server runs as a process of its own (desktop/serve.mjs) with the tools the app carries (desktop/paths.mjs);
 //   - "share a window" asks which window, as a browser's own picker does;
 //   - leaving while a live capture is fed from this window asks first, as a browser does;
-//   - a link to another site opens in the browser.
+//   - a link to another site opens in the browser;
+//   - the overlay can float over the game's own window (desktop/float.mjs), which a browser cannot do.
 // Battles are kept in the app's data folder (sessions/), its log in logs/tracker.log there.
 import { app, BrowserWindow, desktopCapturer, dialog, Menu, session, shell, systemPreferences } from 'electron';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NAME as FLOAT, OPTIONS as FLOATING, float } from './float.mjs';
 import { serverEnv } from './paths.mjs';
 import { say } from './texts.mjs';
 
@@ -103,13 +105,19 @@ const ours = (url) => { try { return new URL(url).origin === origin; } catch { r
 function openWindow() {
   win = new BrowserWindow({
     width: 1280, height: 900, minWidth: 480, minHeight: 480, title: NAME, autoHideMenuBar: true, show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    // Behind the game most of the time: the page goes on looking at the picture at its own pace.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: join(here, 'preload.cjs'), backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
+  float(win);
   win.on('closed', () => { win = null; });
   const wc = win.webContents;
   // The pages stay the tracker's own; anything else is a link for the browser.
-  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url) && !ours(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === FLOAT && ours(url)) return { action: 'allow', overrideBrowserWindowOptions: FLOATING };
+    if (/^https?:/i.test(url) && !ours(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   wc.on('will-navigate', (e, url) => { if (!ours(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); } });
   // A page that feeds a live capture asks before it is left (beforeunload). A browser shows its own question then;
   // here nothing would, and the window would not close.
