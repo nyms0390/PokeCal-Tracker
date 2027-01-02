@@ -140,15 +140,20 @@ test('a log with one game gets game numbers when it is split and loses them when
 });
 
 test('a change to one field keeps values the form has no choice for: no slot, an unlisted cause', () => {
+  // No saved log has an hp step with cause "unknown" any more, so one of the fixture's steps is given it.
   const events = log('live-2');
-  const index = events.findIndex((e) => e.type === 'hp' && e.cause === 'unknown');
-  assert.ok(index > 0, 'the fixture has an hp step with cause "unknown"');
+  const index = events.findIndex((e) => e.type === 'hp');
+  assert.ok(index > 0, 'the fixture has an hp step');
+  events[index] = { ...events[index], cause: 'unknown' };
   const out = applyEdit(events, { op: 'update', index, fields: { crit: true } }).events[index];
   assert.deepEqual(out, { ...events[index], crit: true, src: 'manual', conf: 'sure' });
 
+  // Nor has one an hp step with no slot any more (the knock-outs of a replay stretch, which are no HP changes of
+  // the game): one of the fixture's steps is given that too.
   const g = gdansk();
-  const noSlot = g.findIndex((e) => e.type === 'hp' && e.slot === null);
-  assert.ok(noSlot > 0, 'the fixture has an hp step with no slot');
+  const noSlot = g.findIndex((e) => e.type === 'hp');
+  assert.ok(noSlot > 0, 'the fixture has an hp step');
+  g[noSlot] = { ...g[noSlot], slot: null };
   const kept = applyEdit(g, { op: 'update', index: noSlot, fields: { from: 50 } }).events[noSlot];
   assert.deepEqual(kept, { ...g[noSlot], from: 50, src: 'manual', conf: 'sure' });
   refuses(() => applyEdit(g, { op: 'update', index: noSlot, fields: {} }), /Nothing/);

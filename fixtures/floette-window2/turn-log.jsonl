@@ -5,7 +5,7 @@
 {"t":30.25,"src":"ocr","raw":"The opposing Glimmora and the opposing Whimsicott's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"right","species":"Glimmora","stages":{"atk":-1}}
 {"t":30.25,"src":"ocr","raw":"The opposing Glimmora and the opposing Whimsicott's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Whimsicott","stages":{"atk":-1}}
 {"t":32.25,"src":"ocr","raw":"The opposing Whimsicott used Encore!","type":"move","conf":"sure","side":"opp","slot":"left","species":"Whimsicott","move":"Encore","targets":["you.right"]}
-{"t":34,"src":"ocr","raw":"It doesn't affect Incineroar.","type":"hp","conf":"likely","side":"you","slot":"right","species":"Incineroar","from":100,"to":100,"unit":"pct","cause":"move","effect":"immune"}
+{"t":34,"src":"ocr","raw":"It doesn't affect Incineroar.","type":"hp","conf":"sure","side":"you","slot":"right","species":"Incineroar","from":null,"to":null,"unit":"pct","cause":"move","effect":"immune"}
 {"t":36.25,"src":"ocr","raw":"The opposing Glimmora used Sludge Bomb!","type":"move","conf":"likely","side":"opp","slot":"right","species":"Glimmora","move":"Sludge Bomb","targets":["you.left"]}
 {"t":39.5,"src":"ocr","raw":"It's super effective on Floette!","type":"hp","conf":"sure","side":"you","slot":"left","species":"Floette","from":100,"to":null,"unit":"pct","cause":"move","effect":"super"}
 {"type":"reveal","t":46.5,"src":"ocr","conf":"likely","raw":"Glimmora's / Life Orb","side":"opp","species":"Glimmora","item":"Life Orb"}
@@ -13,7 +13,7 @@
 {"t":50,"src":"ocr","raw":"Floette used Calm Mind!","type":"move","conf":"likely","side":"you","slot":"left","species":"Floette","move":"Calm Mind","targets":[]}
 {"t":57,"src":"ocr","raw":"Floette's Sp.Atk and Sp.Def rose!","type":"stat","conf":"sure","side":"you","slot":"left","species":"Floette","stages":{"spa":1,"spd":1}}
 {"t":58.75,"src":"ocr","raw":"Floette was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"left","species":"Floette","from":null,"to":48,"unit":"pct","cause":"status","status":"psn"}
-{"t":61,"src":"ocr","raw":"Incineroar was hurt by its poisoning!","type":"hp","conf":"likely","side":"you","slot":"right","species":"Incineroar","from":100,"to":35,"unit":"pct","cause":"status","status":"psn"}
+{"t":61,"src":"ocr","raw":"Incineroar was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Incineroar","from":null,"to":35,"unit":"pct","cause":"status","status":"psn"}
 {"type":"turn","n":2,"t":65,"src":"ocr","conf":"likely","raw":" | you.left: Floette 48% | you.right: Incineroar 35% | opp.left: Whimsicott 100% | opp.right: Glimmora 82%","field":{},"active":{"you":{"left":{"species":"Floette","hp":{"pct":48},"status":"psn"},"right":{"species":"Incineroar","hp":{"pct":35},"status":"psn"}},"opp":{"left":{"species":"Whimsicott","hp":{"pct":100}},"right":{"species":"Glimmora","hp":{"pct":82}}}}}
 {"t":104,"src":"ocr","raw":"Go! Rillaboom!","type":"switch","conf":"sure","side":"you","slot":"right","out":"Incineroar","in":"Rillaboom"}
 {"type":"reveal","t":112.75,"src":"ocr","conf":"likely","raw":"Rillaboom's / Grassy Surge","side":"you","species":"Rillaboom","ability":"Grassy Surge"}
@@ -26,7 +26,7 @@
 {"t":136.5,"src":"ocr","raw":"The opposing Glimmora had its HP restored.","type":"hp","conf":"likely","side":"opp","slot":"right","species":"Glimmora","from":72,"to":78,"unit":"pct","cause":"terrain"}
 {"t":140.25,"src":"ocr","raw":"Floette had its HP restored.","type":"hp","conf":"sure","side":"you","slot":"left","species":"Floette","from":null,"to":null,"unit":"pct","cause":"terrain"}
 {"t":142,"src":"ocr","raw":"Floette was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"left","species":"Floette","from":null,"to":9,"unit":"pct","cause":"status","status":"psn"}
-{"t":144.25,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"likely","side":"you","slot":"right","species":"Rillaboom","from":100,"to":87,"unit":"pct","cause":"status","status":"psn"}
+{"t":144.25,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":null,"to":87,"unit":"pct","cause":"status","status":"psn"}
 {"type":"turn","n":3,"t":146.5,"src":"ocr","conf":"likely","raw":" | you.left: Floette 9% | you.right: Rillaboom 87% | opp.left: Whimsicott 100% | opp.right: Glimmora 78%","field":{"terrain":"grassy"},"active":{"you":{"left":{"species":"Floette","hp":{"pct":9},"status":"psn"},"right":{"species":"Rillaboom","hp":{"pct":87},"status":"psn"}},"opp":{"left":{"species":"Whimsicott","hp":{"pct":100}},"right":{"species":"Glimmora","hp":{"pct":78}}}}}
 {"t":188.25,"src":"ocr","raw":"Rillaboom used Fake Out!","type":"move","conf":"likely","side":"you","slot":"right","species":"Rillaboom","move":"Fake Out","targets":["opp.right"]}
 {"t":191.25,"src":"ocr","raw":"It's not very effective on the opposing Glimmora.","type":"hp","conf":"sure","side":"opp","slot":"right","species":"Glimmora","from":78,"to":null,"unit":"pct","cause":"move","effect":"resisted"}
@@ -36,10 +36,10 @@
 {"t":202.75,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Floette"}
 {"t":206.5,"src":"ocr","raw":"The opposing Glimmora flinched and couldn't move!","type":"cant","conf":"sure","side":"opp","slot":"right","species":"Glimmora","reason":"flinch"}
 {"t":210.25,"src":"ocr","raw":"The opposing Glimmora had its HP restored:","type":"hp","conf":"likely","side":"opp","slot":"right","species":"Glimmora","from":null,"to":null,"unit":"pct","cause":"terrain"}
-{"t":213.75,"src":"ocr","raw":"Rillaboom had its HP restored.","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":87,"to":93,"unit":"pct","cause":"terrain"}
+{"t":213.75,"src":"ocr","raw":"Rillaboom had its HP restored.","type":"hp","conf":"likely","side":"you","slot":"right","species":"Rillaboom","from":87,"to":93,"unit":"pct","cause":"terrain"}
 {"t":215.5,"src":"ocr","raw":"Rillaboom was hurt by its poisoning!","type":"hp","conf":"sure","side":"you","slot":"right","species":"Rillaboom","from":93,"to":null,"unit":"pct","cause":"status","status":"psn"}
 {"t":220,"src":"ocr","raw":"The battle has ended due to a forfeit.","type":"end","conf":"unsure","winner":null,"forfeit":true}
-{"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":2,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":456.5,"src":"ocr","conf":"unsure","raw":""}
 {"t":460.75,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Floette"}
 {"t":460.75,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
 {"t":464.75,"src":"ocr","raw":"Go! Floette and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"left","species":"Floette"}
@@ -124,7 +124,7 @@
 {"t":893.75,"src":"ocr","raw":"It's extremely effective on the opposing Whimsicott!","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Whimsicott","from":20,"to":0,"unit":"pct","cause":"move","effect":"super"}
 {"t":895.75,"src":"ocr","raw":"The opposing Whimsicott fainted!","type":"faint","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
 {"t":899.75,"src":"ocr","raw":"Liam lost!","type":"end","conf":"likely","winner":"you"}
-{"type":"match","schema":1,"source":"ocr-prototype","language":"en","profile":"broadcast-en","game":3,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":966.75,"src":"ocr","conf":"unsure","raw":""}
+{"type":"match","schema":1,"source":"ocr-prototype","language":"en","video":null,"profile":"broadcast-en","game":3,"players":{"you":null,"opp":"Liam"},"yourTeam":"","oppPreview":[],"t":966.75,"src":"ocr","conf":"unsure","raw":""}
 {"t":971.25,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"right","species":"Floette"}
 {"t":971.25,"src":"ocr","raw":"Liam sent out Floette the Champion-Tiered and Whimsicott the Champion-Tiered!","type":"lead","conf":"sure","side":"opp","slot":"left","species":"Whimsicott"}
 {"t":975.5,"src":"ocr","raw":"Go! Sneasler and Incineroar the Great Friend!","type":"lead","conf":"sure","side":"you","slot":"left","species":"Sneasler"}
@@ -165,7 +165,7 @@
 {"t":1182.25,"src":"ocr","raw":"The opposing Indeedee and the opposing Glimmora's Attack fell!","type":"stat","conf":"sure","side":"opp","slot":"left","species":"Glimmora","stages":{"atk":-1}}
 {"t":1184.5,"src":"ocr","raw":"The opposing Indeedee used Expanding Force!","type":"move","conf":"likely","side":"opp","slot":"right","species":"Indeedee","move":"Expanding Force","targets":["you.left","you.right"]}
 {"type":"hp","t":1184.51,"src":"inferred","conf":"unsure","raw":"no result line after Expanding Force","side":"you","slot":"right","species":"Rillaboom","from":100,"to":42,"unit":"pct","cause":"move"}
-{"t":1186.25,"src":"ocr","raw":"It doesn't affect Incineroar.","type":"hp","conf":"sure","side":"you","slot":"left","species":"Incineroar","from":100,"to":64,"unit":"pct","cause":"move","effect":"immune"}
+{"t":1186.25,"src":"ocr","raw":"It doesn't affect Incineroar.","type":"hp","conf":"sure","side":"you","slot":"left","species":"Incineroar","from":64,"to":64,"unit":"pct","cause":"move","effect":"immune"}
 {"t":1194.5,"src":"ocr","raw":"Rillaboom used High Horsepower!","type":"move","conf":"likely","side":"you","slot":"right","species":"Rillaboom","move":"High Horsepower","targets":["opp.left"]}
 {"t":1198.5,"src":"ocr","raw":"It's extremely effective on the opposing Glimmora!","type":"hp","conf":"likely","side":"opp","slot":"left","species":"Glimmora","from":100,"to":0,"unit":"pct","cause":"move","effect":"super"}
 {"type":"reveal","t":1200.75,"src":"ocr","conf":"likely","raw":"Glimmora's / Toxic Debris","side":"opp","species":"Glimmora","ability":"Toxic Debris"}
@@ -211,18 +211,16 @@
 {"t":1482.25,"src":"ocr","raw":"The opposing Glimmora used Power Gem!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Glimmora","move":"Power Gem","targets":["you.left"]}
 {"t":1484.25,"src":"ocr","raw":"Incineroar fainted!","type":"hp","conf":"likely","side":"you","slot":"left","species":"Incineroar","from":39,"to":0,"unit":"pct","cause":"move"}
 {"t":1484.25,"src":"ocr","raw":"Incineroar fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Incineroar"}
-{"t":1485.75,"src":"ocr","raw":"Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"you","slot":null,"species":"Floette","move":"Dazzling Gleam","targets":[]}
-{"t":1488,"src":"ocr","raw":"The opposing Glimmora fainted!","type":"hp","conf":"likely","side":"opp","slot":null,"species":"Glimmora","from":null,"to":0,"unit":"pct","cause":"move"}
+{"t":1485.74,"src":"inferred","raw":"no line read","type":"switch","conf":"unsure","side":"you","slot":"left","out":null,"in":"Floette"}
+{"t":1485.75,"src":"ocr","raw":"Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"you","slot":"left","species":"Floette","move":"Dazzling Gleam","targets":[]}
 {"t":1488,"src":"ocr","raw":"The opposing Glimmora fainted!","type":"faint","conf":"sure","side":"opp","slot":null,"species":"Glimmora"}
-{"t":1489.75,"src":"ocr","raw":"The opposing Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Floette-Mega","move":"Dazzling Gleam","targets":[]}
-{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"hp","conf":"likely","side":"you","slot":null,"species":"Floette","from":null,"to":0,"unit":"pct","cause":"move"}
-{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":null,"species":"Floette"}
+{"t":1489.75,"src":"ocr","raw":"The opposing Floette used Dazzling Gleam!","type":"move","conf":"likely","side":"opp","slot":null,"species":"Floette-Mega","move":"Dazzling Gleam","targets":["you.left"]}
+{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"hp","conf":"likely","side":"you","slot":"left","species":"Floette","from":100,"to":0,"unit":"pct","cause":"move"}
+{"t":1492,"src":"ocr","raw":"Floette fainted!","type":"faint","conf":"sure","side":"you","slot":"left","species":"Floette"}
 {"t":1493.75,"src":"ocr","raw":"Sneasler used Dire Claw!","type":"move","conf":"likely","side":"you","slot":null,"species":"Sneasler","move":"Dire Claw","targets":[]}
-{"t":1495.5,"src":"ocr","raw":"The opposing Indeedee fainted!","type":"hp","conf":"likely","side":"opp","slot":null,"species":"Indeedee","from":null,"to":0,"unit":"pct","cause":"move"}
 {"t":1495.5,"src":"ocr","raw":"The opposing Indeedee fainted!","type":"faint","conf":"sure","side":"opp","slot":null,"species":"Indeedee"}
 {"t":1496.75,"src":"ocr","raw":"Sneasler used Dire Claw!","type":"move","conf":"likely","side":"you","slot":null,"species":"Sneasler","move":"Dire Claw","targets":[]}
 {"t":1502.5,"src":"ocr","raw":"Sneasler used Dire Claw!","type":"move","conf":"likely","side":"you","slot":null,"species":"Sneasler","move":"Dire Claw","targets":[]}
-{"t":1507.75,"src":"ocr","raw":"• Liam sent out Glimmora the Great Friend!","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Whimsicott","in":"Glimmora"}
-{"t":1509.5,"src":"ocr","raw":"Rillaboom used High Horsepower!","type":"move","conf":"likely","side":"you","slot":null,"species":"Rillaboom","move":"High Horsepower","targets":[]}
+{"t":1509.25,"src":"ocr","raw":"Rillaboom used High Horsepower!","type":"move","conf":"likely","side":"you","slot":null,"species":"Rillaboom","move":"High Horsepower","targets":[]}
 {"t":1515.75,"src":"ocr","raw":"Rillaboom used Grassy Glide!","type":"move","conf":"likely","side":"you","slot":null,"species":"Rillaboom","move":"Grassy Glide","targets":[]}
 {"t":1520.25,"src":"ocr","raw":"Incineroar used Flare Blitz!","type":"move","conf":"likely","side":"you","slot":null,"species":"Incineroar","move":"Flare Blitz","targets":[]}
