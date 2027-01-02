@@ -686,3 +686,19 @@ The owner, with a picture of Your team: "Pokemon sprite & item icon"; with one o
 - **Your team**: each card has the Pokémon's sprite at its left and the item's picture before the item's name. Of two sketches he chose this one over the item at the card's right edge, as Their sets has it.
 - **Item pictures** were cut from Showdown's sheet, 24 px each and drawn at 24 and 32 px on screens with twice the pixels. They are now at least 160 px. No single collection found has all 178 items of the catalog at that size in one style, so two are used, `tmwork1/poke-sprites` and, for the newest Mega Stones and two more items, `PokeAPI/sprites`. The browser loads them from GitHub at a fixed commit, as it loads the sprites from Showdown; none is in this repository. An item that is in neither shows its first letter, and a test names any the catalog gains.
 - The Pokémon's sprites stay Showdown's.
+
+## A message read as it leaves the box (2027-01-02)
+
+From a saved live capture whose Totals showed a Metagross on the player's own team. "對手的巨金怪倒下了！" stood in the box for six samples; the seventh, as the message left, read only "金怪倒下了！" further right, and the parser took it for a second message: a faint of the player's own Metagross.
+
+- **The end of the message that stood just before is that message going away**, whatever kind of message it is. Reads that are only its end, each within a second of the read before, are left out when they are one sample, or several that all begin at least 0.05 of the box right of where the message began and are over within half a second.
+- **A message of its own that ends like the one before it is still read** (your Metagross fainting right after theirs): it stands at the usual place for as long as any message, so it is read on several samples there.
+- **Limit**: a real second message that ends like the first and is caught on one sample only is lost. Neither the fixtures nor the saved capture has one.
+
+## A miss line that names the mover's partner (2027-01-02)
+
+From the same capture, whose Totals showed Rage Fist missing 1 of 1. Annihilape's Rage Fist hit the opposing Tatsugiri (its plate dropped), then "沒有擊中美納斯！" named the player's own Milotic: an opposing spread move whose line was not read hit Annihilape and missed Milotic. The parser gave every miss line to the last move line, so Rage Fist got the target `you.right` and `missed`.
+
+- **A miss line that names the partner of the Pokémon that moved last is that move's only where the move can be the one.** A move that hits all around it (Earthquake) can miss its partner, as before. A move that cannot be aimed at a partner did not. A move with one target missed its partner only if, once the turn's result lines and plates are read, it has no other target: a foe it hit or missed means the miss line belongs to a move that was not read.
+- **No move line is made up** for the move that was not read; its miss is written nowhere. The partner still counts as having taken no damage there.
+- **Limit**: where a one-target move's hit on a foe left no trace at all (no result line, no plate, no change on the next choose screen), a partner's miss line is still given to it.

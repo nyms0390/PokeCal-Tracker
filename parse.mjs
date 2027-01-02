@@ -332,8 +332,9 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   // The other player's name is the second row of a result ("成功戰勝了" / "5678！"), and a name can be anything.
   const RESULT = /^(?:成功[戰战][勝胜]了|[輸敗]給了)$/;
   const endsResult = (l, before) => !EN && before != null && RESULT.test(before.text.replace(/\s+/g, '')) && /\S\s*[！!]\s*$/.test(l.text);
-  const frameLines = (f) => rows(lines(f, 'msg'))
-    .filter((l, i, all) => endsResult(l, all[i - 1]) || (!JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text))))
+  const frameRows = (f) => rows(lines(f, 'msg'))
+    .filter((l, i, all) => endsResult(l, all[i - 1]) || (!JUNK.test(l.text) && (cjkCount(l.text) >= 2 || /[A-Za-z]{3,}/.test(l.text) || isNickname(l.text))));
+  const frameLines = (f) => frameRows(f)
     .map((l) => (EN ? spaceFix(l.text.replace(/\s+/g, ' ').trim()) : toTraditional(l.text.replace(/\s+/g, ''))));
   // The recogniser can return Simplified forms of the template keywords: map those characters only.
   const toTraditional = (t) => t.replace(/复制/g, '複製').replace(/./gu, (c) => SIMPLIFIED[c] ?? c);
@@ -401,7 +402,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const msg = joinLines(ls);
     const parts = splitSentences(msg, f.t);
     const rest = msg.match(EN ? /(?:[^!.…]|\.(?=[A-Za-z]))+$/ : /[^！。!…]+$/)?.[0].trim();
-    boxes.push({ f, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0) });
+    boxes.push({ f, msg, parts, rest, pieces: parts.length + (rest ? 1 : 0), x: Math.min(...frameRows(f).map((l) => l.x ?? 0)) });
   }
   // A read with a stray mark in it ("The opposing. Froslass fainted!") is still the message that stands in the box,
   // not two new ones: a box read in several pieces is left out when most reads of the same text within 2.5 s, before
@@ -420,8 +421,34 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     const whole = [...bare(m.msg)], cut = [...bare(b.msg)];
     return cut.length < whole.length && levenshtein(whole.slice(-cut.length).join(''), cut.join('')) <= 1;
   };
+  // A message that leaves the box is read once more with its start gone ("金怪倒下了！" after "對手的巨金怪倒下了！"):
+  // that is the same message going away, whatever it says, and with a name cut short it would name another Pokémon.
+  // So reads that are only the end of the message that stood just before them (each within a second of the read
+  // before) are left out when they are one sample, or several that all begin right of where that message began and
+  // are over in half a second. A message of its own that ends like the one before it (your 巨金怪 fainting right
+  // after theirs) stands at the usual place for as long as any message, and is read.
+  const endOf = (cut, whole) => {
+    const [c, w] = [[...bare(cut)], [...bare(whole)]];
+    return c.length >= 2 && c.length < w.length && levenshtein(w.slice(-c.length).join(''), c.join('')) <= (c.length >= 6 ? 1 : 0);
+  };
+  const leaving = new Set();
+  {
+    let whole = null, run = [];
+    const close = () => {
+      if (run.length === 1 || (run.length && run.at(-1).f.t - run[0].f.t <= 0.5 && run.every((r) => r.x - whole.x >= 0.05))) for (const r of run) leaving.add(r);
+      run = [];
+    };
+    for (const b of boxes) {
+      if (whole && endOf(b.msg, whole.msg) && b.f.t - (run.at(-1) ?? whole).f.t <= 1) { run.push(b); continue; }
+      close();
+      // The message goes on standing while the same text is read: what leaves is timed from its last read, and
+      // measured against the rightmost place it began at (scenery read before a line moves its start left).
+      whole = whole && b.msg === whole.msg ? { ...whole, f: b.f, x: Math.max(whole.x, b.x) } : b;
+    }
+    close();
+  }
   for (const [i, b] of boxes.entries()) {
-    if (strayMark(b) || midway(i)) continue;
+    if (strayMark(b) || midway(i) || leaving.has(b)) continue;
     const { f, parts, rest } = b;
     if (rest) tails.push({ text: rest, t: f.t, frame: f.frame });
     const recent = sentences.filter((x) => f.t - x.last <= 2.5);
@@ -670,6 +697,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
   let turnNumber = 0;
   let weather = null; // from weather messages; the field banner wins when it shows one
   let lastMove = null;
+  const partnerMisses = []; // miss lines that name the partner of the Pokémon that moved last: {mv, side, slot}, settled once the turn's hits are known
   const stages = {}; // "side:species" -> {atk: -1, …}, reset on switch-in (for White Herb)
   const protectedAt = []; // {side, species, t}: "X protected itself" lines
   let lastItemBanner = null; // {side, species, item, t}
@@ -1174,6 +1202,17 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         case 'miss': {
           // The target of the last move, even though it took no damage.
           const m = monOf(g.who);
+          // Unless the line names the partner of the Pokémon that moved: the last move line is then not always the move
+          // that missed (an opposing spread move whose line was not read can hit one of yours and miss the other).
+          // A move that hits all around it can miss its partner. A move that cannot be aimed at the partner did not.
+          // A move with one target missed the partner only if it is not seen to hit or miss anything else, which is
+          // known when the turn's plates and result lines are (below, where the turns are settled).
+          const partner = lastMove && m.side === lastMove.side && m.slot && lastMove.slot && m.slot !== lastMove.slot;
+          if (partner && lastMove.tgt !== 'allAdjacent') {
+            if (!NO_TARGET.has(lastMove.tgt) && lastMove.tgt !== 'allAdjacentFoes') partnerMisses.push({ mv: lastMove, side: m.side, slot: m.slot });
+            if (m.sp) protectedAt.push({ side: m.side, species: m.sp.name, t: s.t });
+            break;
+          }
           addTarget(m.side, m.slot);
           // The move's line says it missed, and whom when the message names a target of it ([] when it names the user).
           if (lastMove) {
@@ -1967,6 +2006,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
       if (end == null && mine.at(-1).to != null) lastKnown[k] = mine.at(-1).to;
       if (m.fresh && m.start != null) mine[0].conf = 'likely';
     }
+  }
+  // A miss line that named the mover's partner (see 'miss') is that move's miss if the move has no other target by now.
+  for (const { mv, side, slot } of partnerMisses) {
+    const place = `${side}.${slot}`;
+    if (!events.includes(mv) || mv.targets.some((x) => x !== place)) continue;
+    addTarget(side, slot, mv);
+    if (mv.targets.includes(place)) mv.missed = [...new Set([...(mv.missed ?? []), place])];
   }
   for (const e of events) { delete e.attacker; delete e.tgt; }
   events.sort((a, b) => (a.type === 'match' ? -1 : b.type === 'match' ? 1 : a.t - b.t));
