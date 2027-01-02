@@ -227,7 +227,8 @@ export class Battle extends GameState {
 
   // Reads the log from its first line to its last. rules: what to call where something can be judged, each optional:
   // turnEnds(record, next), lasted(rec, total), status(active), statChanged(e), replayFound(e, fainted),
-  // order(first, second), megaOrder(first, second), picks(m, move, before), hit(m, hp, unchecked). They are called with the state as it is then.
+  // order(first, second), megaOrder(first, second), picks(m, move, before), hit(m, hp, unchecked), moved(m): every move that is
+  // not a broadcast's replay, before anything it does, with the board it meets (m.board). They are called with the state as it is then.
   play(rules = {}) {
     for (const [index, logged] of this.events.entries()) {
       this.at = index;
@@ -435,6 +436,7 @@ export class Battle extends GameState {
   #move(e, rules) {
     const move = this.know.moveOf(e.move), id = this.ref(e.side, e.species);
     const m = { ...e, at: this.at, moveEntry: move, priority: move?.priority ?? 0, board: this.snapshot(), hitsReceived: this.hitsReceived.get(id) ?? 0, fallen: this.fallen(e.side) };
+    rules.moved?.(m);
     // A second move in one turn (Instruct, Dancer) says nothing of the order.
     this.moved(m, (moves) => { for (const earlier of moves) rules.order?.(earlier, m); });
     this.entered = [];

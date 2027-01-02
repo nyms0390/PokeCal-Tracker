@@ -720,6 +720,16 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
     events.at(-1).conf = 'likely';
   }
   let lastConfused = null; // {side, species, t}: "X is confused!" comes just before a self-hit
+  // A Pokémon that could not move (`cant`) and a roll the game showed (`roll`), docs/design.md: each is the message
+  // that says so, written where it was read. The state takes both (emit).
+  const cantLine = (base, m, reason) => emit({ ...base, type: 'cant', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label, reason });
+  const rollLine = (base, m, what, extra = {}) => emit({ ...base, type: 'roll', conf: conf(m.sp), side: m.side, slot: m.slot, species: m.label, what, ...extra });
+  // A protecting move in the turn after one works one time in three (then nine…), and the line after it says which.
+  // Whether the last move is such a one with that line still to come is the state's to say (rollOpen).
+  const protectRoll = (base, failed, who = null) => {
+    const m = state.rollOpen();
+    if (m && (!who || (who.sp && state.ref(who.side, who.sp.name) === state.ref(m.side, m.species)))) rollLine(base, { side: m.side, slot: m.slot, sp: true, label: m.species }, 'protect', failed ? { failed: true } : {});
+  };
 
   const lastT = frames.at(-1).t;
   const timeline = [
@@ -1206,6 +1216,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         case 'protected': {
           const { side, name } = nameSide(g.who);
           const sp = species(side, name);
+          protectRoll(base, false, { side, sp });
           if (sp) named.push({ t: s.t, kind: 'protected', side, slot: slotOf(side, sp.name), species: sp.name });
           if (tp.ability) revealAbility(base, monOf(g.who), tp.ability);
           break;
@@ -1348,10 +1359,26 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           // It was hit earlier in the turn by a move that can make its target flinch.
           const m = monOf(g.who);
           if (m.sp) named.push({ t: s.t, kind: 'flinch', side: m.side, slot: m.slot, species: m.sp.name });
+          cantLine(base, m, 'flinch');
           break;
         }
         case 'confused':
           lastConfused = { who: g.who, t: s.t, turn: state.turn };
+          // The game says so each time a confused Pokémon goes to move: one roll of whether it hits itself.
+          rollLine(base, monOf(g.who), 'confusion');
+          break;
+        case 'hit-count': {
+          // How often the last move hit, told of its user.
+          const n = Number(g.n.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xFEE0))), m = state.lastMove;
+          if (m?.slot && n > 0) rollLine(base, { side: m.side, slot: m.slot, sp: true, label: m.species }, 'hits', { n });
+          break;
+        }
+        case 'fail':
+          // "But it failed!" straight after a protecting move that follows one.
+          protectRoll(base, true);
+          break;
+        case 'protect-up':
+          protectRoll(base, false, monOf(g.who));
           break;
         case 'confusion-damage':
           // The Pokémon told to be confused hurts itself instead of moving: no move line stands between.
@@ -1375,9 +1402,13 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
         case 'item-end':
         case 'item-remove':
         case 'item-steal':
+        {
           // Focus Sash, Air Balloon, berries eaten, Red Card, Custap Berry, Knock Off's target, Thief's victim.
-          revealItem(base, monOf(g.who), g.item);
+          const m = monOf(g.who), item = revealItem(base, m, g.item);
+          // The two items that work by chance say so each time they do.
+          if ((tp.kind === 'item-endure' && item === 'Focus Band') || (tp.kind === 'item' && item === 'Quick Claw')) rollLine(base, m, 'item', { item });
           break;
+        }
         case 'item-ability': {
           const m = monOf(g.who);
           revealItem(base, m, g.item);
@@ -1425,6 +1456,7 @@ function parseGame(frames, game, { sentencesOnly = false, nicknames = { you: {},
           if (!g.who || !tp.status) break;
           const m = monOf(g.who);
           if (g.item) revealItem(base, m, g.item);
+          if (tp.kind === 'cant-move') cantLine(base, m, tp.status);
           if (!m.key) break;
           state.apply({ type: 'status', side: m.side, species: m.sp.name, status: tp.kind === 'status-end' ? null : tp.status });
           break;

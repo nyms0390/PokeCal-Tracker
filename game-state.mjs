@@ -196,6 +196,10 @@ export class GameState {
     this.hpShare = new Map(); // "side:id" -> percent of its HP, as last read (null: it changed by an amount not read)
     this.evolved = new Map(); // "side:id" of each Pokémon that has Mega Evolved in this game -> its form
     this.megaAt = new Map(); // "side:id" -> when it Mega Evolved (the line's `t`)
+    // "side:id" -> its run of protecting moves (Protect, Detect, Endure: the catalog's `stallingMove`), one a turn in
+    // turns that follow each other: { turn: of the last one, run: how many, by: that move, went: true | false once
+    // the game said whether it worked, was: the entry before }. From the second of a run on the game rolls for it.
+    this.stalls = new Map();
     // The field as the last choose screen showed it, with what the moves and abilities since then set (the loop).
     this.field = {};
     // What the next choose screen shows of the field, for whoever knows it (null: not known, a move's own word counts).
@@ -206,6 +210,7 @@ export class GameState {
     // of the turn:
     this.moves = []; // the first move of each Pokémon this turn, in order
     this.turnMoves = []; // every move this turn
+    this.idle = []; // the `cant` lines of this turn: who could not move
     this.lastMove = null;
   }
 
@@ -213,6 +218,7 @@ export class GameState {
 
   // One event of the turn log, in the order they happened. Two more kinds tell the state what the log has no line
   // for: { type: 'status', side, species, status } (null: it ended) and { type: 'swap', side } (partners change places).
+  // A `reveal` and whatever else says nothing of the state is taken and changes nothing.
   apply(e) {
     if (e.type === 'turn') this.seeTurn(e);
     else if (e.type === 'switch') this.comeIn(e);
@@ -224,6 +230,8 @@ export class GameState {
     else if (e.type === 'status') this.setStatus(e);
     else if (e.type === 'swap') this.swap(e.side);
     else if (e.type === 'lead') this.meet(e.side, e.species);
+    else if (e.type === 'cant') this.couldNotMove(e);
+    else if (e.type === 'roll') this.rolled(e);
     else if (e.type === 'move') {
       const move = this.know.moveOf?.(e.move) ?? null;
       this.moved(e);
@@ -248,6 +256,7 @@ export class GameState {
     if (!this.trickRoomTurns(e.n)) this.told.trickRoomUntil = null;
     this.moves = [];
     this.turnMoves = [];
+    this.idle = [];
     this.lastMove = null;
     this.active.clear();
     for (const side of SIDES) {
@@ -274,6 +283,7 @@ export class GameState {
     this.stand(e.side, e.slot, e.in);
     this.stages.delete(id);
     this.touched.delete(id);
+    this.stalls.delete(id);
   }
 
   // Somebody stands in a place. A place that is not one of the two (the line did not say where) is kept as it was
@@ -347,11 +357,37 @@ export class GameState {
       first?.(this.moves);
       this.moves.push(m);
     }
+    this.stalling(m);
+  }
+  // A run of protecting moves goes on with one in the turn after the last, starts anew with one after a gap, and
+  // ends with any other move. A second in one turn (Instruct) is the same turn's.
+  stalling(m) {
+    if (!this.known(m.species)) return;
+    const id = this.ref(m.side, m.species), was = this.stalls.get(id);
+    if (!this.know.moveOf?.(m.move)?.stallingMove) this.stalls.delete(id);
+    else if (was?.turn !== this.turn) this.stalls.set(id, { turn: this.turn, run: was?.turn === this.turn - 1 ? was.run + 1 : 1, by: m, went: null, was });
+  }
+
+  // A Pokémon could not move (`cant`: it flinched, is fully paralysed, asleep or frozen). It has had its turn
+  // (`hadTurn`), and it has used no move: `hasMoved` and the turn's moves stay as they are, since a sleeping Pokémon
+  // is told to be asleep before a move it can use asleep.
+  couldNotMove(e) {
+    this.meet(e.side, e.species);
+    this.idle.push(e);
+  }
+
+  // The game told how something it rolled for went (`roll`). A protecting move in a run that failed ends the run.
+  rolled(e) {
+    if (e.what !== 'protect') return;
+    const id = this.ref(e.side, e.species), run = this.stalls.get(id);
+    if (!run) return;
+    if (e.failed) this.stalls.delete(id); else run.went = true;
   }
 
   // A move that was taken for one and is none (its line read twice, the first time garbled): it was never used.
   unmove(m) {
     for (const list of [this.moves, this.turnMoves]) if (list.includes(m)) list.splice(list.indexOf(m), 1);
+    for (const [id, run] of this.stalls) if (run.by === m) { if (run.was) this.stalls.set(id, run.was); else this.stalls.delete(id); }
     if (this.lastMove === m) this.lastMove = this.turnMoves.at(-1) ?? null;
   }
 
@@ -443,6 +479,17 @@ export class GameState {
   hasMoved(side, species) {
     const id = this.ref(side, species);
     return this.turnMoves.some((m) => this.ref(m.side, m.species) === id);
+  }
+  // Whether a Pokémon's turn to act is over: it used a move, or the game said that it could not.
+  hadTurn(side, species) {
+    const id = this.ref(side, species);
+    return this.hasMoved(side, species) || this.idle.some((e) => this.ref(e.side, e.species) === id);
+  }
+  // The last move, where it is a protecting move in the turn after one (the game rolled for whether it works) and no
+  // line has said yet how it went; null otherwise. That line comes before the next move's.
+  rollOpen() {
+    const m = this.lastMove, run = m && this.known(m.species) ? this.stalls.get(this.ref(m.side, m.species)) : null;
+    return run && run.turn === this.turn && run.run > 1 && run.went == null ? m : null;
   }
   // The target kind a move has now: its own, or the one the terrain the messages told of gives it (TARGET_ON_FIELD).
   reach(move) {

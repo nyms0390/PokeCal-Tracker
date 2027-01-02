@@ -301,3 +301,51 @@ test('who is seen later had not fainted, unless its side brought a fainted Poké
   assert.equal(shownAlive(100, 200, [50]), true, 'one before does not count: the rule holds again from the move on');
   assert.equal(shownAlive(100, 200, [250]), true, 'nor one after the Pokémon was seen');
 });
+
+test('a Pokémon that could not move has had its turn and has used no move', () => {
+  const state = after(leads(), { type: 'cant', side: 'opp', slot: 'left', species: 'Kingambit', reason: 'flinch' });
+  assert.equal(state.hadTurn('opp', 'Kingambit'), true);
+  assert.equal(state.hasMoved('opp', 'Kingambit'), false);
+  assert.deepEqual(state.moves, []);
+  assert.equal(state.hadTurn('opp', 'Dragapult'), false);
+  state.apply(move('opp', 'right', 'Dragapult', 'Scald', ['you.left']));
+  assert.equal(state.hadTurn('opp', 'Dragapult'), true);
+  // The next choose screen: nobody has had a turn.
+  state.apply({ ...leads(), n: 2 });
+  assert.equal(state.hadTurn('opp', 'Kingambit'), false);
+});
+
+test('a protecting move in the turn after one is a roll until the game says how it went', () => {
+  const stall = { ...know, moveOf: (name) => (name === 'Protect' || name === 'Detect' ? { ...MOVES.Protect, name, stallingMove: true } : MOVES[name]) };
+  const state = new GameState(stall), next = (n) => state.apply({ ...leads(), n });
+  const protect = (name = 'Protect') => state.apply(move('you', 'left', 'Politoed', name));
+  next(1); protect();
+  assert.equal(state.rollOpen(), null, 'the first of a run is no roll');
+  next(2); protect('Detect');
+  assert.equal(state.rollOpen()?.move, 'Detect');
+  state.apply({ type: 'roll', side: 'you', slot: 'left', species: 'Politoed', what: 'protect' });
+  assert.equal(state.rollOpen(), null, 'told once');
+  // The third in a row, then another Pokémon's move: the line that says how it went comes before that.
+  next(3); protect();
+  assert.equal(state.rollOpen()?.move, 'Protect');
+  state.apply(move('opp', 'left', 'Kingambit', 'Scald', ['you.left']));
+  assert.equal(state.rollOpen(), null);
+  // One that failed ends the run: the one after it is a first again.
+  next(4); protect();
+  state.apply({ type: 'roll', side: 'you', slot: 'left', species: 'Politoed', what: 'protect', failed: true });
+  next(5); protect();
+  assert.equal(state.rollOpen(), null);
+  // So does a turn without one, another move, or leaving the field.
+  next(6); next(7); protect();
+  assert.equal(state.rollOpen(), null);
+  next(8); state.apply(move('you', 'left', 'Politoed', 'Scald', ['opp.left']));
+  next(9); protect();
+  assert.equal(state.rollOpen(), null);
+  state.apply({ type: 'switch', side: 'you', slot: 'left', out: 'Politoed', in: 'Pelipper' });
+  state.apply({ type: 'switch', side: 'you', slot: 'left', out: 'Pelipper', in: 'Politoed' });
+  state.turn = 10; protect();
+  assert.equal(state.rollOpen(), null);
+  // The other kinds of roll change nothing.
+  state.apply({ type: 'roll', side: 'you', slot: 'left', species: 'Politoed', what: 'hits', n: 3 });
+  state.apply({ type: 'roll', side: 'opp', slot: 'left', species: 'Kingambit', what: 'confusion' });
+});
