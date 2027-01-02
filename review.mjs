@@ -28,6 +28,7 @@ import { entryOf, formInGame, formsOf, isMega, loadContext, maxHp, megaStone, op
 import { an, formatReview, listed, SEEN } from './review-text.mjs';
 import { hitReading, POWER_BY_SPEED, verdictsOf } from './review-verdicts.mjs';
 import { SP_MAX, STAT_KEYS } from './spread-search.mjs';
+import { takenItems } from './team-items.mjs';
 
 export { abilityShares, formsOf, loadContext, megaStone, opponentCandidates, parseTeamPaste, sheetSets, teamNicknames } from './review-sets.mjs';
 export { formatReview, sideName } from './review-text.mjs';
@@ -57,6 +58,7 @@ const HEALED_BY_A_MOVE = ['dryskin', 'waterabsorb', 'voltabsorb', 'eartheater'];
 const COSTS_HP = new Set(['substitute', 'bellydrum', 'curse', 'clangoroussoul', 'filletaway', 'shedtail', 'mindblown', 'steelbeam', 'chloroblast', 'painsplit', 'explosion', 'selfdestruct', 'mistyexplosion', 'memento', 'finalgambit', 'healingwish', 'lunardance']);
 // Abilities with which a Life Orb costs nothing, or that heal a tenth back at the end of a turn.
 const NO_ORB_LOSS = ['sheerforce', 'magicguard', 'klutz', ...HEALED_BY_A_MOVE, 'poisonheal'];
+const ITEM_MOVES = new Set(['trick', 'switcheroo', 'thief', 'covet', 'bestow']);
 const NEVER_IDLE = new Set(['focussash', 'focusband', 'choicescarf', 'ironball', 'machobrace', 'quickpowder']);
 const POWER_BY_HP = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
 const ASSUMED_NOTE = ' (uses an assumed set for your Pokémon, so it does not count)';
@@ -732,6 +734,7 @@ function hitReadings(r) {
 // forms: a form somebody chose for a Pokémon whose name does not tell it, { 'opp:Indeedee': 'Indeedee-F' } (side, then
 // the species' plain name). It is the only form tried, whatever the log names.
 // setsOf(side, species), in what it returns: the listed sets a Pokémon starts from (candidates), also one without a verdict.
+// takenFrom(side, species): the items its teammates surely hold, which it cannot have.
 export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {}) {
   const teams = teamsOf(ctx, log, teamPaste);
   const { events, matches, match, joint, own, ownFor } = teams;
@@ -741,7 +744,23 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   const links = []; // on a broadcast: each reading as a question about two sets (joint-sets.mjs)
   const notes = [];
   const turnNotes = new Map();
-  const { summarizeFits, soloVerdict, jointVerdicts } = verdictsOf({ ctx, units, readings, links });
+  // What each of a side's Pokémon was shown to hold: its Mega Stone, its team sheet, the game's own text.
+  const held = (side) => {
+    const by = new Map(), add = (species, item) => { const e = entryOf(ctx, species), base = e && (entryOf(ctx, e.baseSpecies) ?? e).name; if (base && item && !by.has(base)) by.set(base, item); };
+    for (const [id, mega] of battle.megaOf) if (id.startsWith(`${side}:`)) add(mega.name, megaStone(ctx, mega.name));
+    for (const s of teams.sheets[side].values()) add(s.form, s.item);
+    // An item shown after one may have changed hands can be another's.
+    let moved = false;
+    for (const e of events) {
+      if (e.type === 'match') moved = false;
+      else if (e.type === 'move' && ITEM_MOVES.has(normalizeId(e.move))) moved = true;
+      else if (e.type === 'reveal' && e.side === side && e.item && !moved) add(e.species, e.item);
+    }
+    for (const t of units.values()) if (t.side === side && t.exact) add(t.base, t.candidates[0].item);
+    by.forEach((item, base) => { if (item === 'none') by.delete(base); });
+    return [...by].map(([base, item]) => ({ base, species: base, item }));
+  };
+  const { summarizeFits, soloVerdicts, jointVerdicts } = verdictsOf({ ctx, units, readings, links, held });
   const turnName = () => (matches.length > 1 ? `G${matches[battle.game]?.game ?? battle.game + 1} T${battle.turn}` : battle.turn);
   const r = {
     ctx, teams, battle, joint, ownFor, unitFor, formState, maybeSturdy, nowOf, readings, summarizeFits,
@@ -776,7 +795,7 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
     replayFound: (e, fainted) => r.addNote(`from ${e.species}'s ${e.move} on: not checked, it ${fainted ? 'had fainted' : 'had moved already'}, so this is a replay or another turn`),
   });
 
-  const verdicts = joint ? jointVerdicts() : [...units.values()].filter((t) => t.checks.length).map(soloVerdict);
+  const verdicts = joint ? jointVerdicts() : soloVerdicts([...units.values()].filter((t) => t.checks.length));
   verdicts.sort((a, b) => a.checks[0].at - b.checks[0].at);
 
   for (const o of own.values()) if (o.note) notes.push(`Your ${o.species}: ${o.note}.`);
@@ -793,7 +812,13 @@ export function reviewLog(ctx, log, { teamPaste = '', forms: chosen = {} } = {})
   // A nickname the paste explains but the reader did not know: the reader could not place that Pokémon on the
   // field, so its lineups and HP are missing from the log and little of it can be checked.
   const readBlind = [...teams.nicknames].filter(([nick]) => log.some((e) => e.species === nick || e.in === nick || e.out === nick)).map(([nickname, species]) => ({ nickname, species }));
-  return { match, joint, games: matches.length > 1 ? matches.map((m, i) => m.game ?? i + 1) : null, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind, setsOf: unitFor };
+  // The items a Pokémon nothing was read of cannot have: those its teammates surely hold.
+  const takenFrom = (side, species) => {
+    const base = unitFor(side, species)?.base;
+    return new Set([...held(side).filter((h) => h.base !== base).map((h) => h.item),
+      ...takenItems([new Map(), ...verdicts.filter((v) => v.items && (v.side ?? 'opp') === side && v.base !== base).map((v) => new Map(v.items.map((i) => [i.name, i.share])))])[0].keys()]);
+  };
+  return { match, joint, takenFrom, games: matches.length > 1 ? matches.map((m, i) => m.game ?? i + 1) : null, own: [...own.values()], verdicts, turnNotes, notes, unidentified: [...unknown.values()], readBlind, setsOf: unitFor };
 }
 // A live session's log holds one match … end run per match: review each on its own.
 export function splitMatches(events) {

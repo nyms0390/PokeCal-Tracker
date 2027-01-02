@@ -12,7 +12,8 @@
 //             on stat points of yours that are not known) | 'unread' (nothing was read that says anything)
 //   usual     only on an 'unread' card: its items and spreads have their use on the ladder as share, not a chance worked
 //             out; total counts its listed sets. Without it the ladder lists none, and the card has at most an item it showed
-//   items     [{ name, share, seen }]; share: chance by ladder use among the listed sets that fit
+//   items     [{ name, share, seen }]; share: chance by ladder use among the listed sets that fit, and by what its
+//             teammates hold (no two of a team have the same item)
 //   spreads   [{ nature, sp, share }], likeliest first, the same way
 //   any       [{ nature, share, stats: { hp: [low, high], ... } }] what every legal spread leaves possible, only when it
 //             bounds some stat; null when no legal spread fits either; [] when nothing is bounded
@@ -110,11 +111,12 @@ function card(v, shown, stepOf) {
   const state = v.exact ? 'known' : !counted.length ? 'waiting' : !v.fitting.length ? 'none' : v.fitting.length < v.total ? 'narrowed' : 'open';
   const natures = v.search?.natures ?? [];
   const any = !v.search ? [] : !natures.length ? null : natures.some(bounded) ? natures.map(({ name, share, stats }) => ({ nature: name, share, stats })) : [];
-  let items = itemsOf(v.fitting);
+  // v.items: with what its team leaves it, one of each item.
+  let items = v.items ? v.items.map((i) => ({ ...i, seen: false })) : itemsOf(v.fitting);
   // No listed set fits: the items some legal spread still allows, by nothing but their own ladder use.
-  if (state === 'none') items = itemsOf(v.candidates.filter((c) => v.search?.items.includes(c.item)));
+  if (state === 'none') items = v.items ? items.filter((i) => v.search?.items.includes(i.name)) : itemsOf(v.candidates.filter((c) => v.search?.items.includes(c.item)));
   return {
-    species: v.species, form: v.form ?? v.species, forms: v.choices ?? [], base: v.base ?? v.species, picked: v.picked ?? null, formUnsure: (v.choices ?? []).length > 1 && !v.picked && !v.named, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed),
+    species: v.species, form: v.form ?? v.species, forms: v.choices ?? [], base: v.base ?? v.species, picked: v.picked ?? null, formUnsure: (v.choices ?? []).length > 1 && !v.picked && !v.named, state, fits: v.fitting.length, total: v.total, unsure: readings.some((r) => (r.unsure && !r.aside) || r.disputed) || Boolean(v.contested),
     items: shown ? [{ name: shown, share: 1, seen: true }] : items,
     spreads: spreadsOf(v.fitting),
     any, skipped: v.search?.skipped ?? 0, crit: Boolean(v.search?.crit), readings, counted: counted.length,
@@ -164,11 +166,11 @@ function usual(ctx, review, side, o) {
     }
     return [...sums].map(([name, share]) => ({ name, share })).sort((x, y) => y.share - x.share);
   };
-  const several = unit.choices.length > 1;
+  const several = unit.choices.length > 1, taken = review.takenFrom(side, o.species);
   return {
     ...card, usual: true, total: new Set(unit.candidates.map((c) => c.set ?? c.id)).size,
     ...(several ? { form: sharesBy(unit.candidates, 'form')[0].name, forms: unit.choices, base: unit.base, picked: unit.picked, formUnsure: !unit.picked && unit.forms.length > 1 } : {}),
-    items: o.item ? card.items : use('item', 'items').map((i) => ({ ...i, seen: false })), spreads: use('spread', 'spreads').map(asSpread),
+    items: o.item ? card.items : use('item', 'items').filter((i) => !taken.has(i.name)).map((i) => ({ ...i, seen: false })), spreads: use('spread', 'spreads').map(asSpread),
   };
 }
 

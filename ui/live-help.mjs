@@ -55,15 +55,23 @@ export function liveHelp(ctx, review, events, { teamPaste = '', cards = [] } = {
   // One Pokémon on the field with each set it can have, as it stands there now.
   function monOf(side, slot, species) {
     const id = battle.ref(side, species), unit = review.setsOf(side, species);
-    const fitting = side === 'opp' ? review.verdicts.find((v) => baseOf(v.species) === baseOf(unit.species))?.fitting : unit.exact ? unit.candidates : [];
+    const verdict = side === 'opp' ? review.verdicts.find((v) => baseOf(v.species) === baseOf(unit.species)) : null;
+    const fitting = side === 'opp' ? verdict?.fitting : unit.exact ? unit.candidates : [];
     // No listed set fits what was read: the listed ones are still the best there is to go by, but not sure.
-    const from = fitting?.length || side === 'you' ? fitting : unit.candidates;
+    // Without the items its teammates hold.
+    const gone = side === 'opp' && !fitting?.length ? review.takenFrom(side, species) : null, free = gone && unit.candidates.filter((c) => !gone.has(c.item));
+    // An item it may only have on a spread nobody lists: its listed sets stand in, as likely as the item is.
+    const others = (verdict?.unlistedItems ?? []).flatMap(({ name, share }) => {
+      const mine = unit.candidates.filter((c) => c.item === name), sum = mine.reduce((n, c) => n + c.share, 0) || 1;
+      return mine.map((c) => ({ ...c, share: share * c.share / sum }));
+    });
+    const from = fitting?.length || side === 'you' ? [...fitting, ...others] : free.length ? free : unit.candidates;
     const total = from.reduce((n, c) => n + c.share, 0) || 1, share = battle.hpShare.get(id);
     const read = now.active?.[side]?.[slot]?.hp;
     const hp = share == null ? {} : { currentHpFraction: Math.min(1, Math.max(share, 1) / 100) };
     return {
       side, slot, species, id, forms: unit.forms, left: share ?? null,
-      unsure: (read?.pct == null && read?.cur == null) || (fitting != null && !fitting.length) || mayHoldAnother(id) || unknownTypes(board.past, id),
+      unsure: (read?.pct == null && read?.cur == null) || (fitting != null && !fitting.length) || others.length > 0 || mayHoldAnother(id) || unknownTypes(board.past, id),
       sets: from.map((c) => ({ share: c.share / total, state: { ...battle.stateFor(board, side, species, c.state), ...hp } })),
     };
   }
