@@ -696,4 +696,4 @@ The second half of the owner's "Yes, build it" of 2026-12-30: float the overlay 
 - **Never on a shared whole screen**: the reader would read the overlay. A shared window's picture does not hold what floats over it. The macOS list does not say which was picked, so there a picture of a screen's size counts as the screen, and a game window in full screen gets no floating overlay.
 - **Their hits no longer covers Your hits** on a picture about 1180 px wide: it is set smaller to end before it.
 - **Not in the sketches**: the "Over the game" button beside Fill screen.
-- **Not tried**: macOS and Windows ([desktop.md](desktop.md)). Live help is never for official tournaments (`design.md`).
+- **Not tried**: a real shared game window, and Windows ([desktop.md](desktop.md)). On the owner's Mac it followed a stand-in window. Live help is never for official tournaments (`design.md`).

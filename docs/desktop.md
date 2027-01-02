@@ -58,7 +58,7 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 
 ## Not tried
 
-- The floating overlay on macOS and Windows. On Linux under a virtual screen it stood on a stand-in game window, followed it, and went away when that was minimized, covered or closed. Open on macOS: whether the window is told right by its picture's shape (a pick in the system's own list names none), and the × under the pointer, which Linux cannot show.
+- The floating overlay with a real shared game window. On the owner's Mac (macOS 27.2.1, main display) and on Linux it stood exactly on a stand-in window, followed it, and went away when that was minimized, covered or closed. Open: a second display, Windows (only the listing of windows runs there, on GitHub), on macOS whether the window is told right by its picture's shape (a pick in the system's own list names none), and the × under the pointer.
 - The Windows app opened by a person; the Windows installer itself (the check starts the unpacked app).
 - A YouTube download from the built app (the check sees yt-dlp start and find ffmpeg and its JavaScript runtime).
 - A capture device, and sharing a window on macOS and Windows. On Linux under a virtual screen the list comes up every time and closing it is taken as a closed picker; a pick gave the page its picture in 4 of 6 tries, the others failing inside the virtual screen's capture.
