@@ -55,7 +55,7 @@ export function overlay({ sprite, picture }) {
     });
   }
   function controls() {
-    for (const [host, before] of [[switches, [span('overlay-label', t(lostWindow ? 'The game\'s window was not found' : 'Overlay'))]], [side, [el('button', { type: 'button', textContent: t('Exit'), onclick: leave }), span('overlay-label', t('Overlay'))]]]) {
+    for (const [host, before] of [[switches, [span('overlay-label', t(lostWindow ? 'Game window not found' : 'Overlay'))]], [side, [el('button', { type: 'button', textContent: t('Exit'), onclick: leave }), span('overlay-label', t('Overlay'))]]]) {
       const at = host.contains(document.activeElement) ? [...host.querySelectorAll('button')].indexOf(document.activeElement) : -1;
       host.replaceChildren(...before, ...switchRow());
       if (at >= 0) host.querySelectorAll('button')[at]?.focus({ preventScroll: true });

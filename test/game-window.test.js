@@ -2,7 +2,7 @@
 // stands on it, and that this system's own program lists its windows. The floating window itself needs Electron.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idOf, placeOver, watchWindows, windowOf } from '../desktop/game-window.mjs';
+import { idOf, isScreen, placeOver, watchWindows, windowOf } from '../desktop/game-window.mjs';
 
 const win = (id, x, y, width, height) => ({ id, x, y, width, height });
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
@@ -11,6 +11,7 @@ test('the shared window goes by the id its share names; a screen has none', () =
   assert.equal(idOf('window:6291459:0'), 6291459);
   assert.equal(idOf('screen:1:0'), null);
   assert.equal(idOf(null), null);
+  assert.equal(idOf('window:-4:-1'), null, 'a pick in the macOS list'); // what Electron names every one of those
 });
 
 test('a share that names no window is told by the shape of its picture', () => {
@@ -20,6 +21,13 @@ test('a share that names no window is told by the shape of its picture', () => {
   // No window of its size: the frontmost of its shape.
   assert.equal(windowOf(windows, { width: 800, height: 575 }, 2).id, 2);
   assert.equal(windowOf(windows, { width: 1920, height: 1080 }, 2), null);
+});
+
+test('a picture as large as a whole screen is taken for one', () => {
+  const displays = [{ size: { width: 1512, height: 982 }, scaleFactor: 2 }, { size: { width: 1920, height: 1080 }, scaleFactor: 1 }];
+  assert.equal(isScreen({ width: 3024, height: 1964 }, displays), true);
+  assert.equal(isScreen({ width: 1920, height: 1080 }, displays), true);
+  assert.equal(isScreen({ width: 1280, height: 720 }, displays), false, 'a smaller window of the same shape');
 });
 
 test('the overlay stands on the game\'s box in the window, wherever the window is', () => {

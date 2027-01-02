@@ -3,8 +3,9 @@
 // file keeps it on the game's box in the shared window, and away while that window is closed, minimized, on another
 // desktop or behind other windows.
 import { ipcMain, screen } from 'electron';
-import { idOf, placeOver, watchWindows, windowOf } from './game-window.mjs';
+import { idOf, isScreen, placeOver, watchWindows, windowOf } from './game-window.mjs';
 
+const AGAIN_MS = 3000; // after the program that lists the windows ended by itself
 export const NAME = 'pokecal-float';
 // 'panel': over another program's full screen on macOS, and never the active window.
 export const OPTIONS = {
@@ -18,17 +19,20 @@ export function float(win) {
   const say = (now) => { if (now !== found) { found = now; if (!win.isDestroyed()) win.webContents.send('float-found', now); } };
   const close = () => { endWatch?.(); endWatch = null; if (over && !over.isDestroyed()) over.close(); over = null; want = guess = at = found = null; };
 
+  const away = () => { if (at && over && !over.isDestroyed()) over.hide(); at = null; };
+  const watch = () => { endWatch ??= watchWindows(look, () => { endWatch = null; away(); say(false); setTimeout(() => { if (want) watch(); }, AGAIN_MS); }); };
+
   function look(windows) {
     if (!over || over.isDestroyed() || !want) return;
     const own = idOf(over.getMediaSourceId()), mine = [own, idOf(win.getMediaSourceId())];
     if (process.platform === 'win32') windows = windows.map((w) => ({ ...w, ...screen.screenToDipRect(null, w) }));
     // The share names its window, but a pick in the system's own list may not: then the window is told by its picture, once.
     const named = idOf(want.source);
-    let id = guess;
-    if (windows.some((w) => w.id === named)) { id = guess = named; } else if (id == null) id = guess = windowOf(windows.filter((w) => !mine.includes(w.id)), want, screen.getPrimaryDisplay().scaleFactor)?.id ?? null;
+    if (named == null && !isScreen(want, screen.getAllDisplays())) guess ??= windowOf(windows.filter((w) => !mine.includes(w.id)), want, screen.getPrimaryDisplay().scaleFactor)?.id ?? null;
+    const id = named ?? guess;
     say(id != null);
     const box = id == null ? null : placeOver(windows, id, want.area, own);
-    if (!box) { if (at) { at = null; over.hide(); } return; }
+    if (!box) { away(); return; }
     const next = Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.round(v)]));
     if (at && Object.keys(next).every((k) => next[k] === at[k])) return;
     over.setBounds(next);
@@ -42,7 +46,7 @@ export function float(win) {
     if (!about) { close(); return; }
     if (about.share !== want?.share) guess = found = null;
     want = about;
-    endWatch ??= watchWindows(look, () => { endWatch = null; say(false); });
+    watch();
   };
   const hold = (e, on) => { if (mine(e) && over && !over.isDestroyed()) over.setIgnoreMouseEvents(!on, { forward: true }); };
   ipcMain.on('float-place', place); ipcMain.on('float-hold', hold);

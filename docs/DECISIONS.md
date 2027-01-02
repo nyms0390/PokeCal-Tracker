@@ -693,7 +693,7 @@ The second half of the owner's "Yes, build it" of 2026-12-30: float the overlay 
 
 - **The same overlay, another place.** The Battle page moves its nodes into a see-through window of the app, so there is one drawing, one set of switches and one reading of the picture.
 - **Following the window without a native module.** A small script run by the system's own `osascript` or `powershell` lists the windows' ids and places. A native module would have to be built, signed and carried for each system. The cost is a helper process while the overlay floats, and up to a fifth of a second behind a window being dragged.
-- **Never on a shared whole screen**: the reader would read the overlay. A shared window's picture does not hold what floats over it.
+- **Never on a shared whole screen**: the reader would read the overlay. A shared window's picture does not hold what floats over it. The macOS list does not say which was picked, so there a picture of a screen's size counts as the screen, and a game window in full screen gets no floating overlay.
 - **Their hits no longer covers Your hits** on a picture about 1180 px wide: it is set smaller to end before it.
 - **Not in the sketches**: the "Over the game" button beside Fill screen.
 - **Not tried**: macOS and Windows ([desktop.md](desktop.md)). Live help is never for official tournaments (`design.md`).
