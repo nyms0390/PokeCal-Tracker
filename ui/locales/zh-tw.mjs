@@ -94,6 +94,10 @@ export const MESSAGES = {
   'Steps appear here once a battle starts.': '對戰開始後，步驟會出現在這裡。',
   'The picture reads as {screen}. Reading goes on as that.': '畫面判定為「{screen}」，將以此繼續讀取。', 'The capture ended early: {why}': '擷取提早結束：{why}',
 
+  // Battle: the overlay on a live picture
+  'Overlay': '疊加顯示', 'Items': '道具', 'Your hits': '我方傷害', 'Their hits': '對手傷害', 'Fill screen': '全螢幕', 'Exit': '離開', 'Hide {section}': '隱藏{section}', 'Your {name}': '我方{name}', 'On {name}': '對{name}',
+  'KO': '擊倒', 'KO {n}%': '擊倒 {n}%', 'Fails': '會失敗', 'not first turn': '非首回合', 'Most used on ladder · not seen yet': '天梯最常用 · 尚未看到', '? = most used on ladder, not seen yet': '? = 天梯最常用，尚未看到', 'Seen in this game': '本場已看到', 'you': '我方', 'overlay|you': '選擇中',
+
   // Battle: their sets
   'Their sets': '對手配置', Nature: '性格', any: '任意', 'raised by nature': '因性格提升', 'lowered by nature': '因性格降低', seen: '已看到', listed: '常見',
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
