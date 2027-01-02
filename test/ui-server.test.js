@@ -441,7 +441,6 @@ test('the review of a game needs your stat points once, then follows the correct
   const after = await review('?game=1');
   assert.deepEqual([after.missing, after.team], [[], true]);
   assert.equal(card(after, 'Garchomp').state, 'narrowed');
-  assert.match(card(after, 'Garchomp').items[0].icon, /^-?\d+px -?\d+px$/);
   assert.equal(after.pokemon.Garchomp.spriteId, 'garchomp');
 
   // Removing the hit removes what it said.

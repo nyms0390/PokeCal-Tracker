@@ -3,8 +3,7 @@
 // looks at the picture four times a second to tell whose move list is open (ui/overlay-model.mjs).
 import { nameOf, onLocaleChange, t } from './i18n.mjs';
 import { SCREENS, hardest, hitView, itemsShown, menuOf, speedText } from './overlay-model.mjs';
-import { $, api, el } from './shared.js';
-import { ITEM_ICONS } from './their-sets.js';
+import { $, api, el, itemIcon } from './shared.js';
 
 const SECTIONS = [['speed', 'Speed'], ['items', 'Items'], ['yours', 'Your hits'], ['theirs', 'Their hits']];
 const NEEDS_TEAM = new Set(['yours', 'theirs']); // worked out from your own stat points
@@ -135,8 +134,8 @@ export function overlay({ sprite, picture }) {
     const items = itemsShown(help.items[slot] ?? []);
     if (!items.length) return null;
     return place(el('div', { className: 'overlay-items shade' }, ...items.map((item, i) => {
-      const name = nameOf('item', item.name), icon = span('item');
-      if (item.icon) { icon.style.backgroundImage = `url("${ITEM_ICONS}")`; icon.style.backgroundPosition = item.icon; } else icon.textContent = name.slice(0, 1);
+      const name = nameOf('item', item.name), icon = itemIcon(item.name, name);
+      icon.classList.add('item');
       icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', name);
       const one = span(i ? '' : 'top', icon, ...(item.seen ? [t('seen')] : [String(Math.round(item.share * 100)), el('small', { textContent: '%' })]));
       one.title = name;

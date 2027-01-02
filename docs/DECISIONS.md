@@ -678,3 +678,11 @@ The second part of the plan for saved battles, built to the sketches the owner a
 - **Decided while building** (the rules are in `docs/ui.md`, "Totals"): expected values use only the move's own accuracy, critical-hit ratio and side-effect chance from the pinned PokéCal catalog; HP lost that no message explained goes to the other side's last damaging move of the turn; a side effect counts only where the log can show it (a stat change or a status), so a flinch is left out; a figure is coloured where it is one or more away from what was expected, and no miss at all is never coloured, since an older log looks the same; a Pokémon's knock-outs are those its moves are credited with, a side's are the other side's faints.
 - **Differs from the sketches**: a team's last day and a game's time and turns are columns of their own, not a grey second line; the Luck line names its two sides; "Any time" and Rename are not built; the tables are not sortable.
 - **Not tried**: Safari, the desktop app, a capture that is running, a log that has a `missed` mark from a real game (none was recorded since the mark exists).
+
+## Pictures on Your team, sharper item pictures (2027-01-01)
+
+The owner, with a picture of Your team: "Pokemon sprite & item icon"; with one of Their sets: "The item sprite is low resolution".
+
+- **Your team**: each card has the Pokémon's sprite at its left and the item's picture before the item's name. Of two sketches he chose this one over the item at the card's right edge, as Their sets has it.
+- **Item pictures** were cut from Showdown's sheet, 24 px each and drawn at 24 and 32 px on screens with twice the pixels. They are now at least 160 px. No single collection found has all 178 items of the catalog at that size in one style, so two are used, `tmwork1/poke-sprites` and, for the newest Mega Stones and two more items, `PokeAPI/sprites`. The browser loads them from GitHub at a fixed commit, as it loads the sprites from Showdown; none is in this repository. An item that is in neither shows its first letter, and a test names any the catalog gains.
+- The Pokémon's sprites stay Showdown's.
