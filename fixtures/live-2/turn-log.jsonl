@@ -30,6 +30,7 @@
 {"type":"turn","n":1,"t":846.02,"src":"ocr","conf":"likely","raw":" | you.left: 姆克鷹 1927192 | you.right: 烏賊王 1917191 | opp.left: 賽富京 100%* | opp.left: 賽富京 100% | opp.right: 雷丘 100% | opp.right: 雷丘 100%*","field":{},"active":{"you":{"left":{"species":"Staraptor","hp":{"cur":192,"max":192}},"right":{"species":"Malamar","hp":{"cur":191,"max":191}}},"opp":{"left":{"species":"Gholdengo","hp":{"pct":100}},"right":{"species":"Raichu","hp":{"pct":100}}}}}
 {"t":885.52,"src":"ocr","raw":"RivalTwo派出了轟擂金剛猩！","type":"switch","conf":"sure","side":"opp","slot":"left","out":"Gholdengo","in":"Rillaboom"}
 {"t":890.52,"src":"ocr","raw":"腳下青草如茵！","type":"field","conf":"sure","what":"terrain","value":"grassy","on":true,"by":{"side":"opp","species":"Rillaboom","ability":"Grassy Surge"}}
+{"t":890.52,"src":"ocr","raw":"腳下青草如茵！","type":"reveal","conf":"likely","side":"opp","species":"Rillaboom","ability":"Grassy Surge"}
 {"t":892.02,"src":"ocr","raw":"對手的雷丘的雷丘進化石Y和RivalTwo的全一環產生了反應！","type":"reveal","conf":"sure","side":"opp","species":"Raichu","item":"Raichunite Y"}
 {"t":901.52,"src":"ocr","raw":"對手的雷丘超級進化成了超級雷丘！","type":"mega","conf":"sure","side":"opp","slot":"right","species":"Raichu","form":"Raichu-Mega-Y"}
 {"t":903.27,"src":"ocr","raw":"烏賊王的烏賊王進化石和nyms的全一環產生了反應！","type":"reveal","conf":"sure","side":"you","species":"Malamar","item":"Malamarite"}

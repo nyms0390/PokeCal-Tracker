@@ -171,6 +171,8 @@ export class GameState {
     this.turn = 0; // the number of the last choose screen
     this.active = new Map(); // "side.slot" -> the species there, under the name it has now
     this.fainted = new Set(); // "side:id" of each Pokémon that fainted this game
+    this.emptied = new Set(); // "side.slot" of each place a faint left empty, until somebody stands there again
+    this.shown = new Set(); // the sides of whose places something is known: a screen showed them, or a line changed them
     this.team = { you: new Map(), opp: new Map() }; // "side:id" -> the name a Pokémon of that side was first seen under
     this.stages = new Map(); // "side:id" -> its stat stages
     this.touched = new Map(); // "side:id" -> the stats that changed since it came in, in the order they first did
@@ -235,7 +237,7 @@ export class GameState {
     for (const side of SIDES) {
       for (const [slot, a] of Object.entries(e.active?.[side] ?? {})) {
         const id = this.ref(side, a.species);
-        this.active.set(slotKey(side, slot), this.nameNow(side, a.species));
+        this.stand(side, slot, this.nameNow(side, a.species));
         this.meet(side, a.species);
         const share = a.hp?.pct ?? (a.hp?.max ? a.hp.cur / a.hp.max * 100 : null);
         each.before?.(side, a, id, share);
@@ -253,9 +255,18 @@ export class GameState {
     if (!e.in) return;
     const id = this.ref(e.side, e.in);
     this.meet(e.side, e.in);
-    this.active.set(slotKey(e.side, e.slot), e.in);
+    this.stand(e.side, e.slot, e.in);
     this.stages.delete(id);
     this.touched.delete(id);
+  }
+
+  // Somebody stands in a place. A place that is not one of the two (the line did not say where) is kept as it was
+  // told, and says nothing of the side's places.
+  stand(side, slot, name) {
+    this.active.set(slotKey(side, slot), name);
+    if (!SLOTS.includes(slot)) return;
+    this.emptied.delete(slotKey(side, slot));
+    this.shown.add(side);
   }
 
   megaEvolve(e) {
@@ -269,6 +280,8 @@ export class GameState {
     this.meet(e.side, e.species);
     this.active.delete(slotKey(e.side, e.slot));
     this.fainted.add(this.ref(e.side, e.species));
+    if (SLOTS.includes(e.slot)) this.emptied.add(slotKey(e.side, e.slot));
+    if (this.known(e.species) && this.team[e.side]) this.shown.add(e.side);
   }
   // A Revival Blessing: the side's fainted can come back.
   revive(side) { for (const id of this.fainted) if (id.startsWith(`${side}:`)) this.fainted.delete(id); }
@@ -303,6 +316,9 @@ export class GameState {
   swap(side) {
     const [l, r] = SLOTS.map((slot) => this.active.get(slotKey(side, slot)));
     for (const [slot, name] of [['left', r], ['right', l]]) if (name == null) this.active.delete(slotKey(side, slot)); else this.active.set(slotKey(side, slot), name);
+    const [el, er] = SLOTS.map((slot) => this.emptied.has(slotKey(side, slot)));
+    for (const [slot, was] of [['left', er], ['right', el]]) if (was) this.emptied.add(slotKey(side, slot)); else this.emptied.delete(slotKey(side, slot));
+    if (this.team[side]) this.shown.add(side);
   }
 
   // A move is used. `first(earlier)` is called with the Pokémon that moved before it this turn, before it joins them:
@@ -364,6 +380,20 @@ export class GameState {
     return SLOTS.find((slot) => this.whoAt(side, slot) != null && this.ref(side, this.whoAt(side, slot)) === id) ?? null;
   }
   hasFainted(side, species) { return this.fainted.has(this.ref(side, species)); }
+  // Whether anything is known of a side's places yet (before its first choose screen, and with no line that changed
+  // them, nothing is), and whether a place is empty because the Pokémon in it fainted and nobody has come for it.
+  placesKnown(side) { return this.shown.has(side); }
+  emptiedAt(side, slot) { return this.emptied.has(slotKey(side, slot)); }
+  // A side's two places as a turn begins, for whoever follows them through the turn (Places): who stands there,
+  // null where a faint left the place empty, undefined where nothing says. `as(name)`: the name to go by.
+  placesOf(side, as = (name) => name) {
+    const at = Object.fromEntries(SLOTS.map((slot) => [slot, this.whoAt(side, slot) != null ? as(this.whoAt(side, slot)) : this.placesKnown(side) && this.emptiedAt(side, slot) ? null : undefined]));
+    const own = (id) => id.startsWith(`${side}:`);
+    return new Places(at, { gone: [...this.fainted].filter(own).map((id) => id.slice(side.length + 1)), team: [...this.team[side].keys()].map((id) => id.slice(side.length + 1)) });
+  }
+  // The side that has nobody left to fight with: every Pokémon it brought has fainted, or one fainted and nobody
+  // stands in either of its places.
+  hasNoneLeft(side) { return this.fallen(side) >= TEAM_SIZE || (this.fallen(side) > 0 && SLOTS.every((slot) => this.whoAt(side, slot) == null)); }
   // How many of a side have fainted so far.
   fallen(side) { return [...this.fainted].filter((id) => id.startsWith(`${side}:`)).length; }
   // The Pokémon of a side seen so far, each under the name it was first seen with; and those of them that are
@@ -432,4 +462,123 @@ export class GameState {
     return why;
   }
   legal(e) { return this.illegal(e).length === 0; }
+}
+
+
+// ---------- a side's two places during one turn ----------
+
+// Who stands in a side's two places, and what the game lets happen to them between two choose screens. It is what
+// the turn solver (turn-solver.mjs) walks through: each method answers with every way the game allows the thing to
+// happen ([] where it does not), as new Places, so that accounts can be tried side by side. Names are the ids the
+// caller goes by (a Pokémon's name without its Mega form).
+//
+// A place holds { who }: a name, null (empty) or undefined (nothing says who stands there, as before a side's first
+// choose screen). An empty place also holds how it was emptied ('faint' | 'exit': its Pokémon left alive), `name`,
+// who left it, and `by`, whatever the caller handed in for the thing that emptied it.
+//
+// The rules, all of them the game's:
+//  - a Pokémon acts from the field: it moves, leaves or faints only while it stands in a place;
+//  - a Pokémon can stand there under the name of another of its side until it is shown for what it is (Illusion);
+//  - a Pokémon that came in this turn does not move in it: coming in took the place of its move;
+//  - a Pokémon does not come into the place it has just left, one that fainted does not come in again, and one that is seen later in the game has not fainted;
+//  - a side brings TEAM_SIZE Pokémon: once that many are known, nobody else comes in;
+//  - a place a Pokémon left alive (called back, a move that takes its user back, an item, dragged out) is filled at
+//    once; a place a faint emptied is filled when the turn is over, after which nobody moves until the next turn.
+const other = (slot) => (slot === 'left' ? 'right' : 'left');
+export class Places {
+  // at: { left, right } as above. gone: who has fainted. team: the side's Pokémon known so far. seenLater: who is
+  // seen again later in the game.
+  constructor(at = {}, { gone = [], team = [], seenLater = [] } = {}) {
+    this.at = Object.fromEntries(SLOTS.map((slot) => [slot, { who: at[slot] === undefined ? undefined : at[slot], how: at[slot] === null ? 'faint' : null, name: null, by: null }]));
+    this.gone = new Set(gone);
+    this.team = new Set(team);
+    this.seenLater = new Set(seenLater);
+    this.moved = new Set(); // who has moved this turn
+    this.came = new Set(); // who came in this turn
+    this.over = false; // the turn's moves are over: a place a faint emptied has been filled
+  }
+  fork(at = {}) {
+    const p = Object.assign(Object.create(Places.prototype), this, { at: { ...this.at, ...at }, gone: new Set(this.gone), team: new Set(this.team), moved: new Set(this.moved), came: new Set(this.came) });
+    return p;
+  }
+  who(slot) { return this.at[slot].who; }
+  slotOf(name) { return SLOTS.find((slot) => this.at[slot].who === name) ?? null; }
+  // The places `name` can be standing in: its own, or any of which nothing says who stands there.
+  standing(name) {
+    const slot = this.slotOf(name);
+    return slot ? [slot] : this.gone.has(name) ? [] : SLOTS.filter((s) => this.at[s].who === undefined);
+  }
+  board() { return Object.fromEntries(SLOTS.map((slot) => [slot, this.at[slot].who])); }
+  key() { return [...SLOTS.map((slot) => { const a = this.at[slot]; return a.who === undefined ? '?' : a.who ?? `-${a.how}:${a.name}`; }), [...this.moved].sort(), [...this.came].sort(), [...this.gone].sort(), this.over].join('|'); }
+
+  // It is on the field at this moment (a line names it).
+  here(name) { return this.standing(name).map((slot) => ({ to: this.fork({ [slot]: { who: name, how: null, name: null, by: null } }), slot })); }
+  // A Pokémon that stood there under another's name is shown to be `name` (an Illusion that wore off): nobody left
+  // and nobody came.
+  unmask(name) {
+    if (this.slotOf(name) || this.gone.has(name)) return [];
+    return SLOTS.filter((slot) => this.at[slot].who !== null).map((slot) => {
+      const to = this.fork({ [slot]: { ...this.at[slot], who: name } }), was = this.at[slot].who;
+      for (const set of [to.moved, to.came]) if (set.delete(was)) set.add(name);
+      to.team.add(name);
+      return { to, slot };
+    });
+  }
+  // It uses a move. `again`: it had moved already this turn, which only another Pokémon's move makes it do.
+  move(name) {
+    if (this.over || this.came.has(name)) return [];
+    return this.here(name).map(({ to, slot }) => { const again = to.moved.has(name); to.moved.add(name); return { to, slot, again }; });
+  }
+  // It leaves the field alive. `called`: its trainer called it back, which is done before the turn's first move
+  // and instead of its own (the caller knows whether a move was made yet).
+  leave(name, by = null, { called = false } = {}) {
+    if (this.over || (called && (this.moved.has(name) || this.came.has(name)))) return [];
+    return this.standing(name).map((slot) => ({ to: this.fork({ [slot]: { who: null, how: 'exit', name, by } }), slot }));
+  }
+  faint(name, by = null) {
+    if (this.seenLater.has(name)) return [];
+    return this.standing(name).map((slot) => { const to = this.fork({ [slot]: { who: null, how: 'faint', name, by } }); to.gone.add(name); return { to, slot }; });
+  }
+  canCome(name) { return this.slotOf(name) == null && !this.gone.has(name) && (this.team.has(name) || this.team.size < TEAM_SIZE); }
+  // It comes into an empty place, or into one of which nothing says who stood there. `left`: what emptied the place.
+  enter(name) {
+    if (!this.canCome(name)) return [];
+    return SLOTS.filter((slot) => this.at[slot].who == null && this.at[slot].name !== name).map((slot) => {
+      const was = this.at[slot], to = this.fork({ [slot]: { who: name, how: null, name: null, by: null } });
+      to.came.add(name); to.team.add(name);
+      if (was.who === null && was.how !== 'exit') to.over = true;
+      return { to, slot, left: was.who === undefined ? { how: 'unknown', name: null, by: null } : { how: was.how, name: was.name, by: was.by } };
+    });
+  }
+  // It is dragged in: whoever stands in the place goes out alive.
+  drag(name) {
+    if (!this.canCome(name)) return [];
+    return SLOTS.filter((slot) => this.at[slot].who !== null).map((slot) => {
+      const to = this.fork({ [slot]: { who: name, how: null, name: null, by: null } });
+      to.came.add(name); to.team.add(name);
+      return { to, slot, left: { how: 'drag', name: this.at[slot].who ?? null, by: null } };
+    });
+  }
+  // Partners change places. `mover`: the one whose move it was, where that is known.
+  swap(mover = null) {
+    if (this.over || (mover != null && (this.slotOf(mover) == null || this.moved.has(mover) || this.came.has(mover)))) return [];
+    const to = this.fork({ left: this.at.right, right: this.at.left });
+    if (mover != null) to.moved.add(mover);
+    return [{ to }];
+  }
+  // The next turn begins.
+  newTurn() { const to = this.fork(); to.moved.clear(); to.came.clear(); to.over = false; return [{ to }]; }
+  // Whether the stretch can end like this before a choose screen that shows `end` ({ left, right }: a name, null for
+  // a place that is empty, undefined for one not read; null: no screen follows): every place read is as it shows.
+  // A place left alive is filled before the next screen. `zero`: who was read at 0 HP: such a Pokémon has fainted.
+  fits(end, zero = []) {
+    if (zero.some((name) => !this.gone.has(name))) return false;
+    if (!end) return true;
+    return SLOTS.every((slot) => {
+      const a = this.at[slot], shown = end[slot];
+      if (shown === undefined) return true;
+      if (a.who === undefined) return true;
+      return shown === null ? a.who === null && a.how !== 'exit' : a.who === shown;
+    });
+  }
 }

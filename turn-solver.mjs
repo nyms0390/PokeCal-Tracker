@@ -44,6 +44,35 @@ export const COST = {
   // box (the reader looks four or five times a second, and a message is gone in under half a second). A text that
   // is the end of the message before it and was read more often stood there, and is a message of its own.
   LEAVING_READS: 2,
+
+  // ----- who stands where (places) -----
+  // A call-back whose line nobody read, before the turn's first move. With the send-out that follows it, the
+  // cheapest way for a Pokémon to be gone: both lines stand for a moment as the turn begins.
+  UNSEEN_OUT: 3,
+  // A send-out whose line nobody read.
+  UNSEEN_IN: 3,
+  // A faint whose line nobody read. Dearer than a call-back: a faint is told by a drop to nothing and a line
+  // that stands longer. With its send-out still cheaper than a Pokémon that left alive in the middle of a turn.
+  UNSEEN_FAINT: 4,
+  // A Pokémon that left alive after the turn's first move, by a line nobody read: a move that takes its user
+  // back, an item. Such a turn prints a move line, a way back and a send-out, and all of them were missed.
+  UNSEEN_BACK: 6,
+  // Partners that changed places with no line read: it is a move of one of them, whose line was missed too.
+  UNSEEN_SWAP: 6,
+  // A choose screen that was not read, so that two turns look like one. Together with a faint nobody read it is
+  // still likelier than a Pokémon that left alive mid-turn and a partner made to move twice.
+  MISSED_SCREEN: 5,
+  // A Pokémon's second move in one turn: only another Pokémon's move makes it do that.
+  SECOND_MOVE: 6,
+  // A plate of the next choose screen that is not believed: a name read there that nobody stands under, or a
+  // place read as empty where somebody stands. A plate is only doubted on what the screen after it shows, and
+  // then a name read wrong once is likelier than a call-back and a send-out both missed in two turns running,
+  // and less likely than their being missed once.
+  PLATE_MISREAD: 5,
+  PLATE_EMPTY: 6,
+  // A line about something else that names a Pokémon which is not on the field then: its name was read wrong, or
+  // the line was read late. (A call-back, send-out, faint or move that cannot happen is a line nothing explains.)
+  OFF_FIELD: 5,
 };
 // A plate's number starts to run down within this many seconds of the line of the move that does it.
 export const DROP_WINDOW_S = 8;
@@ -138,4 +167,156 @@ export function explain({ moves, free, evidence }) {
     if (!best.every((a) => key(a.given[j]) === key(c))) return {};
     return c.move != null ? { move: c.move, own: c.own } : 'unseen' in c ? { unseen: `${c.unseen}|${c.gap}` } : {};
   });
+}
+
+
+// ---------- who stands where ----------
+// The other thing a turn's account settles: how a side's two places got from the choose screen before the turn to
+// the one after it. The lines that were read say part of it (a call-back, a send-out, a faint, a move made from a
+// place, partners changing places); the rest is assumed, each assumption at its cost: a faint, a call-back or a
+// send-out whose line nobody read, a choose screen that was missed, a plate that was read wrong. What can follow
+// what is the game model's (game-state.mjs, Places); the cheapest chain the game allows wins.
+//
+// turn: {
+//   places: Places            the side as the turn begins (game-state.mjs)
+//   lines: [{ t, kind, name, takesBack?, dragged? }]   the side's lines, in order, each naming one Pokémon.
+//           kind: 'out' (called back, or went back by a move or an item), 'in' (sent out; `dragged`: dragged out),
+//           'faint', 'move' (`takesBack`: the move takes its user back), 'swap' (partners change places; no name),
+//           'unmask' (it is shown to be the Pokémon that stood there under another's name),
+//           'on' (any other line that names it: it is on the field then)
+//   moves: [t]                when a move line of either side was read
+//   faints: [t]               when a faint line of either side was read
+//   end: { left, right } | null   the next choose screen: a name, null (read as empty), undefined (not read);
+//           null: no screen follows, and the chain may end anywhere
+//   zero: [name]              who was read at 0 HP during the turn
+// }
+// -> { cost, steps, places, open } | null (no chain found). steps, in order:
+//      { kind: 'in' | 'out' | 'faint' | 'swap' | 'screen' | 'skip', name, slot, line: index | null (assumed),
+//        at: the index of the line it stands before (lines.length: after the last), called?, left? }
+//    `left` on an 'in': what emptied its place { how: 'exit' | 'faint' | 'drag' | 'unknown', name, by: the step }.
+//    `open`: a step the cheapest chains do not agree on has `open: true` and no place (slot null).
+const MOST_ASSUMED = 6, MOST_CHAINS = 6000;
+function chain({ places, lines, moves = [], faints = [], end = null, zero = [] }) {
+  // When something was done that is only done once a turn's moves have begun: a move, a faint.
+  const acted = [...moves, ...faints];
+  const n = lines.length;
+  // Who can have come in unread: whom the next screen shows, and whoever acts.
+  const comers = [...new Set([...Object.values(end ?? {}), ...lines.filter((l) => l.kind !== 'in').map((l) => l.name)].filter((x) => typeof x === 'string'))];
+  let queue = [{ i: 0, p: places, cost: 0, tie: 0, steps: [], since: -Infinity, assumed: 0, overAt: null }];
+  const seen = new Set(), found = [];
+  let tried = 0;
+  while (queue.length && tried++ < MOST_CHAINS) {
+    let b = 0;
+    for (let k = 1; k < queue.length; k++) if (queue[k].cost < queue[b].cost || (queue[k].cost === queue[b].cost && queue[k].tie < queue[b].tie)) b = k;
+    const st = queue.splice(b, 1)[0];
+    if (found.length && st.cost > found[0].cost) break;
+    const key = `${st.i}|${st.since}|${st.p.key()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const line = lines[st.i], now = line?.t ?? Infinity, before = lines[st.i - 1]?.t ?? -Infinity;
+    // Moves were made since the turn began, as far as the line before this moment says (what nobody read can have
+    // happened right after it); moves follow a place filled after a faint.
+    const moving = acted.some((t) => t > st.since && t <= before);
+    const late = st.p.over && moves.some((t) => t > st.overAt);
+    if (st.i === n && !late && st.p.fits(end, zero)) { found.push(st); continue; }
+    const go = (out, cost, step, more = {}) => queue.push({ ...st, p: out.to, cost: st.cost + cost, steps: step ? [...st.steps, step] : st.steps, ...more });
+    // A step that empties a place is kept with the place, for the send-out that fills it.
+    const emptied = (out, step) => { out.to.at[out.slot] = { ...out.to.at[out.slot], by: step }; return out; };
+    const assume = (out, cost, step, tie, more = {}) => go(out, cost, step, { assumed: st.assumed + 1, tie: st.tie + tie * (st.i + 1), ...more });
+    const unread = { line: null, at: st.i };
+    // ----- what nobody read -----
+    if (st.assumed < MOST_ASSUMED) {
+      for (const slot of ['left', 'right']) {
+        const who = st.p.who(slot);
+        if (typeof who === 'string') {
+          const faint = { kind: 'faint', name: who, slot, ...unread };
+          for (const out of st.p.faint(who)) assume(emptied(out, faint), COST.UNSEEN_FAINT, faint, -1);
+          // Called back (before the turn's first move), or gone back alive after it.
+          for (const called of [true, false]) {
+            if (called ? moving : !acted.some((t) => t > st.since && t < now)) continue;
+            const gone = { kind: 'out', name: who, slot, called, ...unread };
+            for (const out of st.p.leave(who, null, { called })) assume(emptied(out, gone), called ? COST.UNSEEN_OUT : COST.UNSEEN_BACK, gone, called ? 1 : -1);
+          }
+        } else if (who === null) {
+          // A place is filled at once: after a call-back nobody read, before any move.
+          if (st.p.at[slot].by?.called && moving) continue;
+          for (const name of comers) for (const out of st.p.enter(name)) if (out.slot === slot) assume(out, COST.UNSEEN_IN, { kind: 'in', name, slot, left: out.left, ...unread }, out.left.how === 'exit' ? 1 : -1, out.to.over && !st.p.over ? { overAt: now - 1e-6 } : {});
+        }
+      }
+      for (const mover of ['left', 'right'].map((slot) => st.p.who(slot)).filter((x) => typeof x === 'string')) for (const out of st.p.swap(mover)) assume(out, COST.UNSEEN_SWAP, { kind: 'swap', name: mover, slot: null, ...unread }, -1);
+      if (st.p.over || st.p.moved.size || st.p.came.size) for (const out of st.p.newTurn()) assume(out, COST.MISSED_SCREEN, { kind: 'screen', name: null, slot: null, ...unread }, -1, { since: before, overAt: null });
+    }
+    if (!line) continue;
+    // ----- the line -----
+    const next = { i: st.i + 1 }, read = { line: st.i, at: st.i };
+    go({ to: st.p }, line.kind === 'on' ? COST.OFF_FIELD : COST.UNEXPLAINED_LINE, { kind: 'skip', name: line.name, slot: null, ...read }, next);
+    if (line.kind === 'on') for (const out of st.p.here(line.name)) go(out, 0, null, next);
+    else if (line.kind === 'unmask') for (const out of [...st.p.here(line.name), ...st.p.unmask(line.name)]) go(out, 0, null, next);
+    else if (line.kind === 'swap') for (const out of st.p.swap()) go(out, 0, { kind: 'swap', name: null, slot: null, ...read }, next);
+    else if (line.kind === 'move') {
+      for (const out of st.p.move(line.name)) {
+        const cost = out.again ? COST.SECOND_MOVE : 0;
+        go(out, cost, null, next);
+        const step = { kind: 'out', name: line.name, slot: out.slot, ...read };
+        if (line.takesBack) for (const back of out.to.leave(line.name)) go(emptied(back, step), cost, step, next);
+      }
+    } else if (line.kind === 'out') {
+      // The way back of a move that took its user back is told twice: by the move and by this line.
+      if (['left', 'right'].some((slot) => st.p.who(slot) === null && st.p.at[slot].how === 'exit' && st.p.at[slot].name === line.name)) go({ to: st.p }, 0, null, next);
+      else for (const out of st.p.leave(line.name)) { const step = { kind: 'out', name: line.name, slot: out.slot, ...read }; go(emptied(out, step), 0, step, next); }
+    } else if (line.kind === 'faint') {
+      for (const out of st.p.faint(line.name)) { const step = { kind: 'faint', name: line.name, slot: out.slot, ...read }; go(emptied(out, step), 0, step, next); }
+    } else if (line.kind === 'in') {
+      const begun = acted.some((t) => t > st.since && t < line.t);
+      for (const out of line.dragged ? st.p.drag(line.name) : st.p.enter(line.name)) if (!(out.left.by?.called && out.left.by.line == null && begun)) go(out, 0, { kind: 'in', name: line.name, slot: out.slot, left: out.left, ...read }, { ...next, ...(out.to.over && !st.p.over ? { overAt: line.t } : {}) });
+    }
+  }
+  if (!found.length) return null;
+  // What the cheapest chains agree on. A step they do not agree on is left open.
+  const [best, ...rest] = found;
+  const same = (a, b) => a.kind === b.kind && a.name === b.name && a.slot === b.slot && a.line === b.line && a.left?.how === b.left?.how && a.left?.name === b.left?.name;
+  const steps = best.steps.map((x) => (rest.every((o) => o.steps.some((y) => same(x, y))) ? x : { ...x, slot: null, left: null, open: true }));
+  const board = best.p.board();
+  for (const slot of ['left', 'right']) if (rest.some((o) => o.p.who(slot) !== board[slot])) board[slot] = undefined;
+  return { cost: best.cost, steps, places: best.p, board, open: steps.some((x) => x.open) };
+}
+
+// The chain of one turn, with the next choose screen's plates weighed too: a plate can be read wrong, so each is
+// either believed or not, at its cost. What a plate is worth shows in the turn after it, so where that turn is
+// known (`after`: its lines, moves, end and zero) its own cheapest chain is counted in.
+// -> chain()'s answer, with `doubted`: the places of the next screen that are not believed.
+export function settle(turn, after = null) {
+  const SLOTS = ['left', 'right'];
+  const ways = (end) => {
+    if (!end) return [{ end: null, cost: 0, doubted: [] }];
+    const read = SLOTS.filter((slot) => end[slot] !== undefined), out = [];
+    for (let mask = 0; mask < 1 << read.length; mask++) {
+      const doubted = read.filter((_, k) => mask >> k & 1);
+      out.push({ end: Object.fromEntries(SLOTS.map((slot) => [slot, doubted.includes(slot) ? undefined : end[slot]])), doubted, cost: doubted.reduce((c, slot) => c + (end[slot] === null ? COST.PLATE_EMPTY : COST.PLATE_MISREAD), 0) });
+    }
+    return out;
+  };
+  let best = null;
+  for (const way of ways(turn.end)) {
+    // With no screen after the next one nothing speaks against a plate: it is doubted only if no chain ends at it.
+    if (way.doubted.length && !after?.end && best) continue;
+    const found = chain({ ...turn, end: way.end });
+    if (!found) continue;
+    let cost = found.cost + way.cost;
+    if (after) {
+      // The next turn begins with what this chain leaves, under the names the believed plates give.
+      const p = found.places.newTurn()[0].to;
+      for (const slot of SLOTS) {
+        const shown = way.end?.[slot], who = shown !== undefined ? shown : found.board[slot];
+        if (who !== p.who(slot)) p.at[slot] = { who, how: who === null ? 'faint' : null, name: null, by: null };
+      }
+      p.seenLater = new Set(after.seenLater ?? []);
+      const then = ways(after.end).map((w) => { const c = chain({ ...after, places: p, end: w.end }); return c ? c.cost + w.cost : Infinity; });
+      const least = Math.min(...then);
+      if (Number.isFinite(least)) cost += least;
+    }
+    if (!best || cost < best.total || (cost === best.total && way.doubted.length < best.doubted.length)) best = { ...found, total: cost, doubted: way.doubted };
+  }
+  // No chain at all with a Pokémon read at 0 HP: that reading is the thing not to believe.
+  return best ?? (turn.zero?.length ? settle({ ...turn, zero: [] }, after) : null);
 }

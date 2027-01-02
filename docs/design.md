@@ -48,8 +48,8 @@ This is step 1 of rebuilding the parser so that it needs no rule written for a s
 | A Mega form's name | also before the Mega Evolution, where the log names it early | from the Mega Evolution on | `nameNow`, which `Battle` overrides |
 | Chilly Reception | does not set snow for the moves after it | names it as the setter of snow | `NOT_IN_THE_LOOP` |
 | End-of-turn sizes in percent | a range (a sixteenth is 5, 6 or 7) | one number for a gain and for a Life Orb (6, 25, 10), none for a loss | `sizeFits` and the parser's `deltaOf`; the shares are one table |
-| Who has fainted | until a choose screen shows it again, or a Revival Blessing | three counts of its own (`standing`, `endByFaints`, `splitGames`), each with another rule for a sign of life | not moved |
-| The last move | reset at each choose screen | kept across it | not moved: resetting it changes 6 lines of one saved reading |
+| Who has fainted | until a choose screen shows it again, or a Revival Blessing | the state's for who stands where and for a result line that names nobody (`hasNoneLeft`); two counts of its own are left (`endByFaints`, `splitGames`), each with another rule for a sign of life | not moved: marked in the code, it waits for the game boundaries |
+| The last move | reset at each choose screen | the same, since step 4 | one |
 | HP | the last reading, in percent | worked out after all lines are read (`lastKnown`, `ownMax`) | not moved |
 | Names met so far | the Pokémon its events named | also the team preview and the plates of later screens (`known`) | not moved: it is a reading aid |
 
@@ -103,8 +103,38 @@ Step 3 of the rebuild (`docs/DECISIONS.md`, 2027-01-02). The parser no longer de
 | `LEAVING_READS` | 2 | not a cost: the most reads a message gets as what is left of it |
 
 - **Gone from the parser**: the critical hit patched onto the last hp line, the miss given to the last move, the target added to the last move (with a foe replacing an ally), the bare critical hit given to the foe whose number ran down, the search for the move behind a drop, and the critical hit with no hp line.
-- **Not in the solver yet**: what a spread move hit when no line said so, who set a weather or terrain, the side a name without "對手的" belongs to, the pairing of plate steps into one drop, and the places themselves. These still read the last move or a time window, and are steps 4 and 5.
+- **Not in the solver yet**: what a spread move hit when no line said so, the side a name without "對手的" belongs to, and the pairing of plate steps into one drop. These are step 5.
 - The turn log's format did not change. A drop the solver gives to a move is written as the parser already wrote such drops ("HP plate after …", `src: inferred`, `cause: move`).
+
+### Who stands where
+
+Step 4 (`docs/DECISIONS.md`, 2027-01-02). `turn-solver.mjs` (`settle`, `chain`), one side at a time.
+
+- **Evidence**: who stood in the side's two places as the turn began; each line read in it that moves a Pokémon (called back, sent out, fainted, dragged out, partners changing places, a move that takes its user back) or names one that must be on the field (any other line about it); the plates of the choose screen that closes the turn; who was read at 0 HP on two samples; who is seen on a later screen.
+- **Choices**: each line is taken as read or left unexplained, and between the lines events nobody read can be assumed: a faint, a call-back before the turn's first move, a way back in the middle of it, a send-out, partners changing places, a choose screen that was missed. A plate of the closing screen is believed or doubted (read wrong, or read as empty).
+- **Legality**, from `Places` in `game-state.mjs`: a place holds one Pokémon; only who is on the field moves, faints or leaves; who fainted does not come back, and who is seen later did not faint (a Revival Blessing aside); a call-back comes before the turn's moves and instead of its own; who came in this turn does not move in it, nor come in for itself; a place a faint emptied is filled when the turn's moves are over; a place left alive is filled before the next screen; a side brings four; who was read at 0 HP has fainted.
+- **Cost**: the same table. A doubted plate is weighed with the turn after it, whose cheapest chain is counted in, so a name shown on one screen only is a misread when the Pokémon before it acts again and a switch when the newcomer does. Where the cheapest chains differ on a step, that step's place is left open (`slot: null`).
+
+| Constant | Value | What a chain pays it for |
+| --- | --- | --- |
+| `UNSEEN_OUT` | 3 | a call-back nobody read, before the turn's first move |
+| `UNSEEN_IN` | 3 | a send-out nobody read |
+| `UNSEEN_FAINT` | 4 | a faint nobody read |
+| `UNSEEN_BACK` | 6 | a way back nobody read, in the middle of the turn |
+| `UNSEEN_SWAP` | 6 | partners changing places with no line |
+| `MISSED_SCREEN` | 5 | a choose screen that was not read: the next turn began |
+| `SECOND_MOVE` | 6 | a second move by one Pokémon in one turn |
+| `PLATE_MISREAD` | 5 | a plate of the closing screen that names the wrong Pokémon |
+| `PLATE_EMPTY` | 6 | a plate of the closing screen that was not read though a Pokémon stands there |
+| `OFF_FIELD` | 5 | a line about a Pokémon that the chain does not have on the field, left unexplained |
+| `UNEXPLAINED_LINE` | 8 | a line that moves a Pokémon and fits no chain |
+
+- **What is written**: an assumed faint or switch becomes a line of the turn log as before (`src: inferred`; "choose-screen diff" where the next screen shows it, "no line read" where only the HP does). A call-back is placed at the turn's start, anything else before the line that follows it. Nothing is written for a missed screen or a doubted plate.
+- **The last turn of a game and a capture that was cut** have no closing screen: the chain then only has to explain the lines and the HP read at 0, and a place two chains disagree on stays open. A side of which nothing is known yet (a capture that starts before its leads are read) takes its first screen as where the game begins.
+- **Closed turns**: a turn is settled when its closing screen is read and again when the screen after that is, which is the one look ahead. Parsing prefixes of two saved captures gave the same lines as before this step for every turn before the last two screens.
+- **Also by the turn now, not by seconds**: who set a weather or terrain (the last move, send-out or pop-up of the turn that can; else the one Pokémon on the field whose ability does it on entry, written as a `likely` reveal where it could have another ability), the pop-up that says a weather is on when its message was not read, the Life Orb banner before a recoil line, the confusion line before a self-hit, the attacker a Rocky Helmet hurt, and the move behind a knock-out with no result line.
+- **Gone from the parser**: `settlePlaces` as a list of cases (a second move means the next turn, a send-out into a full side in the last turn, ways out taken in order, partners shown swapped, "switch if moves follow, else faint", a plate unread or misread for one screen, a Pokémon shown on one screen only), `placesUntold`, `onBoard`, the board kept beside the state's, the last move kept across a choose screen, and the 5 s, 8 s, 10 s and 12 s windows of the setters above.
+- **Kept, marked TO BE REMOVED in the code**: the hit a spread move made with no line, the knock-out with no result line, the Rocky Helmet banner and the pop-up of a setting ability are still decided on their own, each from the turn's moves: they assume HP or field events, which are not in the solver's evidence until step 5. `endByFaints` still counts faints itself, because it reads a Pokémon acting after its faint as a misread faint where the review's loop reads it as a replay; that is the game boundaries' question.
 
 ## Trial results (2026-10-30)
 
