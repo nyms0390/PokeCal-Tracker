@@ -16,6 +16,12 @@ export function fmtRange([lo, hi], f) {
 // "item, ability and nature"
 export const listed = (xs, word = 'and') => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ${word} ${xs.at(-1)}` : xs[0]);
 
+// What its team leaves it without, in one line; '' when that is nothing it would have had.
+function teamLine(v) {
+  if (!v.team?.length) return '';
+  return `One of each item on a team: ${v.team.map(({ item, by }) => `${item} is with ${listed(by, 'or')}`).join('; ')}.`;
+}
+
 // How a broadcast's side is named: its player, or where it stands on the screen.
 export const sideName = (review, side) => review.match.players?.[side] ?? (side === 'you' ? 'the near side' : 'the far side');
 
@@ -49,6 +55,7 @@ function formatBroadcast(review) {
       for (const c of v.fitting.slice(0, 5)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%)`);
       const any = anySpread(v.search);
       if (any) lines.push('', any);
+      if (teamLine(v)) lines.push('', teamLine(v));
       lines.push('', 'Based on:', '', ...v.checks.map((c) => `- ${linkText(review, c)}`), '');
     }
   }
@@ -88,11 +95,13 @@ export function formatReview(review) {
     } else if (v.fitting.length) {
       lines.push(`${v.fitting.length} of ${v.total} listed sets fit ${v.setAside ? 'every reading that is not set aside below' : 'everything seen'} (${Math.round(v.share * 100)}% of usage weight). Most likely, by ladder use and how often each reading comes out as it did:`, '');
       for (const c of v.fitting.slice(0, 5)) lines.push(`- ${v.forms.length > 1 ? `${c.form}, ` : ''}${spreadLabel(c.spread)} @ ${c.item} (${(c.share * 100).toFixed(1)}%${c.ncp ? `, NCP "${c.ncp}"` : ''}${c.crits ? ', needs a crit' : ''})`);
+      if (v.unlistedItems?.length) lines.push(`- a spread nobody lists, with ${v.unlistedItems.map((i) => `${i.name} (${(i.share * 100).toFixed(1)}%)`).join(' or ')}`);
       if (v.forms.length > 1) lines.push('', `The log does not say which form it is: ${v.forms.map((f) => `${f.name} ${Math.round(f.share * 100)}%`).join(', ')}.`);
     } else {
       lines.push(`No listed set fits every reading${v.unlisted && v.search?.natures.length ? ', but a legal spread does: its set is not a listed one' : ''}. Closest:`, '');
       for (const c of v.best.slice(0, 3)) lines.push(`- ${spreadLabel(c.spread)} @ ${c.item} (misses ${c.misses})`);
     }
+    if (teamLine(v)) lines.push('', teamLine(v));
     const ability = abilityLine(v);
     if (ability && counted) lines.push('', ability);
     const any = anySpread(v.search);

@@ -5,12 +5,14 @@
 //   jointSearch  which stat points any legal spread leaves possible, for each Pokémon.
 // units: [{ candidates: [{ item, weight, state }], natures: [{ name, weight }], fixed, rules: [{ ok: [per candidate] }] }]
 //   rules: what the unit's own play says of its sets (review.mjs, two different moves with a Choice item).
+//   taken: a Set of the items its teammates hold (team-items.mjs), which it cannot have whatever else is read.
 // links: [{ a, b, unsure, forA(bState), forB(aState) }]: a and b are indexes of units; forA(bState) is the reading as a
 //   question about a's set with b's given (hitReading and its like in review.mjs), forB the other way round.
 import { NATURES } from 'pokecal/src/engine/natures.js';
 import { calculateStat } from 'pokecal/src/engine/stats.js';
 import { STAT_KEYS, SP_MAX, searchSpreads } from './spread-search.mjs';
 
+const TAKEN = 1e4; // what a set with a teammate's item costs: more than all readings together
 const MISS = 2; // what a reading nobody explains costs; an unsure one costs half
 export const CRIT = 1 / 24; // a crit nobody read is as rare as a crit
 const MAX_TABLE = 400_000; // entries of one table; beyond it the reading that says least is left out
@@ -80,13 +82,14 @@ function pairsOf(link, units) {
   return out;
 }
 
-// Answers { units: [{ fits: [per candidate: true when it is part of a best explanation], chance: [per candidate, sums to 1] }],
+// pairs: of an earlier answer for the same units and links, which saves working them out again.
+// Answers { units: [{ fits: [per candidate: true when it is part of a best explanation], chance: [per candidate, sums to 1],
+//   cost: [per candidate, what at least stays unexplained with it], weight: [per candidate, among those of its cost] }],
 //   links: ['used' | 'aside' (no best explanation holds it: a misread, or a set nobody lists) | 'disputed' (some best
 //   explanations hold it and others another reading instead: nothing says which is wrong) | 'skipped' (too much to work
 //   out)], pairs: [per link, what it says of each pair alone] }.
-export function jointListed(units, links) {
-  const pairs = links.map((l) => pairsOf(l, units));
-  const own = units.map((u) => u.candidates.map((c, i) => ({ weight: c.weight || 1e-9, cost: (u.rules ?? []).reduce((n, r) => n + (r.ok[i] ? 0 : MISS), 0) })));
+export function jointListed(units, links, { pairs = links.map((l) => pairsOf(l, units)) } = {}) {
+  const own = units.map((u) => u.candidates.map((c, i) => ({ weight: c.weight || 1e-9, cost: (u.rules ?? []).reduce((n, r) => n + (r.ok[i] ? 0 : MISS), u.taken?.has(c.item) ? TAKEN : 0) })));
   const state = links.map(() => 'used');
   // Sets that every reading treats alike are one entry of the tables.
   const classes = units.map((u, x) => {
@@ -151,12 +154,13 @@ export function jointListed(units, links) {
     units: units.map((u, x) => {
       const least = Math.min(...results[x].cost);
       const total = classes[x].reduce((n, g, i) => n + (results[x].cost[i] === least ? results[x].weight[i] : 0), 0);
-      const fits = u.candidates.map(() => false), chance = u.candidates.map(() => 0);
+      const fits = u.candidates.map(() => false), chance = u.candidates.map(() => 0), cost = u.candidates.map(() => 0), weight = u.candidates.map(() => 0);
       classes[x].forEach((g, i) => {
+        for (const m of g.members) { cost[m] = results[x].cost[i]; weight[m] = results[x].weight[i] * (own[x][m].weight / g.weight); }
         if (results[x].cost[i] !== least) return;
         for (const m of g.members) { fits[m] = true; chance[m] = (results[x].weight[i] / total) * (own[x][m].weight / g.weight); }
       });
-      return { fits, chance };
+      return { fits, chance, cost, weight };
     }),
   };
 }

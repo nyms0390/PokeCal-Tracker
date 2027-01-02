@@ -686,3 +686,14 @@ The owner, with a picture of Your team: "Pokemon sprite & item icon"; with one o
 - **Your team**: each card has the Pokémon's sprite at its left and the item's picture before the item's name. Of two sketches he chose this one over the item at the card's right edge, as Their sets has it.
 - **Item pictures** were cut from Showdown's sheet, 24 px each and drawn at 24 and 32 px on screens with twice the pixels. They are now at least 160 px. No single collection found has all 178 items of the catalog at that size in one style, so two are used, `tmwork1/poke-sprites` and, for the newest Mega Stones and two more items, `PokeAPI/sprites`. The browser loads them from GitHub at a fixed commit, as it loads the sprites from Showdown; none is in this repository. An item that is in neither shows its first letter, and a test names any the catalog gains.
 - The Pokémon's sprites stay Showdown's.
+
+## One of each item on a team (2027-01-02)
+
+The owner, with a picture of Their sets where Glimmora and Metagross both had a Life Orb at 100%: "It's impossible to have the same item."
+
+- **Cause**: the review judged each Pokémon alone and never looked at its teammates' items.
+- **Now** the items of a side are shared out, one of each (`team-items.mjs`). Each Pokémon is still judged by its own readings first; what they have against each item is what it costs to give it that item, and the ways to share them out that cost the least count. So the item goes to the Pokémon whose readings need it most, and the other is judged again without it. In the owner's game Glimmora keeps the Life Orb and Metagross gets Leftovers; the one reading that spoke for its Life Orb (the HP after its Body Press, an unsure one) is set aside.
+- **Where nothing says which of two has it**, both keep it, each with its chance; the chances of one item never add up to more than one on a team.
+- **An item that was shown** (a Mega Stone, a team sheet, the game's text), or that is a teammate's for sure by what was read, is taken from every teammate, also from a card with ladder usage only and from the overlay's Speed and damage. Not one first shown after a Trick or another move that moves items: it may be someone else's.
+- **On a broadcast** both sides are worked out together, and sharing out the items exactly as part of that would take too long. What is surely taken is exact; where two Pokémon may have an item, their chances are put together as if the rest did not tie them to each other.
+- **Not changed**: the turn log, and how a card looks. The written review says in a line which item is with whom.
