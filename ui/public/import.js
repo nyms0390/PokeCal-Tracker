@@ -77,13 +77,16 @@ async function removeLog(s) {
   refresh();
 }
 
-async function importFile(file) {
-  say('');
+// One file opens its battle; one of several stays here (`stay`) and tells whether it was taken.
+async function importFile(file, stay = false) {
+  if (!stay) say('');
   setTimeout(refresh, SHOW_JOB_AFTER_MS);
   try {
     const made = await api(`/api/import/file?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    if (stay) return true;
     location.href = `./replay.html?id=${encodeURIComponent(made.id)}`;
   } catch (e) { say('{file}: {why}', { file: file.name, why: () => told(e.message) }); }
+  return false;
 }
 
 // The screen chosen for the next video: a profile's name, or '' to let the reader pick.
@@ -298,11 +301,11 @@ async function importVideoFile(file) {
 }
 
 // One place takes every file. What it is, is read from its first characters, its type and its name (fileKind).
-async function takeFile(file) {
+async function takeFile(file, stay = false) {
   let head = '';
   try { head = await file.slice(0, 64).text(); } catch { /* unreadable: told by type and name */ }
   const kind = fileKind({ name: file.name, type: file.type, head });
-  if (kind === 'log') importFile(file);
+  if (kind === 'log') return importFile(file, stay);
   else if (kind === 'video') importVideoFile(file);
   else say('{file}: neither a video nor a saved turn log or OCR file.', { file: file.name });
 }
@@ -315,10 +318,17 @@ zone.addEventListener('drop', (e) => {
   if (!files(e)) return;
   e.preventDefault();
   zone.classList.remove('over');
-  const file = e.dataTransfer?.files?.[0];
-  if (file) takeFile(file);
+  takeFiles([...(e.dataTransfer?.files ?? [])]);
 });
-$('[data-file-input]').addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) takeFile(f); e.target.value = ''; });
+$('[data-file-input]').addEventListener('change', (e) => { takeFiles([...(e.target.files ?? [])]); e.target.value = ''; });
+// Several files are taken one after the other; when all of them were saved battles, the list of battles shows them.
+async function takeFiles(list) {
+  if (list.length === 1) { takeFile(list[0]); return; }
+  let logs = 0, failed = 0;
+  for (const file of list) { const taken = await takeFile(file, true); if (taken === true) logs += 1; else if (taken === false) failed += 1; }
+  if (logs && !failed && logs === list.length) location.href = './replay.html?list';
+  else refresh();
+}
 async function importYouTube(url, from, to) {
   say('');
   let taken = true;

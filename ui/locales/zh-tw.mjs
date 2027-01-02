@@ -94,6 +94,10 @@ export const MESSAGES = {
   'Steps appear here once a battle starts.': '對戰開始後，步驟會出現在這裡。',
   'The picture reads as {screen}. Reading goes on as that.': '畫面判定為「{screen}」，將以此繼續讀取。', 'The capture ended early: {why}': '擷取提早結束：{why}',
 
+  // Battle: the overlay on a live picture
+  'Overlay': '疊加顯示', 'Items': '道具', 'Your hits': '我方傷害', 'Their hits': '對手傷害', 'Fill screen': '全螢幕', 'Exit': '離開', 'Hide {section}': '隱藏{section}', 'Your {name}': '我方{name}', 'On {name}': '對{name}',
+  'KO': '擊倒', 'KO {n}%': '擊倒 {n}%', 'Fails': '會失敗', 'not first turn': '非首回合', 'Most used on ladder · not seen yet': '天梯最常用 · 尚未看到', '? = most used on ladder, not seen yet': '? = 天梯最常用，尚未看到', 'Seen in this game': '本場已看到', 'you': '我方', 'overlay|you': '選擇中',
+
   // Battle: their sets
   'Their sets': '對手配置', Nature: '性格', any: '任意', 'raised by nature': '因性格提升', 'lowered by nature': '因性格降低', seen: '已看到', listed: '常見',
   '{fits} of {total} sets fit': '{total} 組中 {fits} 組符合', 'None of {total} listed sets fit': '{total} 組常見配置都不符合', 'Not narrowed · all {n} set fit': '尚未縮小 · {n} 組都符合', 'Not narrowed · all {n} sets fit': '尚未縮小 · {n} 組都符合',
@@ -150,7 +154,34 @@ export const MESSAGES = {
   'Video files, YouTube links and OBS need the desktop app.': '影片檔、YouTube 連結和 OBS 需要使用桌面版應用程式。',
   'Battles are kept in this browser, on this device. Nothing is uploaded.': '對戰只存在這個瀏覽器、這台裝置上，不會上傳到任何地方。',
   'Beta. Works best in Chrome on a computer. Safari and Firefox are untested.': '測試版。建議在電腦上使用 Chrome 瀏覽器，Safari 和 Firefox 尚未測試。',
-  vs: '對', Open: '開啟', Rename: '重新命名', 'Rename {title}': '重新命名 {title}', 'Name of this battle': '這場對戰的名稱', 'Empty: named by who played': '留空：以對戰雙方命名', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
+  // the Battles list by game
+  'Opponent or Pokémon': '對手或寶可夢', 'Search the battles': '搜尋對戰', Result: '結果', 'Any result': '所有結果', Won: '勝', Lost: '敗', Draw: '平手', 'No result': '無結果',
+  Team: '隊伍', 'Any team': '所有隊伍', Time: '時間', 'Any time': '所有時間', Today: '今天', 'Last 7 days': '最近 7 天', 'Last 30 days': '最近 30 天', Starred: '已加星號', Star: '加上星號', 'Remove the star': '移除星號',
+  'Correct the name': '修正名稱', 'Correct your name': '修正你的名稱', 'Correct the name of {name}': '修正 {name} 的名稱', 'Your name': '你的名稱', 'Their name': '對手的名稱',
+  'Star {title}': '為 {title} 加上星號', 'Remove the star from {title}': '移除 {title} 的星號', 'Name not read': '未讀到名稱', '{name}, not picked': '{name}，未出場', '{won} won, {lost} lost': '{won} 勝 {lost} 敗',
+  '{kept} of {all} games': '{all} 場中的 {kept} 場', 'No game fits.': '沒有符合的對戰。', 'Delete "{title}" and all {n} of its games?': '要刪除「{title}」和其中全部 {n} 場對戰嗎？',
+
+  // Totals
+  Totals: '統計', 'Totals · PokéCal Tracker': '統計 · PokéCal 對戰紀錄', Games: '場數', 'Won, {won}–{lost}': '勝率，{won} 勝 {lost} 敗', 'Knock-outs, yours – theirs': '擊倒數，我方 – 對手',
+  'Knock-outs': '擊倒', 'Damage dealt a game': '每場造成的傷害', 'Damage dealt': '造成傷害', 'Damage taken': '受到傷害', 'Turns a game': '每場回合數', 'Won–Lost': '勝–敗', 'Last played': '最近對戰',
+  'Your teams': '你的隊伍', 'Team not read': '未讀到隊伍', 'Games with no team read': '未讀到隊伍的對戰', 'Every game': '所有對戰', 'All teams': '所有隊伍', 'Open {name}': '開啟{name}',
+  'Most knock-outs': '擊倒最多', 'Most damage a game': '每場傷害最高', 'Most picked': '最常出場', You: '我方', Them: '對手', 'About {title}': '關於「{title}」',
+  Luck: '運氣', 'Critical hits': '擊中要害', 'Missed moves': '招式未命中', 'Side effects triggered': '追加效果發動', '{n} expected': '預期 {n}',
+  'of {n} hit': '/ {n} 次命中', 'of {n} hits': '/ {n} 次命中', 'of {n} move': '/ {n} 次招式', 'of {n} moves': '/ {n} 次招式', 'of {n} chance': '/ {n} 次機會', 'of {n} chances': '/ {n} 次機會',
+  'How often each happened, against how often the moves’ own chances say it should: a critical hit once in 24 hits, a miss by the move’s accuracy, a side effect by its chance. Abilities, items and weather are not counted. Green is luckier than expected by one or more, red unluckier.': '各項實際發生的次數，對照招式本身的機率所預期的次數：擊中要害為每 24 次命中 1 次，未命中依招式的命中率，追加效果依其發動機率。特性、道具和天氣不列入計算。綠色表示比預期幸運 1 次以上，紅色表示比預期不幸 1 次以上。',
+  'Every Pokémon of theirs that fainted is one of yours, whatever made it faint, and the other way round.': '對手每有一隻寶可夢倒下，不論原因，都算我方的一次擊倒；反之亦然。',
+  'Added up over every Pokémon you hit, in % of that Pokémon’s own HP. Each of theirs has 100%, so one game can pass 100%.': '對你打中的每隻寶可夢造成的傷害加總，以該寶可夢自身 HP 的百分比計算。對手每隻寶可夢各有 100%，所以一場對戰可以超過 100%。',
+  'Added up over every Pokémon it hit, in % of that Pokémon’s own HP. Each of theirs has 100%, so one game can pass 100%.': '對它打中的每隻寶可夢造成的傷害加總，以該寶可夢自身 HP 的百分比計算。對手每隻寶可夢各有 100%，所以一場對戰可以超過 100%。',
+  'Here: for each game it was picked in.': '此處為它每場出場的平均。',
+  'The HP it lost for each game it was picked in, where its HP was read. Healing is not taken off, so it can pass 100%.': '它每場出場平均失去的 HP，只計算有讀到 HP 的部分。回復量不會扣除，所以可以超過 100%。',
+  'How many of this team’s games it was brought to.': '這支隊伍的對戰中，它被選上場的場數。',
+  'Side effects of its moves that came, such as a lowered stat or a status, for moves whose chance is below 100%.': '它的招式實際發動的追加效果，例如降低能力或異常狀態，只計算發動機率低於 100% 的招式。',
+  'What one hit took from one Pokémon on average, in % of its HP, over the hits whose damage was read.': '每次命中平均對一隻寶可夢造成的傷害，以其 HP 的百分比計算，只計算有讀到傷害的命中。',
+  Picked: '出場', Led: '首發', 'Turns on field': '在場回合', Crits: '要害', Missed: '未命中', Effects: '追加效果', '{n} of {all}': '{n} / {all}', 'of {n}': '/ {n}', Used: '使用', 'Damage a hit': '每次命中傷害',
+  Moves: '招式', 'Moves used': '使用的招式', 'No move read': '未讀到招式', Against: '對手', When: '時間', 'You picked': '你的出場', 'Open the game against {name}': '開啟與 {name} 的對戰',
+  'Picked {n} of {all}': '{all} 場中出場 {n} 場', 'led {n}': '首發 {n} 場', '{name}: choose another team': '{name}：選擇其他隊伍', 'How the team is shown': '隊伍的顯示方式', Table: '表格', Cards: '卡片',
+  'Against {name}': '對戰 {name}', 'Open the battle': '開啟對戰', 'Pokémon left': '剩餘寶可夢', '{n} with no result': '{n} 場無結果',
+  vs: '對', Open: '開啟', 'Unknown player': '未知玩家', Follow: '觀看', '{n} player': '{n} 位玩家', '{n} players': '{n} 位玩家',
 };
 
 // What the server writes (ui/*.mjs), with its values already filled in when it reaches the page. A place can say what
@@ -173,6 +204,9 @@ export const TOLD = {
   'Line {n:number} is not JSON, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON，所以這不是回合紀錄或 OCR 檔。', 'Line {n:number} is not a JSON object, so this is not a turn log or an OCR file.': '第 {n} 行不是 JSON 物件，所以這不是回合紀錄或 OCR 檔。',
   'No file at {path:any}.': '{path} 沒有檔案。', 'That is not a YouTube video link.': '這不是 YouTube 影片連結。', 'Give times as 90, 1:30 or 1:02:03.': '時間請寫成 90、1:30 或 1:02:03。', 'The end time has to be after the start time.': '結束時間必須晚於開始時間。',
   'The upload stopped: {why:any}': '上傳中斷：{why}', 'Cancelled.': '已取消。',
+  "A player's name goes on one side of a game of this battle, as text of at most {n:number} characters.": '玩家名稱要加在這場對戰某一局的其中一方，且必須是文字，最多 {n} 個字元。',
+  'This game has no line that starts it, so there is nowhere to keep a name.': '這一局沒有開頭的那一行，所以沒有地方可以記下名稱。',
+  'A star goes on a game of this battle, on or off.': '星號只能加在這場對戰的某一局上，設為開或關。',
   'A name is text of at most {n:number} characters.': '名稱必須是文字，最多 {n} 個字元。',
   'This video is larger than the limit for a dropped file ({size}). Paste its path instead: a video read by path is not copied.': '這部影片超過拖放檔案的大小上限（{size}）。請改貼上檔案路徑：以路徑讀取的影片不會被複製。',
   'This part of the video is larger than the limit for a dropped video ({size}). Choose a shorter From–To.': '這段影片超過拖放影片的大小上限（{size}）。請縮短開始到結束的範圍。',

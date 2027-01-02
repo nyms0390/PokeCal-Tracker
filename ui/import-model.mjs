@@ -1,5 +1,5 @@
-// Rules of the Import page and the Battles list that need no page: what a pasted line or a dropped file is, who a
-// battle is between, and what the list holds.
+// Rules of the Import page that need no page: what a pasted line or a dropped file is, and who a battle is between.
+// What the Battles list holds is in ui/games-model.mjs.
 
 // A pasted line is a link when it starts like a web address, and a path on this computer otherwise.
 export function sourceOf(text) {
@@ -31,11 +31,4 @@ export function sidesOf(games) {
   };
   const you = side('you'), opp = side('opp');
   return [you, opp].some((x) => x.player || x.players || x.leads.length) ? { you, opp } : null;
-}
-
-// What the Battles list holds, of all the server knows: what can be opened and what failed, newest first, a running
-// capture before them. A video still being copied, fetched or read is on Import until it is done.
-export function battlesOf(logs) {
-  const newest = (a, b) => String(b.created).localeCompare(String(a.created));
-  return [...logs.filter((s) => s.state === 'live').sort(newest), ...logs.filter((s) => s.state === 'done' || s.state === 'failed').sort(newest)];
 }

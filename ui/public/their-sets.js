@@ -1,7 +1,7 @@
 // "Their sets" on the Battle page: which items and spreads of each opposing Pokémon fit what happened. The server works
 // it out (ui/review-view.mjs); this file draws it. A set is drawn as PokéCal draws one: the nature line and six stat cells.
 import { listOf, nameOf, t, tn, told } from './i18n.mjs';
-import { api, el } from './shared.js';
+import { api, el, itemIcon } from './shared.js';
 
 const STATS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'], ['spd', 'SpD'], ['spe', 'Spe']];
 const NATURES = { Lonely: 'atk def', Brave: 'atk spe', Adamant: 'atk spa', Naughty: 'atk spd', Bold: 'def atk', Relaxed: 'def spe', Impish: 'def spa', Lax: 'def spd', Timid: 'spe atk', Hasty: 'spe def', Jolly: 'spe spa', Naive: 'spe spd', Modest: 'spa atk', Mild: 'spa def', Quiet: 'spa spe', Rash: 'spa spd', Calm: 'spd atk', Gentle: 'spd def', Sassy: 'spd spe', Careful: 'spd spa' };
@@ -10,7 +10,6 @@ const ITEMS_SHOWN = 4;
 const RARE_ITEM = 0.02; // not worth a picture beside the likelier ones
 const SPREADS_SHOWN = 2;
 const COMMON_NATURE = 0.05; // rarer natures are only counted
-const ITEM_ICONS = 'https://play.pokemonshowdown.com/sprites/itemicons-sheet.png?v1';
 
 const percent = (share) => (share > 0 && share < 0.005 ? '<1%' : share < 1 && share >= 0.995 ? '>99%' : `${Math.round(share * 100)}%`);
 const span = (className, textContent, ...more) => el('span', { className, textContent }, ...more);
@@ -38,10 +37,9 @@ function range([low, high]) {
 }
 const rangeRow = ({ nature, share, stats }, small) => row(strip(nature, (k) => range(stats[k])), share == null ? '' : percent(share), small);
 
-function itemIcon({ name: english, share, seen, icon }, state) {
+function itemShare({ name: english, share, seen }, state) {
   const name = nameOf('item', english);
-  const picture = span('item-icon', '');
-  if (icon) { picture.style.backgroundImage = `url("${ITEM_ICONS}")`; picture.style.backgroundPosition = icon; } else picture.textContent = name.slice(0, 1);
+  const picture = itemIcon(english, name);
   picture.setAttribute('role', 'img');
   picture.setAttribute('aria-label', name);
   const listed = !seen && state !== 'narrowed' && state !== 'none';
@@ -59,10 +57,11 @@ const SAYS = {
   waiting: () => '',
 };
 
-// theirSets({ host, sprite, go }): sprite(species, info, side) gives a picture, go(step) moves the field.
+// theirSets({ host, sprite, go, changed }): sprite(species, info, side) gives a picture, go(step) moves the field,
+// changed() is called when a team was pasted or a form chosen, which other numbers go by too.
 // show({ id, rev, game, step, live }): rev names what is reviewed; it is asked for again when that changes. live: of a
 // capture still running, where a turn that ends brings new numbers into the cards as they stand.
-export function theirSets({ host, sprite, go }) {
+export function theirSets({ host, sprite, go, changed = () => {} }) {
   // A broadcast has no side of yours: both players' cards, in the order the field has them.
   const cardsShown = () => data.sides?.flatMap((s) => s.cards.map((c) => ({ ...c, side: s.side }))) ?? data.cards;
   const keyOf = (c) => `${c.side ?? 'opp'}:${c.species}`;
@@ -171,6 +170,7 @@ export function theirSets({ host, sprite, go }) {
       try {
         await api(`/api/logs/${encodeURIComponent(about.id)}/team`, { method: 'POST', body: box.value });
         pasting = false; draft = ''; refused = null;
+        changed();
         await load();
       } catch (e) { // the form may have been built anew meanwhile
         refused = e.message;
@@ -208,7 +208,7 @@ export function theirSets({ host, sprite, go }) {
       pick.addEventListener('click', (e) => e.stopPropagation());
       pick.addEventListener('change', async () => {
         pick.disabled = true;
-        try { await api(`/api/logs/${encodeURIComponent(about.id)}/form`, { method: 'POST', body: JSON.stringify({ game: about.game, side: c.side ?? 'opp', species: c.base, form: pick.value || null }) }); selected = null; await load(); } catch (e) { error = e.message; draw(true); }
+        try { await api(`/api/logs/${encodeURIComponent(about.id)}/form`, { method: 'POST', body: JSON.stringify({ game: about.game, side: c.side ?? 'opp', species: c.base, form: pick.value || null }) }); selected = null; changed(); await load(); } catch (e) { error = e.message; draw(true); }
         // The cards were built anew: the keyboard stays on this chooser.
         [...host.querySelectorAll('select.form-pick')].find((x) => x.dataset.form === pick.dataset.form)?.focus({ preventScroll: true });
       });
@@ -222,7 +222,7 @@ export function theirSets({ host, sprite, go }) {
         // One "unsure" a card: beside the name it is about the form, here about the readings.
         el('span', { className: 'set-meta' }, c.usual ? span('pill', t('usage')) : null, meta, c.changed ? span('pill good', t('new')) : null, c.unsure && !(choose && c.formUnsure) ? span('pill warning', t('unsure')) : null)),
       c.state === 'waiting' ? span('pill warning', t('Waiting for your team'))
-        : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemIcon(i, c.state))));
+        : el('span', { className: 'set-items' }, ...c.items.filter((i, n) => !n || i.share >= RARE_ITEM).slice(0, ITEMS_SHOWN).map((i) => itemShare(i, c.state))));
     if (whole) { head.type = 'button'; head.setAttribute('aria-expanded', String(on)); }
     if (opens) head.addEventListener('click', toggle);
     const node = el('article', { className: `set-card${c.usual ? ' usual' : ''}${on ? ' on' : ''}${folded ? ' folded' : ''}${brief ? ' brief' : ''}` }, head, ...(on ? details(c) : folded || brief ? [] : [summary(c)]));

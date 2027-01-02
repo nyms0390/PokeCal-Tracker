@@ -32,7 +32,8 @@ const asWeb = async (method, url, body = null) => { const r = await web.handle({
 // server (idle for 5 s) just as the next question is written to it ("fetch failed", seen on Windows where it is slower).
 const asLocal = async (method, url, body = null) => { const r = await fetch(base + url, { method, body, headers: { connection: 'close' } }); return { status: r.status, json: await r.json() }; };
 // When it was made is the one thing that differs.
-const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : v))); assert.deepEqual(strip(a), strip(b), what); };
+// When a thing was made differs between the two, also in the first line of a saved battle's file.
+const same = (a, b, what) => { const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'created' ? undefined : k === 'text' && typeof v === 'string' ? v.replace(/^(\{"type":"saved","schema":1,"created":)"[^"]*"/, '$1""') : v))); assert.deepEqual(strip(a), strip(b), what); };
 async function both(method, url, body) {
   const [a, b] = [await asWeb(method, url, body), await asLocal(method, url, body)];
   same(a, b, `${method} ${url}`);
@@ -105,6 +106,9 @@ test('a saved OCR file is parsed in the browser into the battle the app makes of
     assert.ok(Object.keys(full.json.pokemon).length >= 4, 'the Pokémon come with their pictures and types');
   }
   await both('GET', '/api/logs');
+  // Totals: the same numbers for every game, from the moves the site carries.
+  const totals = await both('GET', '/api/totals');
+  assert.ok(Object.values(totals.json).flat().length >= 3 && Object.values(totals.json).flat().every((g) => g.sides.you.luck.crits.of >= 0));
 });
 
 test('the app answers while a long reading is parsed: a capture goes on giving its pictures', async () => {

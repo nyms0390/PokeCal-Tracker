@@ -7,11 +7,12 @@ import { editor } from './edit.js';
 import { knowNames, namesAsked, translatePage } from './language.js';
 import { allNames, getLocale, listOf, nameOf, onLocaleChange, t, tn, told } from './i18n.mjs';
 
-import { $, el, say, api, clock } from './shared.js';
+import { $, el, itemIcon, say, api, clock } from './shared.js';
 import { battleList } from './battles.js';
 import * as share from './share.js';
 import { theirSets } from './their-sets.js';
 import { areaEditor, showArea } from './game-area.js';
+import { overlay } from './overlay.js';
 import { screenText } from './screens.mjs';
 
 const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#d9b100', Grass: '#7ac74c', Ice: '#68b8b4', Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#c9a04f', Flying: '#8f7fe0', Psychic: '#f95587', Bug: '#8a9a1a', Rock: '#b6a136', Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#8a8aa8', Fairy: '#d685ad' };
@@ -556,18 +557,20 @@ function showTeam(match) {
   const screen = v.source === 'team-screen';
   $('[data-team-source]').textContent = `${t(SOURCE[v.source])}${screen ? ` · ${t('{n} of {all} exact', { n: v.exact, all: v.onSheet })}` : ''}`;
   $('[data-team-copy]').onclick = () => copy(text);
-  $('[data-team-sets]').replaceChildren(...v.sets.map((s) => {
+  $('[data-team-sets]').replaceChildren(...v.sets.map((s, i) => {
+    const picture = sprite(`own.${i}`, s.species); // by its place: a misread team can name one Pokémon twice
+    const item = s.item ? [itemIcon(s.item, nameOf('item', s.item)), nameOf('item', s.item)] : [];
     const why = t(s.missing.length > 1 ? 'item and ability not read' : s.missing.length ? `${s.missing[0]} not read` : 'not read');
     if (s.fromPreview) {
-      return el('div', { className: 'team-set' },
+      return el('div', { className: 'team-set' }, picture,
         el('div', { className: 'team-set-head' }, el('strong', { textContent: nameOf('pokemon', s.species) })),
-        el('div', { className: 'supporting', textContent: [s.item && nameOf('item', s.item), t('from team preview, not on the sheet')].filter(Boolean).join(' · ') }));
+        el('div', { className: 'supporting' }, ...item, `${s.item ? ' · ' : ''}${t('from team preview, not on the sheet')}`));
     }
     const pill = screen ? el('span', { className: `pill ${s.exact ? 'good' : 'warning'}`, textContent: t(s.exact ? 'Exact' : 'Stat points not read') }) : null;
-    const facts = [s.item ? nameOf('item', s.item) : screen ? t('item not read') : null, s.ability && nameOf('ability', s.ability), s.nature && nameOf('nature', s.nature)].filter(Boolean).join(' · ');
-    return el('div', { className: 'team-set' },
+    const facts = [!s.item && screen ? t('item not read') : null, s.ability && nameOf('ability', s.ability), s.nature && nameOf('nature', s.nature)].filter(Boolean).join(' · ');
+    return el('div', { className: 'team-set' }, picture,
       el('div', { className: 'team-set-head' }, el('strong', { textContent: s.nickname ? `${s.nickname} (${nameOf('pokemon', s.species)})` : nameOf('pokemon', s.species) }), pill),
-      facts ? el('div', { className: 'supporting', textContent: facts }) : null,
+      s.item || facts ? el('div', { className: 'supporting' }, ...item, `${s.item && facts ? ' · ' : ''}${facts}`) : null,
       screen ? el('div', { className: s.exact ? 'sps' : 'supporting', textContent: s.exact ? spsText(s.sps) : t('Stat points assumed ({why})', { why }) }) : null,
       s.moves.length ? el('div', { className: 'moves' }, ...s.moves.map((m) => el('span', { className: 'pill', textContent: nameOf('move', m) }))) : null);
   }));
@@ -654,7 +657,8 @@ function nameSides() {
 
 // The panel beside the field: the steps, what the game says of their sets, or your team.
 let panel = 'steps';
-const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); } });
+const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); }, changed: () => help.again() });
+const help = overlay({ sprite: (place, species, info) => sprite(place, species, log.pokemon[species] ?? info), picture: () => ({ video: share.source()?.video, area: share.gameArea() }) });
 function showPanel() {
   // A correction is made in the step list. A capture that has read no battle yet has nothing to say of their sets.
   const team = hasTeam || !!waiting;
@@ -718,6 +722,7 @@ function renderLive() {
     fixing = asking = null;
     q('picture').hidden = true; q('field-view').hidden = false; note.hidden = true;
     box.classList.remove('warn');
+    help.show(null);
     rebuild(q('picture'), '', () => q('picture').replaceChildren());
     rebuild(actions, '', () => actions.replaceChildren());
     return;
@@ -762,6 +767,11 @@ function renderLive() {
       else showArea(q('picture'), share.view(), area);
     });
   }
+  // The numbers over the picture go by the newest choose screen as it was last read, and by your team, which can be read later.
+  const playing = games?.at(-1), choosing = newest && !waiting && last?.type === 'turn' ? last : null, newestTurn = playing?.events.findLast((e) => e.type === 'turn');
+  help.show(showsVideo && mine && !lost && !fixing && replay && !log.stopping && !broadcast()
+    ? { host: q('picture'), id: log.id, game: games.length, screen: log.source.profile, choosing: choosing?.n ?? null, rev: newestTurn ? JSON.stringify([liveVersion(games), newestTurn.active, newestTurn.field, playing.match?.yourTeam]) : null }
+    : null);
 
   const say = (text, { warn = false, buttons = [] } = {}) => {
     if (q('message').textContent !== text) q('message').textContent = text;

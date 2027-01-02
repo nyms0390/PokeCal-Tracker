@@ -407,7 +407,7 @@ test('a saved battle carries its reading: the log opens as it was corrected and 
 test('a battle with nothing read here is saved as its log alone, and a log among other lines is refused', async () => {
   const text = fixture('live-1', 'turn-log.jsonl').replaceAll('\r\n', '\n');
   const { id } = await (await post('/api/import/file?name=plain.jsonl', text)).json();
-  assert.equal((await (await fetch(`${base}/api/logs/${id}/file`)).json()).text.trimEnd().split('\n').length, text.trimEnd().split('\n').length);
+  assert.equal((await (await fetch(`${base}/api/logs/${id}/file`)).json()).text.trimEnd().split('\n').length, text.trimEnd().split('\n').length + 1); // and the file's own first line
   assert.equal((await post('/api/import/file?name=mixed.jsonl', `${text.trimEnd()}\n{"a":1}\n`)).status, 400);
   // A line in the reading that says nothing does not make it an OCR file, whose log would be written anew.
   const odd = await (await post('/api/import/file?name=odd.jsonl', `${text.trimEnd()}\n${fixture('live-1', 'ocr.jsonl').trimEnd()}\n{}\n`)).json();
@@ -441,7 +441,6 @@ test('the review of a game needs your stat points once, then follows the correct
   const after = await review('?game=1');
   assert.deepEqual([after.missing, after.team], [[], true]);
   assert.equal(card(after, 'Garchomp').state, 'narrowed');
-  assert.match(card(after, 'Garchomp').items[0].icon, /^-?\d+px -?\d+px$/);
   assert.equal(after.pokemon.Garchomp.spriteId, 'garchomp');
 
   // Removing the hit removes what it said.

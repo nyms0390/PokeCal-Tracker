@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The tracker's local app: two pages (Import, Battle) served on this machine only. docs/ui.md has the design.
+// The tracker's local app: three pages (Import, Battle, Totals) served on this machine only. docs/ui.md has the design.
 //   node ui/server.mjs [--port 4173] [--sessions <dir>] [--max-upload-gb 8] [--no-open]      (npm start)
 // This file answers HTTP requests and says what each import does. The sessions folder is ui/sessions.mjs and
 // running work is ui/jobs.mjs. None of them holds tracker logic: Import runs the same scripts the command
@@ -15,6 +15,8 @@ import { homedir } from 'node:os';
 import { baseOf, isPlaying, splitGames } from './replay-model.mjs';
 import { HttpError } from './errors.mjs';
 import { createSessions, parseLines } from './sessions.mjs';
+import { gameKey } from './games-model.mjs';
+import { gameStats, moveFacts } from './totals-model.mjs';
 import { createJobs } from './jobs.mjs';
 import { createLocator } from './locator.mjs';
 import { createReviewer } from './reviewer.mjs';
@@ -23,6 +25,7 @@ import { captureChoices, defaultCaptures, SHARED } from './captures.mjs';
 import { applyEdit, EditError } from './log-edit.mjs';
 import { clockSeconds, youtubeUrl } from './youtube.mjs';
 import { screenText } from './screens.mjs';
+import { teamView } from './team-view.mjs';
 import { POKECAL_DIR } from '../pokecal.mjs';
 
 export { stopProcess } from './jobs.mjs';
@@ -30,7 +33,7 @@ export { stopProcess } from './jobs.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
-const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js' };
+const STATIC = { '/': 'public/index.html', '/index.html': 'public/index.html', '/replay.html': 'public/replay.html', '/app.css': 'public/app.css', '/import.js': 'public/import.js', '/replay.js': 'public/replay.js', '/shared.js': 'public/shared.js', '/share.js': 'public/share.js', '/battle.js': 'public/battle.js', '/game-area.js': 'public/game-area.js', '/screen-picker.js': 'public/screen-picker.js', '/battles.js': 'public/battles.js', '/broadcast.mjs': '../broadcast.mjs', '/replay-model.mjs': 'replay-model.mjs', '/replay-text.mjs': 'replay-text.mjs', '/log-edit.mjs': 'log-edit.mjs', '/team-view.mjs': 'team-view.mjs', '/item-pictures.mjs': 'item-pictures.mjs', '/screens.mjs': 'screens.mjs', '/import-model.mjs': 'import-model.mjs', '/games-model.mjs': 'games-model.mjs', '/totals.html': 'public/totals.html', '/totals.js': 'public/totals.js', '/totals-model.mjs': 'totals-model.mjs', '/i18n.mjs': 'i18n.mjs', '/locales/zh-tw.mjs': 'locales/zh-tw.mjs', '/language.js': 'public/language.js', '/edit.js': 'public/edit.js', '/their-sets.js': 'public/their-sets.js', '/overlay.js': 'public/overlay.js', '/overlay-model.mjs': 'overlay-model.mjs' };
 const MAX_BODY = 256 * 1024 * 1024; // a turn log or an OCR file, held in memory
 const MAX_TEAM = 64 * 1024; // a pasted team
 const MAX_FRAME = 16 * 1024 * 1024; // one picture of a shared window
@@ -68,6 +71,12 @@ async function pokemonInfo(names) {
   for (const n of names) { const hit = map.get(n) ?? map.get(baseOf(n)); if (hit) out[n] = hit; }
   return out;
 }
+// Species -> sprite id for every Pokémon, for the Battles list, which shows many at once.
+const spriteIds = async () => { await pokemonInfo([]); return Object.fromEntries([...(await catalog)].map(([name, info]) => [name, info.spriteId])); };
+
+// A move of the pinned PokéCal catalog by name, for Totals: its accuracy, its category and the chance of its side effect.
+let moves;
+const moveLookup = () => (moves ??= (async () => moveFacts(JSON.parse(readFileSync(join(POKECAL_DIR, 'public/mcp-catalogs/moves.json'), 'utf8'))))().catch((e) => { moves = undefined; throw e; }));
 
 // The Traditional Chinese names of what a log and the review name, by kind and English name, as PokéCal shows them.
 let chinese;
@@ -95,6 +104,7 @@ function speciesIn(events) {
   const names = new Set();
   for (const e of events) {
     for (const k of ['species', 'in', 'out', 'form']) if (typeof e[k] === 'string') names.add(e[k]);
+    for (const s of teamView(e.yourTeam).sets) names.add(s.species);
     if (e.type === 'turn') for (const side of Object.values(e.active ?? {})) for (const m of Object.values(side ?? {})) if (m?.species) names.add(m.species);
   }
   return names;
@@ -151,12 +161,56 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     return status(id);
   }
 
+  // A star on one game of an import, or off it.
+  function star(id, asked) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    const keys = sessions.hasLog(id) ? sessions.games(id).map(gameKey) : [];
+    if (typeof asked?.on !== 'boolean' || !keys.includes(asked.game)) throw new HttpError(400, 'A star goes on a game of this battle, on or off.');
+    sessions.setStar(id, asked.game, asked.on);
+    return status(id);
+  }
+
+  // A player's name on one game, corrected by hand: kept on the line that starts the game, like any correction. With
+  // `all`, on every game of the import (a capture is one person's, so their name is the same in all of it).
+  function players(id, asked) {
+    if (!sessions.exists(id)) throw new HttpError(404, 'No such turn log.');
+    finished(id);
+    const events = sessions.readLog(id);
+    const games = splitGames(events).filter((g) => g.events.length);
+    const at = sessions.games(id).map(gameKey).indexOf(asked?.game);
+    const name = typeof asked?.name === 'string' ? asked.name.trim() : null;
+    if (at < 0 || !['you', 'opp'].includes(asked?.side) || name === null || name.length > MAX_NAME) throw new HttpError(400, `A player's name goes on one side of a game of this battle, as text of at most ${MAX_NAME} characters.`);
+    const starts = new Set((asked.all === true ? games : [games[at]]).map((g) => g.match).filter(Boolean));
+    if (!starts.size) throw new HttpError(400, 'This game has no line that starts it, so there is nowhere to keep a name.');
+    sessions.saveLog(id, events.map((e) => (starts.has(e) ? { ...e, players: { you: e.players?.you ?? null, opp: e.players?.opp ?? null, [asked.side]: name || null } } : e)));
+    return status(id);
+  }
+
   const list = () => sessions.ids()
     .map((id) => { try { return status(id); } catch (e) { return { id, title: id, state: 'failed', message: e.message }; } })
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
 
+  // Totals: import -> the numbers of each of its games (ui/totals-model.mjs gameStats), in the order the list of
+  // battles has them (sessions.mjs summarize). Worked out again only for a log that changed.
+  const counted = new Map(); // id -> { rev, games }
+  async function totals() {
+    const moveOf = await moveLookup(), out = {};
+    for (const id of sessions.ids()) {
+      try {
+        if (!sessions.hasLog(id)) continue;
+        const rev = sessions.rev(id);
+        if (counted.get(id)?.rev !== rev) counted.set(id, { rev, games: splitGames(sessions.readLog(id)).filter((g) => g.events.length).map((g) => gameStats(g.events, moveOf)) });
+        out[id] = counted.get(id).games;
+      } catch { /* a folder removed meanwhile, or a log that cannot be read: the list of battles says so */ }
+    }
+    for (const id of counted.keys()) if (!(id in out)) counted.delete(id);
+    return out;
+  }
+
   async function importFile(name, text) {
-    const rows = parseLines(text);
+    const lines = parseLines(text);
+    // A saved battle's first line is the file's own (the route that saves it writes it): not a step of the turn log.
+    const head = lines.find((r) => r.type === 'saved') ?? null, rows = lines.filter((r) => r.type !== 'saved');
     if (!rows.length) throw new HttpError(400, 'The file is empty.');
     // A saved battle holds its turn log, whose lines all have a type, and then its reading, whose lines have none.
     const log = rows.filter((r) => typeof r.type === 'string'), reading = rows.filter((r) => typeof r.type !== 'string');
@@ -176,12 +230,18 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
         await jobs.parse(m.id);
       } else {
         writeFileSync(sessions.file(m.id, 'turn-log.jsonl'), log.map((r) => JSON.stringify(r)).join('\n') + '\n');
-        if (saved) sessions.saveReading(m.id, text.split('\n').filter((l) => l.trim()).filter((_, i) => typeof rows[i].type !== 'string')); // kept, not parsed again: the log may hold corrections
+        if (saved) sessions.saveReading(m.id, text.split('\n').filter((l) => l.trim()).filter((_, i) => typeof lines[i].type !== 'string')); // kept, not parsed again: the log may hold corrections
       }
     } catch (e) {
       sessions.remove(m.id); // a refused import leaves nothing behind
       throw e;
     }
+    if (head) sessions.restore(m.id, {
+      created: typeof head.created === 'string' && !Number.isNaN(Date.parse(head.created)) ? new Date(head.created).toISOString() : null,
+      played: head.played === 'live' ? 'live' : null,
+      stars: Array.isArray(head.stars) ? head.stars.filter((k) => typeof k === 'string').slice(0, 1000) : [],
+      name: typeof head.name === 'string' ? head.name.trim().slice(0, MAX_NAME) : null,
+    });
     return status(m.id);
   }
 
@@ -426,10 +486,12 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
     const p = url.pathname;
     if (req.method === 'GET' && STATIC[p]) return { file: join(here, STATIC[p]) };
     if (req.method === 'GET' && p === '/api/logs') return { json: list() };
+    if (req.method === 'GET' && p === '/api/totals') return { json: await totals() };
     if (req.method === 'GET' && p === '/api/limits') return { json: { maxUploadBytes } };
     if (req.method === 'GET' && p === '/api/profiles') return { json: profiles() };
     if (req.method === 'GET' && p === '/api/captures') return { json: (await captureList()).map(({ id, label }) => ({ id, label })) };
     if (req.method === 'GET' && p === '/api/pokemon-names') return { json: await pokemonInfo() };
+    if (req.method === 'GET' && p === '/api/sprites') return { json: await spriteIds() };
     if (req.method === 'GET' && p === '/api/names') return { json: await chineseNames() };
     const one = p.match(/^\/api\/logs\/([^/]+)$/);
     if (one && req.method === 'GET') {
@@ -454,15 +516,19 @@ export function createApp({ sessionsDir, maxUploadBytes = MAX_UPLOAD, ytDlp, dow
       finished(id);
       const m = status(id);
       if (!sessions.hasLog(id)) throw new HttpError(404, 'No such turn log.');
-      return { json: { name: fileName(m.name ?? m.title), text: `${sessions.logText(id).trimEnd()}\n${sessions.readingText(id)}` } };
+      // Its first line is the file's own: when the battle was made and how, its stars and its name, for where it is opened again.
+      const head = { type: 'saved', schema: 1, created: m.created, ...(m.source?.kind === 'live' || m.source?.played === 'live' ? { played: 'live' } : {}), ...(m.stars?.length ? { stars: m.stars } : {}), ...(m.name ? { name: m.name } : {}) };
+      return { json: { name: fileName(m.name ?? m.title), text: `${JSON.stringify(head)}\n${sessions.logText(id).trimEnd()}\n${sessions.readingText(id)}` } };
     }
     const sets = p.match(/^\/api\/logs\/([^/]+)\/(review|team|form)$/);
     if (sets && sets[2] === 'review' && req.method === 'GET') return { json: await review(decodeId(sets[1]), url.searchParams.get('game')) };
     if (sets && sets[2] === 'form' && req.method === 'POST') { let asked; try { asked = JSON.parse((await bytes(req, 1024)).toString('utf8')); } catch { throw new HttpError(400, 'That is not a form this Pokémon can be.'); } return { json: await saveForm(decodeId(sets[1]), asked ?? {}) }; }
     if (sets && sets[2] === 'team' && req.method === 'POST') return { json: await saveTeam(decodeId(sets[1]), (await bytes(req, MAX_TEAM)).toString('utf8')) };
-    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name)$/);
+    const act = p.match(/^\/api\/logs\/([^/]+)\/(edit|revert|stop|screen|name|star|players)$/);
     if (act && req.method === 'POST') {
       const id = decodeId(act[1]);
+      if (act[2] === 'star') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: star(id, data) }; }
+      if (act[2] === 'players') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: players(id, data) }; }
       if (act[2] === 'name') { let data; try { data = JSON.parse((await bytes(req, 4096)).toString('utf8')); } catch { data = null; } return { json: rename(id, data?.name) }; }
       if (act[2] === 'stop') return { json: await stopLive(id) };
       if (act[2] === 'revert') return { json: await revert(id) };

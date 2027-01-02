@@ -61,7 +61,7 @@ Every event has `type`, and, when it came from a frame, `t` (seconds into the vi
 | `turn` | `n`, `field` (`weather`, `weatherTurns`, `terrain`, `trickRoom`, `trickRoomTurns`, `gravity`, `tailwind`, `screens`), `active` (per side and slot: `species`, `mega`, `hp`, `status`) | From the choose screen; `hp` is `{cur, max}` for you and `{pct}` for the opponent. `tailwind` is `{you: true}` / `{opp: true}` and `screens` is `{you: ["Reflect", …], opp: ["Aurora Veil"]}`, both from their start and end messages; `status` (`slp`, `brn`, `par`, `frz`, `psn`, `tox`) from status messages |
 | `field` | `what` (`weather`, `terrain`, `trickRoom`, `gravity`, `tailwind`, `screen`), `value` (the weather, the terrain or the screen's name), `side` (Tailwind and screens), `on` (true: it starts, false: it ends), `by` (`side`, `species`, and the `move` or `ability`: who set it, when a move or an ability just before says so), `late` (it was already on when first seen) | A condition of the field or of one side starts or ends, at the message that says so, during the turn. The next `turn` line's `field` holds the same state |
 | `lead` | `side`, `slot`, `species` | A Pokémon the battle starts with, at its send-out line, before turn 1; left out for a side whose line was not read. A live capture's game starts here, before its first `turn` |
-| `move` | `side`, `slot`, `species`, `move`, `targets` | In resolution order; failed and protected moves included |
+| `move` | `side`, `slot`, `species`, `move`, `targets`, `missed` | In resolution order; failed and protected moves included. `missed` is there only on a move the game said missed ("沒有擊中…！", "… avoided the attack!", "…'s attack missed!"): the list of the places it missed, written as in `targets` (`["opp.left"]`), and `[]` when the message names no target of the move. A log written before 2027-01-01 has no such field, also where a move missed |
 | `hp` | `side`, `slot`, `species`, `from`, `to`, `unit` (`hp` or `pct`), `cause` (`move`, `weather`, `terrain`, `item`, `ability`, `status`, `hazard`, `recoil`, `heal`, `confusion`, `leech-seed`, `bound`, `curse`, …), `crit`, `effect` (`super`, `resisted`, `immune`), and with some causes `item`, `status`, `weather` or `hazard` | Damage and healing |
 | `faint` | `side`, `slot`, `species` | |
 | `switch` | `side`, `slot`, `out`, `in` | |
@@ -88,5 +88,5 @@ Golisopod's HP, the weather turns and the timestamps are illustrative; the switc
 
 ## Open questions
 
-- How the tracker shows its results during play (the tracker app with its Replay page is in [ui.md](ui.md); live assist over the video is planned there): a PokéCal page reading the capture through `getUserMedia`, or a native Mac window. A browser page needs OCR without adding a dependency to the app.
+- How the tracker shows its results during play (the tracker app with its Replay page is in [ui.md](ui.md); the overlay over the live picture too): a PokéCal page reading the capture through `getUserMedia`, or a native Mac window. A browser page needs OCR without adding a dependency to the app.
 - Sprite matching for the opponent's team preview: which sprite set and size match the game's art.
