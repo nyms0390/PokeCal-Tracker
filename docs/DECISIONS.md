@@ -686,3 +686,14 @@ The owner, with a picture of Your team: "Pokemon sprite & item icon"; with one o
 - **Your team**: each card has the Pokémon's sprite at its left and the item's picture before the item's name. Of two sketches he chose this one over the item at the card's right edge, as Their sets has it.
 - **Item pictures** were cut from Showdown's sheet, 24 px each and drawn at 24 and 32 px on screens with twice the pixels. They are now at least 160 px. No single collection found has all 178 items of the catalog at that size in one style, so two are used, `tmwork1/poke-sprites` and, for the newest Mega Stones and two more items, `PokeAPI/sprites`. The browser loads them from GitHub at a fixed commit, as it loads the sprites from Showdown; none is in this repository. An item that is in neither shows its first letter, and a test names any the catalog gains.
 - The Pokémon's sprites stay Showdown's.
+
+## The overlay over the game's own window (2027-01-02)
+
+The second half of the owner's "Yes, build it" of 2026-12-30: float the overlay over the game's window in the desktop app. The first half is on main.
+
+- **The same overlay, another place.** The Battle page moves its nodes into a see-through window of the app, so there is one drawing, one set of switches and one reading of the picture.
+- **Following the window without a native module.** A small script run by the system's own `osascript` or `powershell` lists the windows' ids and places. A native module would have to be built, signed and carried for each system. The cost is a helper process while the overlay floats, and up to a fifth of a second behind a window being dragged.
+- **Never on a shared whole screen**: the reader would read the overlay. A shared window's picture does not hold what floats over it. The macOS list does not say which was picked, so there a picture of a screen's size counts as the screen, and a game window in full screen gets no floating overlay.
+- **Their hits no longer covers Your hits** on a picture about 1180 px wide: it is set smaller to end before it.
+- **Not in the sketches**: the "Over the game" button beside Fill screen.
+- **Not tried**: a real shared game window, and Windows ([desktop.md](desktop.md)). On the owner's Mac it followed a stand-in window. Live help is never for official tournaments (`design.md`).

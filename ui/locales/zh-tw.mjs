@@ -95,7 +95,7 @@ export const MESSAGES = {
   'The picture reads as {screen}. Reading goes on as that.': '畫面判定為「{screen}」，將以此繼續讀取。', 'The capture ended early: {why}': '擷取提早結束：{why}',
 
   // Battle: the overlay on a live picture
-  'Overlay': '疊加顯示', 'Items': '道具', 'Your hits': '我方傷害', 'Their hits': '對手傷害', 'Fill screen': '全螢幕', 'Exit': '離開', 'Hide {section}': '隱藏{section}', 'Your {name}': '我方{name}', 'On {name}': '對{name}',
+  'Overlay': '疊加顯示', 'Items': '道具', 'Your hits': '我方傷害', 'Their hits': '對手傷害', 'Fill screen': '全螢幕', 'Over the game': '浮在遊戲上', 'Game window not found': '找不到遊戲視窗', 'Exit': '離開', 'Hide {section}': '隱藏{section}', 'Your {name}': '我方{name}', 'On {name}': '對{name}',
   'KO': '擊倒', 'KO {n}%': '擊倒 {n}%', 'Fails': '會失敗', 'not first turn': '非首回合', 'Most used on ladder · not seen yet': '天梯最常用 · 尚未看到', '? = most used on ladder, not seen yet': '? = 天梯最常用，尚未看到', 'Seen in this game': '本場已看到', 'you': '我方', 'overlay|you': '選擇中',
 
   // Battle: their sets

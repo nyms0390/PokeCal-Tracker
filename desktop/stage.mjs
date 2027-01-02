@@ -19,7 +19,7 @@ export const APP = join(here, 'build', 'app'), RESOURCES = join(here, 'build', '
 // tools stay out.
 export const TRACKER = { folders: ['profiles', 'reader', 'ui'], files: /^([\w-]+\.mjs|choose-signature\.json)$/ };
 // The desktop app's own scripts that run inside it (the rest of desktop/ builds and checks it).
-export const DESKTOP = ['main.mjs', 'serve.mjs', 'paths.mjs', 'texts.mjs'];
+export const DESKTOP = ['main.mjs', 'serve.mjs', 'paths.mjs', 'texts.mjs', 'float.mjs', 'game-window.mjs', 'preload.cjs'];
 // Whether a file of the repository (its path from the top, with /) is in the app.
 export const inApp = (path) => TRACKER.folders.some((f) => path.startsWith(`${f}/`)) || (!path.includes('/') && TRACKER.files.test(path))
   || (path.startsWith('desktop/') && DESKTOP.includes(path.slice(8)));

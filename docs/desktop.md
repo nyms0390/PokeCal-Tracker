@@ -9,6 +9,8 @@ The tracker as people can install it without Node, ffmpeg or yt-dlp: one window 
 | File | What it does |
 | --- | --- |
 | `desktop/main.mjs` | The Electron window. Starts the server as a process of its own, asks which window to share (a browser's picker has no equal in an app), asks before a window that feeds a live capture is closed, sends links to other sites to the browser. |
+| `desktop/float.mjs`, `desktop/preload.cjs` | The overlay over the game's own window: the see-through window the Battle page opens and draws in (`ui/public/overlay.js`, `ui/public/floating.html`), kept on the game's box. The preload is how the page asks for it; a browser has none, so the button is not there. |
+| `desktop/game-window.mjs` | Where the shared window is on the screen. Electron does not say, so a program of the system's own prints every window's id and place about six times a second while the overlay floats (macOS `osascript`, Windows `powershell`, Linux `xprop` and `xwininfo`); no names, no pictures, no permission asked for. A picture as large as a screen whose share names no window is taken for the whole screen and gets no overlay, a game window in full screen on macOS included: Fill screen is for that. |
 | `desktop/serve.mjs` | `ui/server.mjs` as the app runs it: says which port it took, ends its reads and captures when the app asks or is gone. |
 | `desktop/paths.mjs` | Where the carried tools are and how the server is told (PATH, `POKECAL_MODELS`, `POKECAL_ICONS`, the yt-dlp command). |
 | `desktop/binaries.mjs` | Which builds of ffmpeg, ffprobe and yt-dlp are carried, each by its SHA-256. |
@@ -56,6 +58,7 @@ A build is for the system it runs on: macOS on Apple Silicon (`darwin-arm64`), W
 
 ## Not tried
 
+- The floating overlay with a real shared game window. On the owner's Mac (macOS 27.2.1, main display) and on Linux it stood exactly on a stand-in window, followed it, and went away when that was minimized, covered or closed. Open: a second display, Windows (only the listing of windows runs there, on GitHub), on macOS whether the window is told right by its picture's shape (a pick in the system's own list names none), and the × under the pointer.
 - The Windows app opened by a person; the Windows installer itself (the check starts the unpacked app).
 - A YouTube download from the built app (the check sees yt-dlp start and find ffmpeg and its JavaScript runtime).
 - A capture device, and sharing a window on macOS and Windows. On Linux under a virtual screen the list comes up every time and closing it is taken as a closed picker; a pick gave the page its picture in 4 of 6 tries, the others failing inside the virtual screen's capture.

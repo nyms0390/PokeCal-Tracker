@@ -658,7 +658,7 @@ function nameSides() {
 // The panel beside the field: the steps, what the game says of their sets, or your team.
 let panel = 'steps';
 const sets = theirSets({ host: $('[data-sets-panel]'), sprite: (species, info, side = '') => sprite(`sets${side}`, species, info), go: (index, game) => { if (game && game !== gameIndex + 1) selectGame(game - 1); go(index); }, changed: () => help.again() });
-const help = overlay({ sprite: (place, species, info) => sprite(place, species, log.pokemon[species] ?? info), picture: () => ({ video: share.source()?.video, area: share.gameArea() }) });
+const help = overlay({ sprite: (place, species, info) => sprite(place, species, log.pokemon[species] ?? info), picture: () => ({ video: share.source()?.video, area: share.gameArea(), share: share.shareId() }) });
 function showPanel() {
   // A correction is made in the step list. A capture that has read no battle yet has nothing to say of their sets.
   const team = hasTeam || !!waiting;
@@ -768,9 +768,11 @@ function renderLive() {
     });
   }
   // The numbers over the picture go by the newest choose screen as it was last read, and by your team, which can be read later.
-  const playing = games?.at(-1), choosing = newest && !waiting && last?.type === 'turn' ? last : null, newestTurn = playing?.events.findLast((e) => e.type === 'turn');
-  help.show(showsVideo && mine && !lost && !fixing && replay && !log.stopping && !broadcast()
-    ? { host: q('picture'), id: log.id, game: games.length, screen: log.source.profile, choosing: choosing?.n ?? null, rev: newestTurn ? JSON.stringify([liveVersion(games), newestTurn.active, newestTurn.field, playing.match?.yourTeam]) : null }
+  // Floating over the game it goes on while the page shows another step or the field.
+  const aside = !newest && help.floats(), front = newest ? last : aside ? (gameIndex === games.length - 1 ? replay : buildReplay(games.at(-1).events, games.at(-1).match)).steps.at(-1)?.event : null;
+  const playing = games?.at(-1), choosing = !waiting && front?.type === 'turn' ? front : null, newestTurn = playing?.events.findLast((e) => e.type === 'turn');
+  help.show((showsVideo || help.floats()) && mine && !lost && !fixing && replay && !log.stopping && !broadcast()
+    ? { host: showsVideo ? q('picture') : null, id: log.id, game: games.length, screen: log.source.profile, choosing: choosing?.n ?? null, rev: newestTurn ? JSON.stringify([liveVersion(games), newestTurn.active, newestTurn.field, playing.match?.yourTeam]) : null }
     : null);
 
   const say = (text, { warn = false, buttons = [] } = {}) => {

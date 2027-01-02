@@ -8,8 +8,10 @@ import { $, api, el, itemIcon } from './shared.js';
 const SECTIONS = [['speed', 'Speed'], ['items', 'Items'], ['yours', 'Your hits'], ['theirs', 'Their hits']];
 const NEEDS_TEAM = new Set(['yours', 'theirs']); // worked out from your own stat points
 const KEY = 'pokecal-tracker.overlay'; // the hidden sections, in the browser
+const FLOAT_KEY = 'pokecal-tracker.overlay-floats';
 const LOOK_MS = 250, LOOK_WIDTH = 960;
 const STILL_MS = 2500; // the full screen's buttons go away this long after the pointer stopped, where they cover the game
+const GAP_EM = 1.8, SMALLEST = 0.72; // between Their hits and Your hits, and how small the first may be set for it
 const SIDE_PX = 72; // their column's width
 
 const span = (className, ...children) => el('span', { className }, ...children);
@@ -18,14 +20,20 @@ const xIcon = () => { const s = document.createElementNS('http://www.w3.org/2000
 // overlay({ sprite, picture }): sprite(place, species, info) gives a picture of a Pokémon, one for each place; picture()
 // -> { video, area } of the shared window. show(about) is called whenever the page is drawn; about: null while there is
 // no picture to draw on, or { host, area, id, game, rev, screen, choosing }: the live picture's box, its game's box, what to
-// ask the app for (again when rev changes), the profile's name, and the turn whose choose screen is up (else null).
+// ask the app for (again when rev changes), the profile's name, and the turn whose choose screen is up (else null). host is
+// null while the page shows something else: then the overlay stands only where it floats.
+// In the desktop app the overlay can float over the game's own window (desktop/float.mjs): the same nodes, in a see-through
+// window the app keeps on the game. picture() also says which share it is ({ share }) and floats() whether it floats.
 export function overlay({ sprite, picture }) {
   let hidden = new Set();
   try { hidden = new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]').filter((k) => SECTIONS.some(([key]) => key === k))); } catch { /* nothing kept, or not readable */ }
   let about = null, help = null, asked = null, info = {}, menu = null, drawn = null, timer = null, still = null;
   const layer = el('div', { className: 'overlay-layer', hidden: true }), side = el('div', { className: 'overlay-side' });
   const canvas = document.createElement('canvas');
-  const switches = $('[data-overlay-switches]'), fill = $('[data-fill]');
+  const switches = $('[data-overlay-switches]'), fill = $('[data-fill]'), over = $('[data-float]');
+  const app = window.pokecalFloat ?? null; // desktop/preload.cjs; a browser has none
+  let floating = null, lostWindow = false, wantsFloat = false; // floating: the see-through window
+  try { wantsFloat = Boolean(app) && localStorage.getItem(FLOAT_KEY) === 'yes'; } catch { /* not readable */ }
 
   function toggle(key) {
     if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
@@ -47,7 +55,7 @@ export function overlay({ sprite, picture }) {
     });
   }
   function controls() {
-    for (const [host, before] of [[switches, [span('overlay-label', t('Overlay'))]], [side, [el('button', { type: 'button', textContent: t('Exit'), onclick: leave }), span('overlay-label', t('Overlay'))]]]) {
+    for (const [host, before] of [[switches, [span('overlay-label', t(lostWindow ? 'Game window not found' : 'Overlay'))]], [side, [el('button', { type: 'button', textContent: t('Exit'), onclick: leave }), span('overlay-label', t('Overlay'))]]]) {
       const at = host.contains(document.activeElement) ? [...host.querySelectorAll('button')].indexOf(document.activeElement) : -1;
       host.replaceChildren(...before, ...switchRow());
       if (at >= 0) host.querySelectorAll('button')[at]?.focus({ preventScroll: true });
@@ -55,17 +63,56 @@ export function overlay({ sprite, picture }) {
   }
 
   // ----- the full screen -----
-  const isFull = () => Boolean(about) && document.fullscreenElement === about.host;
+  const isFull = () => Boolean(about?.host) && document.fullscreenElement === about.host;
   function leave() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   // Where no black is left beside the game, the column stands on it and shows only while the pointer moves.
   function fit() {
-    const box = about?.host.querySelector('.area-view');
+    const box = about?.host?.querySelector('.area-view');
     side.classList.toggle('over', !box || about.host.clientWidth - box.getBoundingClientRect().right < SIDE_PX);
   }
   function moved() { side.classList.add('stir'); clearTimeout(still); still = setTimeout(() => side.classList.remove('stir'), STILL_MS); }
-  fill.addEventListener('click', () => { about?.host.requestFullscreen().catch(() => { fill.hidden = true; }); });
-  document.addEventListener('fullscreenchange', () => { if (isFull()) { fit(); moved(); } });
+  fill.addEventListener('click', () => { about?.host?.requestFullscreen().catch(() => { fill.hidden = true; }); });
+  document.addEventListener('fullscreenchange', () => { stand(); if (isFull()) { fit(); moved(); } });
   window.addEventListener('resize', () => { if (isFull()) fit(); });
+
+  // ----- over the game's own window -----
+  // A whole screen that is shared would show the overlay to the reader, and there is no window to stand on.
+  const sharedAs = () => picture()?.video?.srcObject?.getVideoTracks()[0]?.getSettings() ?? {};
+  const canFloat = () => Boolean(app && about) && sharedAs().displaySurface !== 'monitor';
+  const floats = () => wantsFloat && canFloat();
+  // Its page's body, once that has loaded.
+  function floatBody() {
+    const { document: d } = floating;
+    if (d.readyState !== 'complete' || !d.documentElement.classList.contains('overlay-floats')) return null;
+    if (d.body.onmousemove) return d.body;
+    // Clicks go through to the game, but for the × of a section.
+    let held = false;
+    const hold = (on) => { if (on !== held) { held = on; app.hold(on); } };
+    d.body.onmousemove = (e) => hold(Boolean(e.target.closest('button')));
+    d.documentElement.onmouseleave = () => hold(false);
+    floating.onresize = apart;
+    return d.body;
+  }
+  function closeFloat() { if (!floating) return; floating = null; lostWindow = false; app.place(null); controls(); }
+  app?.onFound((found) => { lostWindow = Boolean(floating) && !found; controls(); });
+  over.addEventListener('click', () => {
+    wantsFloat = !wantsFloat;
+    try { localStorage.setItem(FLOAT_KEY, wantsFloat ? 'yes' : 'no'); } catch { /* it holds for this page then */ }
+    if (about) show(about);
+  });
+  // Puts the overlay where it belongs: on the full screen, over the game's window, or on the page's picture.
+  function stand() {
+    if (!about) return;
+    if (!floats()) closeFloat(); else if (!floating || floating.closed) floating = window.open('./floating.html', app.name);
+    const { video, area, share } = picture() ?? {};
+    if (floating && video?.videoWidth && area) {
+      const next = { share, source: sharedAs().deviceId ?? null, width: video.videoWidth, height: video.videoHeight, area: { x: area.x, y: area.y, w: area.w, h: area.h } };
+      if (JSON.stringify(next) !== JSON.stringify(floating.placed)) { floating.placed = next; app.place(next); }
+    }
+    const box = floating && !isFull() ? floatBody() : about.host?.querySelector('.area-view');
+    if (!box) layer.remove(); else if (layer.parentNode !== box) box.append(layer);
+    if (about.host && side.parentElement !== about.host) about.host.append(side);
+  }
 
   // ----- what the app and the picture say -----
   async function load() {
@@ -79,26 +126,28 @@ export function overlay({ sprite, picture }) {
   }
   function look() {
     const { video, area } = picture() ?? {};
-    if (!about || document.hidden || !video?.videoWidth || !area) return;
+    if (!about || (document.hidden && !floating) || !video?.videoWidth || !area) return;
     const width = LOOK_WIDTH, height = Math.max(1, Math.round((width * area.h * video.videoHeight) / (area.w * video.videoWidth)));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     const g = canvas.getContext('2d', { willReadFrequently: true });
     g.drawImage(video, area.x * video.videoWidth, area.y * video.videoHeight, area.w * video.videoWidth, area.h * video.videoHeight, 0, 0, width, height);
+    if (floating) stand();
     menu = menuOf(g.getImageData(0, 0, width, height), SCREENS[about.screen]);
     draw();
   }
 
   function show(next) {
     const on = next && SCREENS[next.screen] ? next : null;
-    if (about && about.host !== on?.host && document.fullscreenElement === about.host) leave();
-    if (!on && about && isFull()) leave();
+    if (isFull() && about.host !== on?.host) leave();
     about = on;
-    switches.hidden = fill.hidden = !about;
-    if (!document.fullscreenEnabled) fill.hidden = true;
-    if (!about) { clearInterval(timer); timer = null; layer.hidden = true; layer.remove(); side.remove(); menu = null; return; }
-    const box = about.host.querySelector('.area-view');
-    if (box && layer.parentElement !== box) { box.append(layer); about.host.append(side); if (isFull()) fit(); }
-    about.host.onpointermove = moved;
+    switches.hidden = !about;
+    fill.hidden = !about?.host || !document.fullscreenEnabled;
+    over.hidden = !canFloat();
+    over.setAttribute('aria-pressed', String(floats()));
+    if (!about) { clearInterval(timer); timer = null; layer.hidden = true; closeFloat(); layer.remove(); side.remove(); menu = null; return; }
+    stand();
+    if (isFull()) fit();
+    if (about.host) about.host.onpointermove = moved;
     timer ??= setInterval(look, LOOK_MS);
     if (!switches.childElementCount) controls();
     if (about.rev != null && asked !== `${about.id} ${about.game} ${about.rev}`) load();
@@ -206,9 +255,23 @@ export function overlay({ sprite, picture }) {
       wants('yours') ? yoursPart(screen) : null,
       wants('theirs') ? theirsPart(theirs) : null,
     ].filter(Boolean)));
+    apart();
   }
+  // Their hits stands left of Your hits (of the game's move list, with that section away): set smaller when its names
+  // do not fit there, and below SMALLEST the names are cut. Said again whenever the picture changes size.
+  function apart() {
+    const theirs = layer.querySelector('.overlay-theirs'), yours = layer.querySelector('.overlay-yours .panel-shade');
+    if (!theirs || !layer.clientWidth) return;
+    theirs.style.fontSize = theirs.style.maxWidth = '';
+    const box = theirs.getBoundingClientRect(), all = layer.getBoundingClientRect(), gap = GAP_EM * parseFloat(getComputedStyle(theirs).fontSize);
+    const edge = yours ? yours.getBoundingClientRect().left : all.left + all.width * (1 - SCREENS[about.screen].help.yours.right / 100), room = edge - gap - box.left;
+    if (box.width <= room) return;
+    theirs.style.fontSize = `${Math.max(SMALLEST, room / box.width)}em`;
+    theirs.style.maxWidth = `${room}px`;
+  }
+  new ResizeObserver(apart).observe(layer);
   onLocaleChange(() => { drawn = null; controls(); draw(); });
 
   // again: what the app was asked for changed although the turn did not (a team was pasted, a form chosen).
-  return { show, again() { asked = null; if (about) show(about); } };
+  return { show, floats: () => Boolean(floating), again() { asked = null; if (about) show(about); } };
 }

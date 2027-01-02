@@ -64,6 +64,15 @@ try {
   origin = new URL(page.url()).origin;
   check('the window shows the Import page', /PokéCal Tracker/.test(await page.title()) && await page.locator('[data-source-line]').count() === 1, await page.title());
   check('a page may copy to the clipboard', await page.evaluate(() => navigator.clipboard.writeText('PokéCal').then(() => true, (e) => e.message)) === true);
+  // The page can open the see-through window for the overlay, which stays hidden until there is a game to stand on.
+  check('the overlay\'s floating window opens', await page.evaluate(async () => {
+    if (typeof window.pokecalFloat?.place !== 'function') return 'no pokecalFloat';
+    const w = window.open('./floating.html', window.pokecalFloat.name);
+    for (let i = 0; i < 50 && !w?.document.documentElement.classList.contains('overlay-floats'); i++) await new Promise((r) => setTimeout(r, 100));
+    const ok = w?.document.documentElement.classList.contains('overlay-floats');
+    w?.close();
+    return ok;
+  }) === true);
   const api = async (path, init) => { const r = await fetch(origin + path, init); return { status: r.status, body: await r.json().catch(() => null) }; };
 
   const profiles = await api('/api/profiles');

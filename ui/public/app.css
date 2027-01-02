@@ -815,9 +815,10 @@ button.team-pick h1 { color: var(--ink); }
 .overlay-yours .overlay-ko { position: absolute; right: 0; top: calc(100% + .85em); font-size: .82em; }
 
 .overlay .about { color: var(--dim); padding-bottom: .32em; margin-bottom: .3em; border-bottom: var(--rule) solid rgb(255 255 255 / 38%); }
-.overlay-theirs .grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; align-items: center; column-gap: .4em; row-gap: .1em; }
-.overlay-theirs .grid.two { grid-template-columns: repeat(6, auto); }
+.overlay-theirs .grid { display: grid; grid-template-columns: auto minmax(0, auto) auto; justify-content: start; align-items: center; column-gap: .4em; row-gap: .1em; }
+.overlay-theirs .grid.two { grid-template-columns: auto minmax(0, auto) auto auto minmax(0, auto) auto; }
 .overlay-theirs .on { font-weight: 700; } .overlay-theirs .move { font-weight: 600; }
+.overlay-theirs :is(.on, .move) { overflow: hidden; text-overflow: ellipsis; }
 .overlay-theirs .rule { align-self: stretch; width: var(--rule); margin: .1em .9em; background: rgb(255 255 255 / 38%); }
 .overlay-theirs .result { justify-self: end; margin-left: .5em; } .overlay-theirs .result .figure { font-size: 1.1em; }
 .overlay-theirs .hp-left { padding: .05em 0 .3em; }
@@ -829,6 +830,10 @@ button.team-pick h1 { color: var(--ink); }
 .overlay-hp.warn { --take: #e9b949; } .overlay-hp.dead { --take: var(--red); }
 .overlay-hp::before { content: ""; position: absolute; inset: 0 auto 0 calc(var(--a) * 1%); width: calc((var(--b) - var(--a)) * 1%); background: repeating-linear-gradient(115deg, var(--take) 0 .16em, #223 .16em .34em); }
 .overlay-hp::after { content: ""; position: absolute; inset: 0 auto 0 calc(var(--b) * 1%); width: calc((var(--c) - var(--b)) * 1%); background: var(--take); }
+
+/* Over the game's own window, in the desktop app: nothing but the overlay. */
+.live-tools [data-float][aria-pressed="true"] { border-color: var(--accent); background: var(--surface-tint); color: var(--accent-dark); font-weight: 700; }
+.overlay-floats, .overlay-floats body { margin: 0; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; background: none; }
 
 /* Fill screen: the picture alone, with the switches in a column on the black beside it. */
 .overlay-side { display: none; }
